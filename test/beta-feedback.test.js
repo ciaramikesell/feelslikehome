@@ -99,3 +99,24 @@ test('focused verifier is read-only and checks schema, caller binding, denials, 
   assert.match(verifier, /pass_3c_grants_unchanged/);
   assert.match(verifier, /rollback;/);
 });
+
+test('native iPhone: Account & Settings opens the same drawer; the floating tab is hidden only there', () => {
+  const css = read('src/app/globals.css');
+  const account = read('src/components/AccountSettings.jsx');
+  const drawer = read('src/components/BetaFeedback.jsx');
+  // One drawer, opened by event, with focus returned to the Account button.
+  assert.match(read('src/lib/betaFeedback.js'), /export const BETA_FEEDBACK_OPEN_EVENT = 'flh:open-beta-feedback';/);
+  assert.match(drawer, /window\.addEventListener\(BETA_FEEDBACK_OPEN_EVENT, openFromElsewhere\)/);
+  assert.match(drawer, /if \(opener\?\.isConnected\) opener\.focus\(\);/);
+  assert.match(account, /feedbackAvailable\(\) && <button type="button" className="hh-btn hh-btn-ghost flh-press flh-native-phone-only"/);
+  // Hidden by default; shown, and the tab hidden, only under the native flag at phone width.
+  assert.match(css, /\.flh-account \.flh-native-phone-only \{ display: none; \}/);
+  const block = css.slice(css.indexOf('/* Native iPhone: no floating Feedback tab.'));
+  const media = block.slice(block.indexOf('@media (max-width: 700px) {'), block.indexOf('}\n}') + 3);
+  assert.match(media, /html\[data-flh-native\] \.beta-feedback-tab \{ display: none; \}/);
+  assert.match(media, /html\[data-flh-native\] \.flh-account \.flh-native-phone-only \{ display: inline-flex; min-height: 44px; \}/);
+  assert.match(media, /html\[data-flh-native\] \{ --flh-feedback-clearance: 0px; \}/);
+  // The ordinary website and native iPad rules for the tab are untouched.
+  assert.match(css, /\.beta-feedback-tab \{ border: 1px solid/);
+  assert.doesNotMatch(css, /html:not\(\[data-flh-native\]\)[^{]*\.beta-feedback-tab/);
+});

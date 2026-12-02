@@ -1402,11 +1402,16 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     onChange: handlePhotoFileChange, onRemove: handleRemovePhoto, error: photoError,
   };
   const findCompact = quickAdd && !findOpen;
+  // iPhone shell: the same intake with shorter copy. Source-accuracy detail
+  // moves behind a small "About sources" toggle instead of a permanent paragraph.
+  const nativeIntake = isNativeApp();
 
   return <div className="hh-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <div ref={dialogRef} className={`hh-modal hh-corner hh-add-home-modal hh-add-home-discovery ${quickAdd ? 'has-found' : ''}`} role="dialog" aria-modal="true" aria-labelledby="add-home-title">
+    <div ref={dialogRef} className={`hh-modal hh-corner hh-add-home-modal hh-add-home-discovery ${quickAdd ? 'has-found' : ''} ${nativeIntake ? 'is-native-intake' : ''}`} role="dialog" aria-modal="true" aria-labelledby="add-home-title">
       <header className="hh-edit-home-header">
-        <div><p className="flh-eyebrow">Add a {vocabulary.singularLower}</p><h1 ref={titleRef} id="add-home-title" className="hh-serif" tabIndex={-1}>Bring in a {vocabulary.singularLower} you found.</h1>{!quickAdd && <p>You found the {vocabulary.singularLower}. Feels Like Home helps you evaluate it.</p>}</div>
+        {nativeIntake
+          ? <div><h1 ref={titleRef} id="add-home-title" className="hh-serif" tabIndex={-1}>Add a {vocabulary.singular}</h1><p>Bring in a {vocabulary.singularLower} you found.</p></div>
+          : <div><p className="flh-eyebrow">Add a {vocabulary.singularLower}</p><h1 ref={titleRef} id="add-home-title" className="hh-serif" tabIndex={-1}>Bring in a {vocabulary.singularLower} you found.</h1>{!quickAdd && <p>You found the {vocabulary.singularLower}. Feels Like Home helps you evaluate it.</p>}</div>}
         <button type="button" className="hh-btn hh-btn-ghost hh-edit-home-close" onClick={onClose} aria-label="Close add home"><X size={18} /></button>
       </header>
       {findCompact ? <div className="flh-find-compact">
@@ -1414,22 +1419,26 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         <span className="flh-find-compact-value"><small>Searched</small> {findInputLabel(findInput) || 'Manual entry'}</span>
         <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setFindOpen(true)} aria-label="Change the listing link or address">Change</button>
       </div> : <section className="hh-import-listing">
-        <AddSectionHeading icon={Search} title="Listing URL">Paste a link from Zillow, Redfin, Realtor.com, or any listing site — or an address.</AddSectionHeading>
+        <AddSectionHeading icon={Search} title="Listing URL">{nativeIntake ? 'Paste a listing link or address.' : 'Paste a link from Zillow, Redfin, Realtor.com, or any listing site — or an address.'}</AddSectionHeading>
         <label className="hh-label" htmlFor="add-home-find">Listing link or address</label>
         <div className="hh-find-home-row">
           <input id="add-home-find" className="hh-input" inputMode="url" autoCapitalize="none" autoCorrect="off" value={findInput} onChange={(event) => setFindInput(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && handleFind()} placeholder="https://www.zillow.com/homedetails/…" />
           <button type="button" className="hh-btn" onClick={() => handleFind()} disabled={!findInput.trim() || importPhase === 'loading'}>{importPhase === 'loading' ? 'Finding…' : `Find ${vocabulary.singularLower}`}</button>
         </div>
-        <p className="flh-source-note">The original listing stays the source of truth. FLH keeps its link and never invents details it didn’t find.</p>
+        {nativeIntake
+          ? <details className="flh-source-help"><summary>About sources</summary><p className="flh-source-note">Works with links from Zillow, Redfin, Realtor.com and most listing sites. The original listing stays the source of truth. FLH keeps its link and never invents details it didn’t find.</p></details>
+          : <p className="flh-source-note">The original listing stays the source of truth. FLH keeps its link and never invents details it didn’t find.</p>}
         {importPhase === 'identity' && apartmentIdentity && <div className="hh-manual-address"><p>We found {apartmentIdentity.propertyName}. Add its street address to continue.</p><AddressAutocomplete value={fallbackAddressInput} onChange={setFallbackAddressInput} onSelect={setFallbackAddressInput} /><button type="button" className="hh-btn" onClick={handleFallbackAddressLookup}>Use address</button></div>}
         {urlFallbackMsg && <p className="hh-edit-error">{urlFallbackMsg}</p>}
       </section>}
       {pendingSwitch && <SwitchPropertyConfirm pending={pendingSwitch} vocabulary={vocabulary} onStartFresh={confirmSwitch} onKeep={keepCurrentProperty} />}
       {!pendingSwitch && switchNote && importPhase !== 'loading' && <p className="flh-switch-note" role="status">{switchNote}</p>}
       {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} />}
-      {isNativeApp() && !quickAdd && <aside className="flh-share-callout" aria-label="Add from the Share Sheet"><Share size={18} aria-hidden="true" /><div><strong>Faster from your listing app</strong><p>In your listing app, tap Share and look for Feels Like Home. If it isn’t available, copy the listing link and paste it above.</p></div></aside>}
+      {isNativeApp() && !quickAdd && <aside className="flh-share-callout" aria-label="Add from the Share Sheet"><Share size={18} aria-hidden="true" /><div><strong>Share from a listing app</strong><p>Tap Share → Feels Like Home. Not listed? Copy the link and paste it above.</p></div></aside>}
       {!quickAdd && <details className="hh-details hh-manual-fallback">
-        <summary><span className="hh-accordion-icon"><ClipboardPaste size={24} /></span><span>No link? Paste the listing details<small>Copy the listing description or property features and paste them here. We’ll fill in what we can. School details work too.</small></span><ChevronDown className="hh-accordion-chevron" size={20} /></summary>
+        {nativeIntake
+          ? <summary><span className="hh-accordion-icon"><ClipboardPaste size={24} /></span><span>No link? Paste listing details<small>Paste the description or property features.</small></span><ChevronDown className="hh-accordion-chevron" size={20} /></summary>
+          : <summary><span className="hh-accordion-icon"><ClipboardPaste size={24} /></span><span>No link? Paste the listing details<small>Copy the listing description or property features and paste them here. We’ll fill in what we can. School details work too.</small></span><ChevronDown className="hh-accordion-chevron" size={20} /></summary>}
         <textarea className="hh-textarea" value={pasteText} onChange={(event) => setPasteText(event.target.value)} placeholder="Paste listing details (optional)" />
         {parseMsg && <p className="hh-edit-context">{parseMsg}</p>}
         <div className="hh-modal-actions"><button type="button" className="hh-btn hh-btn-ghost" onClick={() => setImportPhase('empty')}>Enter manually</button><button type="button" className="hh-btn" onClick={runAutofill} disabled={!pasteText.trim()}>Fill in details</button></div>

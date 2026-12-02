@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CircleHelp, LogOut, Share, SlidersHorizontal, UserRound } from 'lucide-react';
+import { CircleHelp, LogOut, MessageSquare, Share, SlidersHorizontal, UserRound } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { updateProfileName } from '@/lib/supabase/data';
 import ShareTutorial from '@/components/ShareTutorial';
+import { feedbackAvailable, openFeedbackDrawer } from '@/lib/feedbackEntry';
 
 // Account & Settings: profile, access, and session. It never needs an active
 // buyer search. Access is described only from what the product actually has:
@@ -90,6 +91,9 @@ export default function AccountSettings({ userId, email, firstName, lastName, se
         <p className="flh-account-copy">Save a home straight from Safari or a listing app with the Share button.</p>
         <div className="flh-account-help-actions">
           <button type="button" className="hh-btn hh-btn-ghost flh-press" onClick={(event) => { event.currentTarget.focus(); setShareTutorialOpen(true); }}><Share size={15} aria-hidden="true" /> Practice sharing a home</button>
+          {/* iPhone shell only (.flh-native-phone-only): there the floating
+              Feedback tab is hidden and this opens the same drawer. */}
+          {feedbackAvailable() && <button type="button" className="hh-btn hh-btn-ghost flh-press flh-native-phone-only" aria-haspopup="dialog" onClick={(event) => openFeedbackDrawer(event.currentTarget)}><MessageSquare size={15} aria-hidden="true" /> Send feedback</button>}
         </div>
       </section>
       {shareTutorialOpen && <ShareTutorial onClose={() => setShareTutorialOpen(false)} />}

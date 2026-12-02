@@ -1,0 +1,167 @@
+[
+  {
+    "name": "320: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
+    "ok": true
+  },
+  {
+    "name": "320: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
+    "ok": true
+  },
+  {
+    "name": "320: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
+    "ok": true
+  },
+  {
+    "name": "320: Add a Home: URL field and Find visible without scrolling; closes back to Add",
+    "ok": true
+  },
+  {
+    "name": "375: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
+    "ok": true
+  },
+  {
+    "name": "375: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
+    "ok": true
+  },
+  {
+    "name": "375: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
+    "ok": true
+  },
+  {
+    "name": "375: Add a Home: URL field and Find visible without scrolling; closes back to Add",
+    "ok": true
+  },
+  {
+    "name": "390: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
+    "ok": true
+  },
+  {
+    "name": "390: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
+    "ok": true
+  },
+  {
+    "name": "390: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
+    "ok": true
+  },
+  {
+    "name": "390: Add a Home: URL field and Find visible without scrolling; closes back to Add",
+    "ok": true
+  },
+  {
+    "name": "390: search context (together) opens with switching/people/account/archived/sign out; Escape restores focus",
+    "ok": true
+  },
+  {
+    "name": "390: Help opens How it works",
+    "ok": true
+  },
+  {
+    "name": "390: card actions sheet keeps Want to Tour, listing, edit and archive one tap away",
+    "ok": true
+  },
+  {
+    "name": "390: card opens Home Details; Close returns to My Homes",
+    "ok": true
+  },
+  {
+    "name": "390: archive from the card, Archived link below the list, restore",
+    "ok": true
+  },
+  {
+    "name": "390: larger text (150%) keeps every control reachable, ≥44px and without overflow",
+    "ok": true
+  },
+  {
+    "name": "390: accessible names (header + toolbar)",
+    "snapshot": "- banner:\n  - link \"Feels Like Home\":\n    - /url: /\n  - button \"How Feels Like Home works\"\n  - button \"Searching together. Search and account options\"\n- region \"My Homes\":\n  - heading \"My Homes\" [level=2]\n  - paragraph: 3 saved homes\n  - button \"Search your homes\"\n  - button \"Filter and sort\"\n  - button \"Add Home\"",
+    "ok": true
+  },
+  {
+    "name": "390: keyboard order is header → Search → Filter → Add → first card",
+    "ok": true
+  },
+  {
+    "name": "390: account, archived and every bottom destination stay reachable",
+    "ok": true
+  },
+  {
+    "name": "430: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
+    "ok": true
+  },
+  {
+    "name": "430: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
+    "ok": true
+  },
+  {
+    "name": "430: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
+    "ok": true
+  },
+  {
+    "name": "430: Add a Home: URL field and Find visible without scrolling; closes back to Add",
+    "ok": true
+  },
+  {
+    "name": "390 native: Account & Settings → Send feedback opens the drawer, submits, and returns focus",
+    "ok": true
+  },
+  {
+    "name": "native tablet 820: floating Feedback tab unchanged; no Account feedback row",
+    "ok": true
+  },
+  {
+    "name": "website 390: floating Feedback tab unchanged; no Account feedback row",
+    "ok": true
+  },
+  {
+    "name": "website 1440: floating Feedback tab unchanged; no Account feedback row",
+    "ok": true
+  },
+  {
+    "name": "390: all homes archived → first-time empty state with one Add and the Archived link",
+    "ok": true
+  },
+  {
+    "name": "390: website pixel comparison",
+    "uiDifferences": 0,
+    "photoDifferences": 0,
+    "ok": true
+  },
+  {
+    "name": "390: ordinary website UI pixels unchanged from main",
+    "ok": true
+  },
+  {
+    "name": "1440: website pixel comparison",
+    "uiDifferences": 0,
+    "photoDifferences": 0,
+    "ok": true
+  },
+  {
+    "name": "1440: ordinary website UI pixels unchanged from main",
+    "ok": true
+  },
+  {
+    "name": "320: first-time empty state: one Add, no Search/Filter, no Match essay",
+    "ok": true
+  },
+  {
+    "name": "375: first-time empty state: one Add, no Search/Filter, no Match essay",
+    "ok": true
+  },
+  {
+    "name": "390: first-time empty state: one Add, no Search/Filter, no Match essay",
+    "ok": true
+  },
+  {
+    "name": "390: How Match works opens a short sheet",
+    "ok": true
+  },
+  {
+    "name": "390: search context (alone): invite and switch search",
+    "ok": true
+  },
+  {
+    "name": "430: first-time empty state: one Add, no Search/Filter, no Match essay",
+    "ok": true
+  }
+]

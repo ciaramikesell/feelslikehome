@@ -129,6 +129,11 @@ function rest(method, table, params, body, prefer) {
     const updates = columns.filter((c) => !keys.includes(c)).map((c) => `${c} = excluded.${c}`);
     conflict = ` on conflict (${keys.join(', ')}) do ${/merge/.test(prefer) && updates.length ? `update set ${updates.join(', ')}` : 'nothing'}`;
   }
+  // Unless return=representation is asked for (supabase-js .insert().select()),
+  // PostgREST inserts without RETURNING (supabase-js sends no Prefer at all for a
+  // bare .insert()), so an insert-only grant such as beta_feedback's succeeds
+  // exactly as in production.
+  if (!/return=representation/.test(prefer)) return `with r as (insert into ${target} (${columns.join(', ')}) ${source}${conflict}) select '[]'::json`;
   return `with r as (insert into ${target} (${columns.join(', ')}) ${source}${conflict} returning ${returned}) select coalesce(json_agg(x), '[]'::json) from (select ${returning} from r) x`;
 }
 

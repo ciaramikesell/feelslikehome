@@ -10,6 +10,15 @@ export function shouldShowBetaFeedback(enabled = BETA_FEEDBACK_ENABLED) {
   return enabled === true;
 }
 
+// A page can open the one mounted Feedback drawer without its floating tab:
+// in the native iPhone layout the tab is hidden and Account & Settings opens
+// the drawer instead. Submission is the same component and the same insert.
+export const BETA_FEEDBACK_OPEN_EVENT = 'flh:open-beta-feedback';
+export function openBetaFeedback(opener = null) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(BETA_FEEDBACK_OPEN_EVENT, { detail: { opener } }));
+}
+
 export function deviceClassForWidth(width) {
   if (!Number.isFinite(width)) return null;
   if (width < 640) return 'mobile';
