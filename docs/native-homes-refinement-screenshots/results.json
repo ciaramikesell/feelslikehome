@@ -1,137 +1,113 @@
 [
   {
-    "name": "320: real native bridge, compact toolbar, no duplicate top navigation, no overflow",
+    "name": "320: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
     "ok": true
   },
   {
-    "name": "320: first photo position",
-    "before": 556.296875,
-    "after": 286.59375,
+    "name": "320: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
     "ok": true
   },
   {
-    "name": "320: search opens, filters results, Escape restores trigger focus",
+    "name": "320: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
     "ok": true
   },
   {
-    "name": "320: sort and independent Filter retain existing behavior and focus trap",
+    "name": "320: Add a Home: URL field and Find visible without scrolling; closes back to Add",
     "ok": true
   },
   {
-    "name": "320: labeled Add opens existing flow and closes",
+    "name": "375: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
     "ok": true
   },
   {
-    "name": "320: Archive stays reachable",
+    "name": "375: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
     "ok": true
   },
   {
-    "name": "320: card actions remain reachable above the bottom nav",
+    "name": "375: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
     "ok": true
   },
   {
-    "name": "375: real native bridge, compact toolbar, no duplicate top navigation, no overflow",
+    "name": "375: Add a Home: URL field and Find visible without scrolling; closes back to Add",
     "ok": true
   },
   {
-    "name": "375: first photo position",
-    "before": 505.296875,
-    "after": 286.59375,
+    "name": "390: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
     "ok": true
   },
   {
-    "name": "375: search opens, filters results, Escape restores trigger focus",
+    "name": "390: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
     "ok": true
   },
   {
-    "name": "375: sort and independent Filter retain existing behavior and focus trap",
+    "name": "390: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
     "ok": true
   },
   {
-    "name": "375: labeled Add opens existing flow and closes",
+    "name": "390: Add a Home: URL field and Find visible without scrolling; closes back to Add",
     "ok": true
   },
   {
-    "name": "375: Archive stays reachable",
+    "name": "390: search context (together) opens with switching/people/account/archived/sign out; Escape restores focus",
     "ok": true
   },
   {
-    "name": "375: card actions remain reachable above the bottom nav",
+    "name": "390: Help opens How it works",
     "ok": true
   },
   {
-    "name": "390: real native bridge, compact toolbar, no duplicate top navigation, no overflow",
+    "name": "390: card actions sheet keeps Want to Tour, listing, edit and archive one tap away",
     "ok": true
   },
   {
-    "name": "390: first photo position",
-    "before": 505.296875,
-    "after": 287.25,
+    "name": "390: card opens Home Details; Close returns to My Homes",
     "ok": true
   },
   {
-    "name": "390: search opens, filters results, Escape restores trigger focus",
+    "name": "390: archive from the card, Archived link below the list, restore",
     "ok": true
   },
   {
-    "name": "390: sort and independent Filter retain existing behavior and focus trap",
+    "name": "390: larger text (150%) keeps every control reachable, ≥44px and without overflow",
     "ok": true
   },
   {
-    "name": "390: labeled Add opens existing flow and closes",
+    "name": "390: accessible names (header + toolbar)",
+    "snapshot": "- banner:\n  - link \"Feels Like Home\":\n    - /url: /\n  - button \"How Feels Like Home works\"\n  - button \"Searching together. Search and account options\"\n- region \"My Homes\":\n  - heading \"My Homes\" [level=2]\n  - paragraph: 3 saved homes\n  - button \"Search your homes\"\n  - button \"Filter and sort\"\n  - button \"Add Home\"",
     "ok": true
   },
   {
-    "name": "390: Archive stays reachable",
+    "name": "390: keyboard order is header → Search → Filter → Add → first card",
     "ok": true
   },
   {
-    "name": "390: card actions remain reachable above the bottom nav",
+    "name": "390: account, archived and every bottom destination stay reachable",
     "ok": true
   },
   {
-    "name": "430: real native bridge, compact toolbar, no duplicate top navigation, no overflow",
+    "name": "430: one header row, title + real count, exactly Search · Filter · Add, no duplicate navigation, no overflow",
     "ok": true
   },
   {
-    "name": "430: first photo position",
-    "before": 485.296875,
-    "after": 257.796875,
+    "name": "430: Search reveals a focused field; Clear, Enter, no-results, Cancel restores focus",
     "ok": true
   },
   {
-    "name": "430: search opens, filters results, Escape restores trigger focus",
+    "name": "430: Filter & sort sheet: Sort on top, focus trap, Escape restores focus, sort/filter/clear keep existing rules",
     "ok": true
   },
   {
-    "name": "430: sort and independent Filter retain existing behavior and focus trap",
+    "name": "430: Add a Home: URL field and Find visible without scrolling; closes back to Add",
     "ok": true
   },
   {
-    "name": "430: labeled Add opens existing flow and closes",
+    "name": "390: all homes archived → first-time empty state with one Add and the Archived link",
     "ok": true
   },
   {
-    "name": "430: Archive stays reachable",
-    "ok": true
-  },
-  {
-    "name": "430: card actions remain reachable above the bottom nav",
-    "ok": true
-  },
-  {
-    "name": "native card opens Home Details and Close returns to the same list",
-    "ok": true
-  },
-  {
-    "name": "native card archives and restores through existing authorized actions",
-    "ok": true
-  },
-  {
-    "name": "390: screenshot pixel comparison",
+    "name": "390: website pixel comparison",
     "uiDifferences": 0,
     "photoDifferences": 0,
-    "maxPhotoDelta": 0,
     "ok": true
   },
   {
@@ -139,10 +115,9 @@
     "ok": true
   },
   {
-    "name": "1440: screenshot pixel comparison",
+    "name": "1440: website pixel comparison",
     "uiDifferences": 0,
     "photoDifferences": 0,
-    "maxPhotoDelta": 0,
     "ok": true
   },
   {
@@ -150,43 +125,27 @@
     "ok": true
   },
   {
-    "name": "320: empty search has approved message, one Add, no meaningless filters/sort",
+    "name": "320: first-time empty state: one Add, no Search/Filter, no Match essay",
     "ok": true
   },
   {
-    "name": "375: empty search has approved message, one Add, no meaningless filters/sort",
+    "name": "375: first-time empty state: one Add, no Search/Filter, no Match essay",
     "ok": true
   },
   {
-    "name": "390: empty search has approved message, one Add, no meaningless filters/sort",
+    "name": "390: first-time empty state: one Add, no Search/Filter, no Match essay",
     "ok": true
   },
   {
-    "name": "430: empty search has approved message, one Add, no meaningless filters/sort",
+    "name": "390: How Match works opens a short sheet",
     "ok": true
   },
   {
-    "name": "co-buyer switches from own empty search to shared homes without permission changes",
+    "name": "390: search context (alone): invite and switch search",
     "ok": true
   },
   {
-    "name": "bottom Homes: existing destination preserved",
-    "ok": true
-  },
-  {
-    "name": "bottom Tour: existing destination preserved",
-    "ok": true
-  },
-  {
-    "name": "bottom Compare: existing destination preserved",
-    "ok": true
-  },
-  {
-    "name": "bottom Map: existing destination preserved",
-    "ok": true
-  },
-  {
-    "name": "bottom Search: existing destination preserved",
+    "name": "430: first-time empty state: one Add, no Search/Filter, no Match essay",
     "ok": true
   }
 ]

@@ -1,16 +1,32 @@
-# Native My Homes founder screenshots
+# Native My Homes: final design screenshots
 
-Regenerated after merging `main` `b614605` (PR #207). "Before" is current `main`; "After" is this branch.
+Captured from the real app inside the real Capacitor native bridge script, against a throwaway
+PostgreSQL database built from the repository's SQL (RLS, grants and triggers apply). Run with
+`scripts/qa/native-homes-refinement.mjs`. Native captures are 2×. The `website-*` pairs are 1×, from
+`main` (before) and this branch (after). The house photo is the founder's mockup photo, served only
+during the run. Two QA-only homes were added to the throwaway database. One has no photo and no price,
+so the missing-photo and missing-price handling is visible.
 
-| Width | Before | Refined native My Homes | Empty search | Search open |
+| State | 320 | 375 | 390 | 430 |
 |---|---|---|---|---|
-| 320 | [Before](before-native-320-populated.png) | [After](after-native-320-populated.png) | [Empty](after-native-320-empty.png) | [Search](after-native-320-search-open.png) |
-| 375 | [Before](before-native-375-populated.png) | [After](after-native-375-populated.png) | [Empty](after-native-375-empty.png) | [Search](after-native-375-search-open.png) |
-| 390 | [Before](before-native-390-populated.png) | [After](after-native-390-populated.png) | [Empty](after-native-390-empty.png) | [Search](after-native-390-search-open.png) |
-| 430 | [Before](before-native-430-populated.png) | [After](after-native-430-populated.png) | [Empty](after-native-430-empty.png) | [Search](after-native-430-search-open.png) |
+| Populated | ![](native-320-populated.png) | ![](native-375-populated.png) | ![](native-390-populated.png) | ![](native-430-populated.png) |
+| First-time empty | ![](native-320-empty.png) | ![](native-375-empty.png) | ![](native-390-empty.png) | ![](native-430-empty.png) |
+| Filter & sort | ![](native-320-filter-sort.png) | ![](native-375-filter-sort.png) | ![](native-390-filter-sort.png) | ![](native-430-filter-sort.png) |
+| Add a Home | ![](native-320-add-home.png) | ![](native-375-add-home.png) | ![](native-390-add-home.png) | ![](native-430-add-home.png) |
 
-[Filter](after-native-390-filter.png) · [Add Home](after-native-390-add.png) · [Archived](after-native-390-archived.png) · [Switch search](after-native-390-switch-search.png).
+| 390 | |
+|---|---|
+| Search open | ![](native-390-search-open.png) |
+| No results (search) | ![](native-390-no-results-search.png) |
+| No results (filter) | ![](native-390-no-results-filter.png) |
+| Search context: together | ![](native-390-context-together.png) |
+| Search context: alone, with Switch search | ![](native-390-context-alone.png) |
+| Invite (existing flow) | ![](native-390-invite.png) |
+| Card actions | ![](native-390-card-actions.png) |
+| All homes archived (Archived link kept) | ![](native-390-empty-all-archived.png) |
+| Text at 150% | ![](native-390-large-text.png) |
+| Website 390, before / after | ![](website-390-before.png) ![](website-390-after.png) |
+| Website 1440, before / after | ![](website-1440-before.png) ![](website-1440-after.png) |
 
-Unchanged website: [390 before](before-website-390.png) · [390 after](after-website-390.png) · [1440 before](before-website-1440.png) · [1440 after](after-website-1440.png).
-
-[Native My Homes browser results](results.json) · [Welcome/tutorial regression results](native-welcome-regression-results.json). See the parent delivery document for test scope, typography and physical-device limits.
+`results.json` lists every check (36 passed, 0 failed). It also holds the accessible-name snapshot of
+the header and toolbar.

@@ -3,13 +3,14 @@
 import { useEffect, useState, Fragment } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Home as HomeIcon, Columns, Footprints, SlidersHorizontal, Map, Users, Search, Plus, Heart, DoorOpen, Sparkles, Scale, Compass, X } from 'lucide-react';
+import { Home as HomeIcon, Columns, Footprints, SlidersHorizontal, Map, Users, User, Search, Plus, Heart, DoorOpen, Sparkles, Scale, Compass, X, CircleHelp, ChevronRight, UserPlus, Archive as ArchiveIcon, LogOut } from 'lucide-react';
 import { PRIMARY_TABS, MOBILE_PRIMARY_TABS } from '@/lib/constants';
 import { homeVocabulary } from '@/lib/homePresentation';
 import { createClient } from '@/lib/supabase/client';
 import { updateProfileName } from '@/lib/supabase/data';
 import { isNativeApp } from '@/lib/platform';
-import SearchSwitcher from '@/components/SearchSwitcher';
+import SearchSwitcher, { SearchSwitchOptions } from '@/components/SearchSwitcher';
+import InviteCoBuyer from '@/components/InviteCoBuyer';
 import BetaFeedback from '@/components/BetaFeedback';
 import Sheet from '@/components/Sheet';
 import { FeatureFlagsProvider } from '@/components/FeatureFlags';
@@ -176,6 +177,52 @@ function HowToUseModal({ onClose }) {
   );
 }
 
+// Native My Homes header (iPhone shell only; hidden everywhere else by CSS):
+// the wordmark plus two icons. Help opens How it works. The search-context
+// icon (one person / two people) opens this sheet, which gathers what the web
+// header shows as text links: who this search is with, search switching,
+// invitations, Account & Settings, Realtor links and Sign out. Nothing here is
+// new behavior; each row reuses the existing destination or component.
+function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut }) {
+  const [inviting, setInviting] = useState(false);
+  const active = accessibleSearches?.find((search) => search.id === activeSearchId) || accessibleSearches?.[0] || null;
+  const isOwner = active?.relationshipType === 'owner';
+  const ContextIcon = isCollaborative ? Users : User;
+  return (
+    <>
+      <Sheet open={open && !inviting} onClose={onClose} title="Your search" size="compact" className="hh-native-context-sheet">
+        <div className="hh-native-context-status">
+          <span className="hh-native-context-icon" aria-hidden="true"><ContextIcon size={20} /></span>
+          <div>
+            <strong>{isCollaborative ? 'Searching together' : 'Searching alone'}</strong>
+            {active && <span>{active.label}{isCollaborative ? ' · your own Match' : ''}</span>}
+          </div>
+        </div>
+        {accessibleSearches?.length > 1 && (
+          <section className="hh-native-context-section" aria-labelledby="native-switch-search">
+            <h3 id="native-switch-search">Switch search</h3>
+            <SearchSwitchOptions userId={userId} searches={accessibleSearches} activeSearchId={activeSearchId} onSwitched={onClose} />
+          </section>
+        )}
+        <ul className="hh-native-context-links" role="list">
+          {isOwner && !isCollaborative && (
+            <li><button type="button" onClick={() => setInviting(true)} aria-haspopup="dialog"><UserPlus size={18} aria-hidden="true" /><span>Invite someone to search with you</span><ChevronRight size={16} aria-hidden="true" /></button></li>
+          )}
+          {isCollaborative && (
+            <li><Link href="/search" onClick={onClose}><Users size={18} aria-hidden="true" /><span>People in this search</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
+          )}
+          <li><Link href="/archive" onClick={onClose}><ArchiveIcon size={18} aria-hidden="true" /><span>Archived homes</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
+          {showRealtorLinks && <li><Link href="/realtor" onClick={onClose}><Compass size={18} aria-hidden="true" /><span>Realtor Home</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
+          {showRealtorLinks && <li><Link href="/people" onClick={onClose}><Users size={18} aria-hidden="true" /><span>My Clients</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
+          <li><Link href="/account" onClick={onClose}><User size={18} aria-hidden="true" /><span>Account &amp; Settings</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
+          <li><button type="button" onClick={onSignOut}><LogOut size={18} aria-hidden="true" /><span>Sign out</span></button></li>
+        </ul>
+      </Sheet>
+      {open && inviting && active && <InviteCoBuyer searchId={active.id} userId={userId} embedded onClose={() => { setInviting(false); onClose(); }} />}
+    </>
+  );
+}
+
 // Existing beta accounts predate name capture at signup (see the account
 // name-capture migration) and must keep working with no forced re-auth and
 // no manual backfill — so this is a dismissible, non-blocking nudge, not a
@@ -239,6 +286,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
   const pathname = usePathname();
   const router = useRouter();
   const [howToOpen, setHowToOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [tourDismissed, setTourDismissed] = useState(true);
   const [tourEligibleDevice, setTourEligibleDevice] = useState(false);
   const [tourStep, setTourStep] = useState(0);
@@ -336,6 +384,16 @@ export default function AppShell({ children, userEmail, userId, firstName = null
             </Link>
             <p className="hh-brand-tagline">THE HOME MATCHMAKER</p>
           </div>
+          {hasBuyerSearch && pathname === '/homes' && (
+            <div className="hh-native-header-actions">
+              <button type="button" className="hh-native-icon-button" onClick={() => setHowToOpen(true)} aria-label="How Feels Like Home works" aria-haspopup="dialog">
+                <CircleHelp size={21} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+              <button type="button" className="hh-native-icon-button" onClick={() => setContextOpen(true)} aria-haspopup="dialog" aria-label={`${isCollaborative ? 'Searching together' : 'Searching alone'}. Search and account options`}>
+                {isCollaborative ? <Users size={21} strokeWidth={1.9} aria-hidden="true" /> : <User size={21} strokeWidth={1.9} aria-hidden="true" />}
+              </button>
+            </div>
+          )}
         </header>
 
         {!firstName && <NameCompletionPrompt userId={userId} onSaved={() => router.refresh()} />}
@@ -369,6 +427,12 @@ export default function AppShell({ children, userEmail, userId, firstName = null
         />
       )}
       {howToOpen && <HowToUseModal onClose={() => setHowToOpen(false)} />}
+      {hasBuyerSearch && pathname === '/homes' && (
+        <NativeSearchContextSheet
+          open={contextOpen} onClose={() => setContextOpen(false)} userId={userId} accessibleSearches={accessibleSearches}
+          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut}
+        />
+      )}
       <BetaFeedback userId={userId} searchId={activeSearchId || undefined} searchType={searchIntent || undefined} appVersion={appVersion} />
     </div>
   );

@@ -3957,47 +3957,127 @@ body:has(.rl-root) { --flh-status-bar-bg: #f8f4ec; }
 .afh-name-row > div { min-width: 0; }
 .afh-name-row input { width: 100%; min-width: 0; }
 
-/* Native My Homes only. The pre-paint marker uses the canonical Capacitor
-   bridge detection in platform.js; phone browsers never receive this flag. */
-.hh-native-homes-toolbar { display: none; }
+/* ── Native My Homes (iPhone shell) ──────────────────────────────────────────
+   Every rule below needs <html data-flh-native> (set before first paint by the
+   Capacitor bridge check in platform.js, never by viewport or user agent), the
+   My Homes route and the phone breakpoint. Ordinary browsers, desktop and the
+   native iPad layout never match, and the native-only elements stay
+   display:none there, out of the keyboard and accessibility order.
+   Less interface, more homes: one header row, a title with the real count,
+   Search · Filter · Add, then the homes. */
+.hh-native-homes-toolbar, .hh-native-header-actions, .hh-native-card-summary, .hh-native-archive-foot { display: none; }
 @media (max-width: 700px) {
 html[data-flh-native] .hh-homes-route .hh-tabs,
-html[data-flh-native] .hh-homes-route .hh-homes-toolbar-row,
+html[data-flh-native] .hh-homes-route .hh-utility-nav,
 html[data-flh-native] .hh-homes-route .hh-brand-tagline,
-html[data-flh-native] .hh-homes-route .hh-shell-action-primary,
-html[data-flh-native] .hh-homes-route .hh-utility-group-end { display: none; }
-html[data-flh-native] .hh-homes-route .hh-app-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0; }
-html[data-flh-native] .hh-homes-route .hh-brand-lockup { order: -1; padding: 0; margin: 0; text-align: left; }
-html[data-flh-native] .hh-homes-route .hh-brand-wordmark { font-size: clamp(1.3rem, 5.5vw, 1.8rem); }
-html[data-flh-native] .hh-homes-route .hh-utility-nav { padding: 0; margin: 0; border: 0; }
-html[data-flh-native] .hh-homes-route .hh-utility-group { flex-wrap: wrap; gap: 6px; }
-html[data-flh-native] .hh-homes-route .hh-collaboration-pill { font-size: .75rem; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-toolbar { display: block; margin: 8px 0 16px; }
-html[data-flh-native] .hh-homes-route .hh-homes-toolbar { padding: 0; margin: 0; border: 0; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-topline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-topline h2 { font: 600 2rem/1.15 var(--font-serif); margin: 0; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-topline p { font-size: .875rem; color: var(--ink-soft); margin: 4px 0 0; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-actions { display: flex; gap: 8px; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-actions button { min-width: 44px; min-height: 44px; padding: 10px; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-add { gap: 6px; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-toolbar .hh-homes-search { margin: 12px 0; width: 100%; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-toolbar .hh-homes-sort { display: inline-flex; width: auto; min-height: 44px; margin: 12px 12px 0 0; gap: 6px; }
-html[data-flh-native] .hh-homes-route .hh-native-archive { display: inline-flex; align-items: center; min-height: 44px; font-size: .8125rem; color: var(--ink-soft); }
-html[data-flh-native] .hh-homes-route .hh-home-card-surface { display: flex; flex-direction: column; }
-html[data-flh-native] .hh-homes-route .hh-home-card-photo { order: -1; aspect-ratio: 1.65; }
-html[data-flh-native] .hh-homes-route .hh-homes-empty { margin-top: 12px; }
-@media (max-width: 359px) { html[data-flh-native] .hh-homes-route .hh-native-homes-topline { align-items: start; } html[data-flh-native] .hh-homes-route .hh-native-homes-actions { width: 100%; } html[data-flh-native] .hh-homes-route .hh-native-homes-add { flex: 1; } }
+html[data-flh-native] .hh-homes-route .hh-homes-toolbar,
+html[data-flh-native] .hh-homes-route .hh-homes-empty,
+html[data-flh-native] .hh-homes-route .hh-match-editorial,
+html[data-flh-native] .hh-homes-route .hh-homes-grid .hh-card-identity,
+html[data-flh-native] .hh-homes-route .hh-homes-grid .hh-home-card-body { display: none; }
 
-html[data-flh-native] .hh-homes-route .hh-native-homes-toolbar .hh-homes-sort { max-width: 58%; margin-top: 8px; padding: 0 8px; }
-html[data-flh-native] .hh-homes-route .hh-native-homes-toolbar .hh-homes-sort select { min-width: 0; width: auto; padding: 0 26px 0 0; font-size: max(14px, var(--flh-field-font-floor)); }
-html[data-flh-native] .hh-homes-route .hh-home-card-surface { padding: 0; overflow: hidden; border-radius: 18px; }
-html[data-flh-native] .hh-homes-route .hh-home-card-photo { margin-top: 0; border-radius: 0; }
-html[data-flh-native] .hh-homes-route .hh-card-identity { padding: 16px 16px 0; text-align: left; }
-html[data-flh-native] .hh-homes-route .hh-home-card-body { padding: 0 16px 16px; }
-html[data-flh-native] .hh-homes-route .hh-card-identity .hh-address { font-family: var(--font-serif); font-size: 1.5rem; }
-html[data-flh-native] .hh-homes-route .hh-collaboration-pill { display: inline-flex; }
+/* Header: wordmark left, Help and search context right. */
+html[data-flh-native] .hh-homes-route .hh-app-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
+html[data-flh-native] .hh-homes-route .hh-brand-lockup { padding: 0; margin: 0; text-align: left; }
+html[data-flh-native] .hh-homes-route .hh-brand-link { display: inline-flex; align-items: center; min-height: 44px; }
+html[data-flh-native] .hh-homes-route .hh-brand-wordmark { margin: 0; font-size: 1.5rem; line-height: 1; }
+html[data-flh-native] .hh-homes-route .hh-native-header-actions { display: flex; align-items: center; gap: 2px; margin-right: -10px; }
+html[data-flh-native] .hh-homes-route .hh-native-icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
 
+/* Title, count and the one action row. */
+html[data-flh-native] .hh-homes-route .hh-native-homes-toolbar { display: block; margin: 20px 0 16px; }
+html[data-flh-native] .hh-homes-route .hh-native-homes-heading h2 { margin: 0; color: var(--ink); font: 600 1.75rem/1.15 var(--font-serif); letter-spacing: -.01em; }
+html[data-flh-native] .hh-homes-route .hh-native-homes-heading p { margin: 2px 0 0; color: var(--ink-soft); font-size: .8125rem; line-height: 1.4; }
+html[data-flh-native] .hh-homes-route .hh-native-homes-actions { display: flex; align-items: stretch; gap: 10px; margin-top: 16px; }
+html[data-flh-native] .hh-homes-route .hh-native-square { position: relative; display: inline-grid; place-items: center; flex: 0 0 auto; width: 48px; min-height: 48px; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--paper-raised); color: var(--ink); cursor: pointer; }
+html[data-flh-native] .hh-homes-route .hh-native-square.is-on { border-color: rgba(185,83,50,.45); color: var(--brick); background: #FBF1EB; }
+html[data-flh-native] .hh-homes-route .hh-native-square-badge { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--paper); border-radius: 999px; background: var(--brick); color: #fff; font: 700 .6875rem/1 var(--font-sans); }
+html[data-flh-native] .hh-homes-route .hh-native-homes-add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 10px 16px; border-radius: 14px; font: 700 .9375rem/1.2 var(--font-sans); }
+
+/* Search: revealed on tap, with Clear and Cancel. */
+html[data-flh-native] .hh-homes-route .hh-native-search { display: flex; align-items: center; gap: 8px; margin-top: 12px; animation: hh-native-reveal .18s ease-out; }
+html[data-flh-native] .hh-homes-route .hh-native-search-field { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 44px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-raised); color: var(--ink-soft); }
+html[data-flh-native] .hh-homes-route .hh-native-search-field:focus-within { border-color: rgba(185,83,50,.5); box-shadow: 0 0 0 3px var(--focus-ring); }
+html[data-flh-native] .hh-homes-route .hh-native-search-field input { flex: 1; min-width: 0; min-height: 42px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 max(16px, 1rem)/1.3 var(--font-sans); -webkit-appearance: none; appearance: none; }
+html[data-flh-native] .hh-homes-route .hh-native-search-field input::-webkit-search-cancel-button { display: none; }
+html[data-flh-native] .hh-homes-route .hh-native-search-clear { display: grid; place-items: center; width: 44px; height: 44px; margin: -1px 0; padding: 0; border: 0; background: transparent; color: var(--ink-soft); cursor: pointer; }
+html[data-flh-native] .hh-homes-route .hh-native-search-cancel { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--brick); font: 600 .9375rem var(--font-sans); cursor: pointer; }
+
+/* Applied filters: only while something is on. */
+html[data-flh-native] .hh-homes-route .hh-native-applied { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--ink-soft); font-size: .8125rem; }
+html[data-flh-native] .hh-homes-route .hh-native-applied button { min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--brick); font: 600 .875rem var(--font-sans); cursor: pointer; }
+
+/* First-time empty state and "No matching homes". */
+html[data-flh-native] .hh-homes-route .hh-native-empty { margin-top: 20px; padding: 28px 20px 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper-raised); text-align: center; }
+html[data-flh-native] .hh-homes-route .hh-native-empty.is-filtered { margin-top: 16px; padding: 22px 18px 16px; }
+html[data-flh-native] .hh-homes-route .hh-native-empty-title { margin: 0 0 6px; color: var(--ink); font: 600 1.25rem/1.25 var(--font-serif); }
+html[data-flh-native] .hh-homes-route .hh-native-empty p:not(.hh-native-empty-title) { margin: 0; color: var(--ink-soft); font-size: .9375rem; line-height: 1.45; }
+html[data-flh-native] .hh-homes-route .hh-native-empty .hh-native-homes-add { display: flex; width: 100%; margin-top: 20px; }
+html[data-flh-native] .hh-homes-route .hh-native-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+html[data-flh-native] .hh-homes-route .hh-native-empty-actions .hh-btn { min-height: 44px; }
+html[data-flh-native] .hh-homes-route .hh-native-empty-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; }
+html[data-flh-native] .hh-homes-route .hh-native-empty-links > * { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink-soft); font: 600 .8125rem var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* Home cards: the photo, then one compact summary. */
+html[data-flh-native] .hh-homes-route .hh-homes-grid { gap: 16px; }
+html[data-flh-native] .hh-homes-route .hh-homes-grid .hh-home-card-surface { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 18px; }
+html[data-flh-native] .hh-homes-route .hh-homes-grid .hh-home-card-photo { order: -1; margin: 0; border-radius: 0; aspect-ratio: 1.6; }
+html[data-flh-native] .hh-homes-route .hh-native-card-summary { display: block; }
+html[data-flh-native] .hh-homes-route .hh-native-card-link { display: block; padding: 14px 16px 16px; color: var(--ink); text-decoration: none; }
+html[data-flh-native] .hh-homes-route .hh-native-card-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+html[data-flh-native] .hh-homes-route .hh-native-card-address { min-width: 0; font: 600 1.1875rem/1.25 var(--font-serif); overflow-wrap: anywhere; }
+html[data-flh-native] .hh-homes-route .hh-native-card-match { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; background: #EFE9E1; color: var(--ink); font: 700 .75rem/1.3 var(--font-sans); white-space: nowrap; }
+html[data-flh-native] .hh-homes-route .hh-native-card-meta { display: block; margin-top: 4px; color: var(--ink-soft); font-size: .875rem; line-height: 1.4; }
+html[data-flh-native] .hh-homes-route .hh-homes-grid .hh-home-card-photo.is-empty { aspect-ratio: 3; }
+html[data-flh-native] .hh-homes-route .hh-native-card-facts-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--ink); font-size: .875rem; line-height: 1.4; }
+html[data-flh-native] .hh-homes-route .hh-native-card-facts-row svg { flex: 0 0 auto; color: var(--ink-soft); }
+html[data-flh-native] .hh-homes-route .hh-native-card-tag { display: inline-flex; align-items: center; gap: 4px; margin: 10px 8px 0 0; padding: 3px 9px; border-radius: 999px; background: var(--sage); color: var(--positive); font: 700 .75rem/1.3 var(--font-sans); }
+html[data-flh-native] .hh-homes-route .hh-native-card-tag.is-quiet { background: #EFE9E1; color: var(--ink-soft); }
+html[data-flh-native] .hh-homes-route .hh-native-card-more { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px; background: rgba(255,253,250,.92); color: var(--ink); box-shadow: 0 1px 3px rgba(46,38,33,.18); cursor: pointer; }
+html[data-flh-native] .hh-homes-route .hh-native-archive-foot { display: block; margin: 20px 0 4px; text-align: center; }
+html[data-flh-native] .hh-homes-route .hh-native-archive-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-soft); font-size: .875rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Quiet press feedback; none with Reduce Motion. */
+html[data-flh-native] .hh-homes-route :is(.hh-native-square, .hh-native-homes-add, .hh-native-icon-button, .hh-native-card-more) { transition: transform .12s ease, background-color .12s ease; }
+html[data-flh-native] .hh-homes-route :is(.hh-native-square, .hh-native-homes-add, .hh-native-icon-button, .hh-native-card-more):active { transform: scale(.96); }
+html[data-flh-native] .hh-homes-route .hh-native-icon-button:active { background: rgba(46,38,33,.06); }
 }
+@keyframes hh-native-reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-flh-native] .hh-homes-route .hh-native-search { animation: none; }
+  html[data-flh-native] .hh-homes-route :is(.hh-native-square, .hh-native-homes-add, .hh-native-icon-button, .hh-native-card-more) { transition: none; }
+  html[data-flh-native] .hh-homes-route :is(.hh-native-square, .hh-native-homes-add, .hh-native-icon-button, .hh-native-card-more):active { transform: none; }
+}
+
+/* Sheets opened only from the native My Homes controls above. */
+.hh-native-context-status { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--sage); }
+.hh-native-context-status strong { display: block; color: var(--ink); font-size: .9375rem; }
+.hh-native-context-status span:not(.hh-native-context-icon) { display: block; color: var(--ink-soft); font-size: .8125rem; margin-top: 2px; }
+.hh-native-context-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; background: var(--paper-raised); color: var(--positive); }
+.hh-native-context-section { margin-top: 16px; }
+.hh-native-context-section h3 { margin: 0 0 8px; color: var(--ink-soft); font: 700 .75rem/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; }
+.hh-native-context-links { list-style: none; margin: 12px 0 0; padding: 0; }
+.hh-native-context-links li + li { border-top: 1px solid var(--line); }
+.hh-native-context-links :is(a, button) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: 500 .9375rem/1.3 var(--font-sans); text-align: left; text-decoration: none; cursor: pointer; }
+.hh-native-context-links :is(a, button) > span { flex: 1; }
+.hh-native-context-links svg { flex: 0 0 auto; color: var(--ink-soft); }
+.hh-native-match-help p { margin: 0 0 12px; color: var(--ink-soft); font-size: .9375rem; line-height: 1.5; }
+.hh-native-match-help .hh-btn { min-height: 44px; margin-top: 4px; }
+
+/* Add a Home in the native shell: shorter copy, source detail on request. */
+.hh-add-home-modal.is-native-intake .hh-edit-home-header h1 { font-size: 1.75rem; line-height: 1.15; }
+.hh-add-home-modal.is-native-intake .hh-edit-home-header p { margin: 4px 0 0; font-size: .9375rem; }
+/* The heading above already says "Paste a listing link or address."; the
+   field keeps its label for VoiceOver. */
+.hh-add-home-modal.is-native-intake .hh-import-listing > .hh-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.flh-source-help { margin-top: 8px; }
+.flh-source-help summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-soft); font: 600 .8125rem var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; list-style: none; }
+.flh-source-help summary::-webkit-details-marker { display: none; }
+.flh-source-help .flh-source-note { margin-top: 0; }
+
+/* Filter & sort (native compact sheet): Sort first. */
+.hh-refine-sheet.is-compact-native .hh-refine-lead { margin-bottom: 18px; }
+.hh-refine-sheet.is-compact-native .hh-refine-chip { min-height: 44px; }
 
 /* ── Onboarding V2 shell (Phase 1) ───────────────────────────────────────────
    Frame only: background, columns, top bar, progress, type scale, step rhythm
