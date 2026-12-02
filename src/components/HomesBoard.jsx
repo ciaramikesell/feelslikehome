@@ -7,7 +7,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Plus, Search, Archive as ArchiveIcon, ArrowUpRight, Car, ChevronDown,
-  Heart, Home as HomeIcon, Undo2, Footprints, MessageCircle, Check, SlidersHorizontal, X,
+  Heart, Home as HomeIcon, Undo2, Footprints, MessageCircle, Check, SlidersHorizontal, X, ChevronRight, MoreHorizontal,
+  Pencil, LayoutPanelTop,
 } from 'lucide-react';
 import { CriteriaDisclosure, MatchSummary } from '@/components/ui';
 import { useFeatureFlag } from '@/components/FeatureFlags';
@@ -37,6 +38,7 @@ import { formatHomePrice, formatLotSizeDisplay, homeNoteGroups } from '@/lib/hom
 import HomeNotesPreview from '@/components/HomeNotesPreview';
 import { normalizeSearchIntent, searchIntentCapabilities } from '@/lib/searchIntent';
 import { isNativeApp } from '@/lib/platform';
+import { selectionHaptic } from '@/lib/haptics';
 import { deriveFlhMoment } from '@/lib/flhMoments';
 import { applyPostTourVerdict, archiveHome, hasToured, isFavoriteHome, restoreHome as restoreLifecycleHome } from '@/lib/lifecycle';
 import { createClient } from '@/lib/supabase/client';
@@ -140,6 +142,15 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
   const price = formatHomePrice(home.price, priorities.searchType);
   const monthly = showsPurchaseFinancials && home.estMonthly ? `${fmtMoney(home.estMonthly)}/mo est.` : null;
 
+  const [nativeActionsOpen, setNativeActionsOpen] = useState(false);
+  const closeNativeActions = () => setNativeActionsOpen(false);
+  const nativeLocation = [identity.option, identity.supporting, price].filter(Boolean).join(' · ');
+  const nativeFacts = [
+    home.beds && `${home.beds} ${String(home.beds) === '1' ? 'bed' : 'beds'}`,
+    home.baths && `${home.baths} ${String(home.baths) === '1' ? 'bath' : 'baths'}`,
+    home.sqft && parseNum(home.sqft) && `${parseNum(home.sqft).toLocaleString()} sqft`,
+  ].filter(Boolean);
+
   return (
     <article className={`hh-home-card ${mode === 'archive' ? 'is-archived' : ''} ${mode === 'homes' ? 'is-contender' : ''} ${mode === 'tour' ? 'is-tour' : ''}`} ref={commuteRef}>
       <div className="hh-home-card-surface">
@@ -173,6 +184,41 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
             {coBuyerActivity && <span className="hh-cobuyer-activity">{coBuyerActivity}</span>}
           </Link>
         </div>
+
+        {/* Native My Homes (iPhone shell only; display:none elsewhere): the same
+            identity, price, personal Match and key facts as the full card, in a
+            compact summary. Every card action stays one tap away in a sheet. */}
+        {mode === 'homes' && (
+          <div className="hh-native-card-summary">
+            <Link href={homeHref} scroll={false} onClick={onOpen} className="hh-native-card-link" aria-label={`${identity.accessible}${match?.pct != null ? `, ${match.pct}% Match` : ''}${price ? `, ${price}` : ''}. Open details`}>
+              <span className="hh-native-card-title-row">
+                <span className="hh-native-card-address">{identity.primary}</span>
+                {match?.pct != null && <span className="hh-native-card-match">{match.pct}% Match</span>}
+              </span>
+              <span className="hh-native-card-meta">{nativeLocation}{!price && <>{nativeLocation ? ' · ' : ''}<em>Price not added</em></>}</span>
+              <span className="hh-native-card-facts-row">
+                <span className="hh-native-card-facts">{nativeFacts.length ? nativeFacts.join(' · ') : (match ? '' : 'No Match yet')}</span>
+                <ChevronRight size={18} aria-hidden="true" />
+              </span>
+              {onTourList && <span className="hh-native-card-tag"><Check size={12} strokeWidth={2.6} aria-hidden="true" /> Want to Tour</span>}
+              {filterResult?.status === 'possible' && <span className="hh-native-card-tag is-quiet">Possible match</span>}
+            </Link>
+            <button type="button" className="hh-native-card-more" onClick={() => setNativeActionsOpen(true)} aria-haspopup="dialog" aria-label={`Actions for ${identity.accessible}`}>
+              <MoreHorizontal size={20} aria-hidden="true" />
+            </button>
+            <Sheet open={nativeActionsOpen} onClose={closeNativeActions} title={identity.primary} size="compact" className="hh-native-card-actions">
+              <ul className="hh-native-context-links" role="list">
+                {isPreTour && <li><button type="button" onClick={() => { selectionHaptic(); onWantToTour(home); closeNativeActions(); }}><Footprints size={18} aria-hidden="true" /><span>Want to Tour</span></button></li>}
+                {onTourList && <li><button type="button" aria-label="Remove from Want to Tour" onClick={() => { selectionHaptic(); onRemoveFromTour(home); closeNativeActions(); }}><Check size={18} aria-hidden="true" /><span>On your tour list · Remove</span></button></li>}
+                {toured && <li><button type="button" onClick={() => { closeNativeActions(); onOpenPostTour(home); }}><MessageCircle size={18} aria-hidden="true" /><span>Edit my thoughts</span></button></li>}
+                {home.listingUrl && <li><a href={home.listingUrl} target="_blank" rel="noreferrer" onClick={closeNativeActions}><ArrowUpRight size={18} aria-hidden="true" /><span>Original listing</span></a></li>}
+                {floorPlans && <li><button type="button" onClick={() => { closeNativeActions(); floorPlans.open(home); }}><LayoutPanelTop size={18} aria-hidden="true" /><span>Floor plans</span></button></li>}
+                <li><button type="button" onClick={() => { closeNativeActions(); onEdit(home); }}><Pencil size={18} aria-hidden="true" /><span>Edit</span></button></li>
+                <li><button type="button" onClick={() => { closeNativeActions(); onArchiveRequest(home); }}><ArchiveIcon size={18} aria-hidden="true" /><span>Archive</span></button></li>
+              </ul>
+            </Sheet>
+          </div>
+        )}
 
         <div className="hh-home-card-body">
           <hr className="hh-card-divider" />
@@ -377,6 +423,31 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   const priorities = initialPriorities;
   const vocabulary = homeVocabulary(initialPriorities);
   const [query, setQuery] = useState('');
+  const [nativeSearchOpen, setNativeSearchOpen] = useState(false);
+  const nativeSearchButton = useRef(null);
+  const nativeSearchInput = useRef(null);
+  // Add a Home never restored focus for a new home; the native Add buttons
+  // remember themselves so closing the sheet returns focus there.
+  const nativeAddOpener = useRef(null);
+  const openNativeAdd = (event) => { nativeAddOpener.current = event.currentTarget; openHomeModal(emptyHome()); };
+  const closeHomeModal = () => {
+    setModalHome(null);
+    const opener = nativeAddOpener.current;
+    nativeAddOpener.current = null;
+    if (opener) requestAnimationFrame(() => { if (opener.isConnected) opener.focus(); });
+  };
+  const [matchHelpOpen, setMatchHelpOpen] = useState(false);
+  // The iPhone shell at phone width: My Homes' Filter sheet then also carries
+  // Sort and the quick filters (the toolbar that holds them is hidden there).
+  const [compactNative, setCompactNative] = useState(false);
+  useEffect(() => {
+    if (!isNativeApp() || typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(max-width: 700px)');
+    const update = () => setCompactNative(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
   // Filters combine (AND). Each one keeps its existing meaning; see homesCollection.
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [sortBy, setSortBy] = useState('newest');
@@ -736,15 +807,22 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     () => applyHomeFilters(quickFiltered, mode === 'homes' ? homeFilters : EMPTY_HOME_FILTERS, evaluate, { criteria: filterCriteria, rental: isRental }),
     [quickFiltered, mode, homeFilters, evaluate, filterCriteria, isRental]
   );
-  const previewHomeFilters = useCallback((draft) => {
-    const preview = applyHomeFilters(quickFiltered, draft, evaluate, { criteria: filterCriteria, rental: isRental });
+  // `quickDraft` (native Filter & sort only) previews the sheet's own quick-filter
+  // choices; without it the applied quick filters are used, as before.
+  const previewHomeFilters = useCallback((draft, quickDraft = null) => {
+    const base = quickDraft ? applyContenderFilters(baseList, quickDraft, evaluate, query) : quickFiltered;
+    const preview = applyHomeFilters(base, draft, evaluate, { criteria: filterCriteria, rental: isRental });
     return { ...preview.counts, active: preview.active };
-  }, [quickFiltered, evaluate, filterCriteria, isRental]);
+  }, [baseList, query, quickFiltered, evaluate, filterCriteria, isRental]);
   const filtered = useMemo(() => {
     if (mode !== 'homes') return baseList;
     return sortContenders(refinement.visible, sortBy, evaluate);
   }, [baseList, mode, refinement, sortBy, evaluate]);
   const clearAllFilters = () => { setFilters({ ...EMPTY_FILTERS }); setHomeFilters({ ...EMPTY_HOME_FILTERS }); };
+  const nativeFilterCount = activeFilterCount(filters) + (refinement.active ? refinement.conditions.length : 0);
+  // Cancel / Escape: the search is dismissed, not left silently narrowing the
+  // list, and focus returns to the Search button.
+  const closeNativeSearch = () => { setQuery(''); setNativeSearchOpen(false); nativeSearchButton.current?.focus(); };
   const removeHomeFilter = (key) => setHomeFilters((current) => {
     if (key === 'price') return { ...current, priceMin: '', priceMax: '' };
     if (key === 'sqft') return { ...current, sqftMin: '', sqftMax: '' };
@@ -796,6 +874,88 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
 
   return (
     <>
+      {mode === 'homes' && <section className="hh-native-homes-toolbar" aria-label={`My ${vocabulary.plural}`}>
+        <div className="hh-native-homes-heading">
+          <h2>My {vocabulary.plural}</h2>
+          <p>{activeHomes.length} saved {activeHomes.length === 1 ? vocabulary.singularLower : vocabulary.pluralLower}</p>
+        </div>
+        {activeHomes.length > 0 && <>
+          <div className="hh-native-homes-actions">
+            <button
+              ref={nativeSearchButton} type="button" className={`hh-native-square${nativeSearchOpen || query ? ' is-on' : ''}`}
+              aria-label={`Search your ${vocabulary.pluralLower}`} aria-expanded={nativeSearchOpen} aria-controls="native-homes-search"
+              onClick={() => { if (nativeSearchOpen) nativeSearchInput.current?.focus(); else setNativeSearchOpen(true); }}
+            >
+              <Search size={21} aria-hidden="true" />
+            </button>
+            <button
+              type="button" className={`hh-native-square${nativeFilterCount ? ' is-on' : ''}`} aria-haspopup="dialog"
+              aria-label={nativeFilterCount ? `Filter and sort, ${nativeFilterCount} ${nativeFilterCount === 1 ? 'filter' : 'filters'} on` : 'Filter and sort'}
+              onClick={() => setFiltersOpen(true)}
+            >
+              <SlidersHorizontal size={21} aria-hidden="true" />
+              {nativeFilterCount > 0 && <span className="hh-native-square-badge" aria-hidden="true">{nativeFilterCount}</span>}
+            </button>
+            <button type="button" className="hh-btn hh-native-homes-add" onClick={openNativeAdd}>
+              <Plus size={18} strokeWidth={2.4} aria-hidden="true" /><span>Add {vocabulary.singular}</span>
+            </button>
+          </div>
+          {nativeSearchOpen && (
+            <form className="hh-native-search" id="native-homes-search" role="search" onSubmit={(event) => { event.preventDefault(); nativeSearchInput.current?.blur(); }}>
+              <label className="hh-native-search-field">
+                <Search size={18} aria-hidden="true" />
+                <span className="sr-only">Search address, city, or feature</span>
+                <input
+                  ref={nativeSearchInput} autoFocus type="search" enterKeyHint="search" value={query} placeholder="Address, city, or feature"
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeNativeSearch(); } }}
+                />
+                {query && <button type="button" className="hh-native-search-clear" aria-label="Clear search" onClick={() => { setQuery(''); nativeSearchInput.current?.focus(); }}><X size={16} aria-hidden="true" /></button>}
+              </label>
+              <button type="button" className="hh-native-search-cancel" onClick={closeNativeSearch}>Cancel</button>
+            </form>
+          )}
+          {nativeFilterCount > 0 && (
+            <p className="hh-native-applied" role="status">
+              <span>{nativeFilterCount} {nativeFilterCount === 1 ? 'filter' : 'filters'} on · {filtered.length} of {activeHomes.length}</span>
+              <button type="button" onClick={clearAllFilters}>Clear</button>
+            </p>
+          )}
+          {filtered.length === 0 && (
+            <div className="hh-native-empty is-filtered">
+              <p className="hh-native-empty-title">No matching {vocabulary.pluralLower}</p>
+              <p>{refinement.active && refinement.show === SHOW_CONFIRMED && refinement.counts.possible > 0
+                ? `${refinement.counts.possible} might match — something is still unknown.`
+                : `Your saved ${vocabulary.pluralLower} are all still here.`}</p>
+              <div className="hh-native-empty-actions">
+                {query && <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setQuery('')}>Clear search</button>}
+                {nativeFilterCount > 0 && <button type="button" className="hh-btn hh-btn-ghost" onClick={clearAllFilters}>Clear filters</button>}
+                {refinement.active && refinement.show === SHOW_CONFIRMED && refinement.counts.possible > 0 && (
+                  <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setHomeFilters((current) => ({ ...current, show: SHOW_POSSIBLE }))}>Show possible</button>
+                )}
+              </div>
+            </div>
+          )}
+        </>}
+        {activeHomes.length === 0 && (
+          <div className="hh-native-empty">
+            <p className="hh-native-empty-title">Start with a {vocabulary.singularLower} you found.</p>
+            <p>Paste a listing link to begin.</p>
+            <button type="button" className="hh-btn hh-native-homes-add" onClick={openNativeAdd}>
+              <Plus size={18} strokeWidth={2.4} aria-hidden="true" /><span>Add a {vocabulary.singular}</span>
+            </button>
+            <div className="hh-native-empty-links">
+              <button type="button" onClick={() => setMatchHelpOpen(true)} aria-haspopup="dialog">How Match works</button>
+              {archivedHomes.length > 0 && <Link href="/archive">Archived ({archivedHomes.length})</Link>}
+            </div>
+          </div>
+        )}
+        <Sheet open={matchHelpOpen} onClose={() => setMatchHelpOpen(false)} title="How Match works" size="compact" className="hh-native-match-help">
+          <p>Each {vocabulary.singularLower} is measured against your own Must Haves, Important features, Nice to Haves, and places that matter. Unknown details don’t count against a {vocabulary.singularLower}.</p>
+          {isCollaborative && <p>Searching together, each person keeps their own Match.</p>}
+          <Link href="/search" className="hh-btn hh-btn-ghost" onClick={() => setMatchHelpOpen(false)}>Review My Search</Link>
+        </Sheet>
+      </section>}
       {mode === 'homes' && (
         <section className="hh-homes-toolbar" aria-label={`Search, sort and filter ${vocabulary.pluralLower}`}>
           <div className="hh-homes-toolbar-row">
@@ -915,19 +1075,28 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
         />
       )}
 
+      {mode === 'homes' && activeHomes.length > 0 && archivedHomes.length > 0 && (
+        <p className="hh-native-archive-foot"><Link href="/archive">Archived {vocabulary.pluralLower} ({archivedHomes.length})</Link></p>
+      )}
+
       {floorPlanViewer}
 
       {mode === 'homes' && (
         <HomeFiltersSheet
           open={filtersOpen} initial={homeFilters} criteria={filterCriteria} vocabulary={vocabulary} rental={isRental} showLot={!vocabulary.apartment}
-          preview={previewHomeFilters} onApply={(next) => { setHomeFilters(next); setFiltersOpen(false); }} onClose={() => setFiltersOpen(false)}
+          preview={previewHomeFilters} onApply={(next, extras) => {
+            setHomeFilters(next);
+            if (extras) { setSortBy(extras.sortBy); setFilters(extras.quickFilters); selectionHaptic(); }
+            setFiltersOpen(false);
+          }} onClose={() => setFiltersOpen(false)}
+          compact={compactNative ? { sortBy, sortOptions: SORT_MENU, quickFilters: filters, quickOptions: chips.filter((chip) => chip.key !== 'all'), quickCounts: filterCounts } : null}
         />
       )}
 
       {modalHome && (
         <HomeModal
           initial={modalHome} priorities={priorities} sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} userId={userId}
-          onSave={saveEditedHome} onClose={() => setModalHome(null)} onWantToTour={wantToTour} onArchiveRequest={setArchiveTarget}
+          onSave={saveEditedHome} onClose={closeHomeModal} onWantToTour={wantToTour} onArchiveRequest={setArchiveTarget}
           autoFindOnMount={modalAutoFind} existingHomes={homes} importLanding onOpenSavedHome={openSavedHome}
         />
       )}

@@ -114,8 +114,15 @@ export function sortContenders(homes, sortBy, evaluate) {
     list.sort((a, b) => (evaluate(b)?.pct ?? -1) - (evaluate(a)?.pct ?? -1));
     if (sortBy === 'matchAsc') list.reverse();
   } else if (sortBy === 'priceAsc' || sortBy === 'priceDesc') {
-    list.sort((a, b) => (parseNum(a.price) ?? Infinity) - (parseNum(b.price) ?? Infinity));
-    if (sortBy === 'priceDesc') list.reverse();
+    // Homes with no usable price go after every priced home in BOTH directions,
+    // keeping their current order. "Usable" matches the card's "Price not
+    // added" rule (formatCurrencyDisplay): blank, no digits, or 0 is unknown;
+    // nothing is ever treated as $0 or as a stand-in price.
+    const known = (home) => { const n = parseNum(home.price); return n !== null && n > 0 ? n : null; };
+    const priced = list.filter((home) => known(home) !== null);
+    const unpriced = list.filter((home) => known(home) === null);
+    priced.sort((a, b) => (sortBy === 'priceAsc' ? known(a) - known(b) : known(b) - known(a)));
+    return [...priced, ...unpriced];
   } else if (sortBy === 'newest' || sortBy === 'oldest') {
     list.sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
     if (sortBy === 'newest') list.reverse();

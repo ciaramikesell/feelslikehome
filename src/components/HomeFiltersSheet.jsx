@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import Sheet from '@/components/Sheet';
+import { EMPTY_FILTERS } from '@/lib/homesCollection';
 import {
   BATHS_OPTIONS, BEDS_OPTIONS, EMPTY_HOME_FILTERS, PROPERTY_TYPE_OPTIONS, SHOW_CONFIRMED, SHOW_POSSIBLE,
   homeFilterErrors, normalizeHomeFilters, propertyTypeFilterLabel,
@@ -61,16 +62,36 @@ function ToggleChip({ on, onClick, children }) {
   );
 }
 
-export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, rental, showLot, preview, onApply, onClose }) {
+// `compact` (native iPhone My Homes only, null everywhere else): the sheet is
+// "Filter & sort" — Sort and the quick filters, which live in the hidden web
+// toolbar, move to the top of the sheet and apply together with the filters.
+// Sorting only reorders the list; it never touches Match or saved preferences.
+export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, rental, showLot, preview, onApply: applyFilters, onClose, compact = null }) {
   const [draft, setDraft] = useState(() => normalizeHomeFilters(initial));
+  const [sortDraft, setSortDraft] = useState(compact?.sortBy || 'newest');
+  const [quickDraft, setQuickDraft] = useState(compact?.quickFilters || EMPTY_FILTERS);
   // Each open starts from what is applied now.
   useEffect(() => { if (open) setDraft(normalizeHomeFilters(initial)); }, [open, initial]);
+  const compactSort = compact?.sortBy;
+  const compactQuick = compact?.quickFilters;
+  useEffect(() => {
+    if (!open || !compactSort) return;
+    setSortDraft(compactSort);
+    setQuickDraft(compactQuick || EMPTY_FILTERS);
+  }, [open, compactSort, compactQuick]);
+  // Compact mode applies Sort and the quick filters together with the filters.
+  const onApply = (next) => (compact ? applyFilters(next, { sortBy: sortDraft, quickFilters: quickDraft }) : applyFilters(next));
+  const quickOn = (key) => (key === 'match90' ? quickDraft.minMatch === 90 : !!quickDraft[key]);
+  const toggleQuick = (key) => setQuickDraft((current) => (key === 'match90'
+    ? { ...current, minMatch: current.minMatch === 90 ? null : 90 }
+    : { ...current, [key]: !current[key] }));
   const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
   const toggle = (key, value) => setDraft((current) => ({
     ...current, [key]: current[key].includes(value) ? current[key].filter((item) => item !== value) : [...current[key], value],
   }));
 
-  const counts = useMemo(() => preview(draft), [preview, draft]);
+  const counts = useMemo(() => (compact ? preview(draft, quickDraft) : preview(draft)), [preview, draft, compact, quickDraft]);
+  const quickActive = compact ? Object.keys(EMPTY_FILTERS).some((key) => quickDraft[key] !== EMPTY_FILTERS[key]) : false;
   const shown = draft.show === SHOW_CONFIRMED ? counts.confirmed : counts.confirmed + counts.possible;
   const noun = (n) => (n === 1 ? vocabulary.singularLower : vocabulary.pluralLower);
   // Invalid input blocks "Show …" instead of being dropped from the result.
@@ -80,10 +101,34 @@ export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, 
   const blockedId = useId();
 
   return (
-    <Sheet open={open} onClose={onClose} title={`Filter my ${vocabulary.pluralLower}`} size="large" className="hh-refine-sheet">
-      <p className="hh-refine-lead">
-        Narrow down the {vocabulary.pluralLower} you’ve saved. Filters are just for exploring — they don’t change My Search, your priorities, or any Match score. They apply to this list only; Want to Tour and Archived always show everything.
-      </p>
+    <Sheet open={open} onClose={onClose} title={compact ? 'Filter & sort' : `Filter my ${vocabulary.pluralLower}`} size="large" className={`hh-refine-sheet${compact ? ' is-compact-native' : ''}`}>
+      {compact ? (
+        <>
+          <p className="hh-refine-lead">Explore your saved {vocabulary.pluralLower}.</p>
+          <fieldset className="hh-refine-section hh-refine-sort">
+            <legend>Sort by</legend>
+            <div className="hh-refine-chips" role="radiogroup" aria-label="Sort by">
+              {compact.sortOptions.map((option) => (
+                <button key={option.key} type="button" role="radio" aria-checked={sortDraft === option.key} className={`hh-refine-chip${sortDraft === option.key ? ' on' : ''}`} onClick={() => setSortDraft(option.key)}>
+                  {sortDraft === option.key && <Check size={13} strokeWidth={2.6} aria-hidden="true" />}{option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="hh-refine-section">
+            <legend>Quick filters</legend>
+            <div className="hh-refine-chips">
+              {compact.quickOptions.map((option) => (
+                <ToggleChip key={option.key} on={quickOn(option.key)} onClick={() => toggleQuick(option.key)}>{option.label} ({compact.quickCounts?.[option.key] ?? 0})</ToggleChip>
+              ))}
+            </div>
+          </fieldset>
+        </>
+      ) : (
+        <p className="hh-refine-lead">
+          Narrow down the {vocabulary.pluralLower} you’ve saved. Filters are just for exploring — they don’t change My Search, your priorities, or any Match score. They apply to this list only; Want to Tour and Archived always show everything.
+        </p>
+      )}
 
       <section className="hh-refine-section" aria-labelledby="hh-refine-facts">
         <h3 id="hh-refine-facts">{vocabulary.singular} facts</h3>
@@ -118,7 +163,7 @@ export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, 
         <h3 id="hh-refine-criteria">What matters to you</h3>
         {criteria.length ? (
           <>
-            <p className="hh-refine-note">From My Search, using your own Yes / No answers for each {vocabulary.singularLower}. If you haven’t answered yet, it shows as a possible match — never as a No.</p>
+            <p className="hh-refine-note">{compact ? 'Unanswered features count as possible matches.' : `From My Search, using your own Yes / No answers for each ${vocabulary.singularLower}. If you haven’t answered yet, it shows as a possible match — never as a No.`}</p>
             <div className="hh-refine-chips">
               {criteria.map((criterion) => (
                 <ToggleChip key={criterion.key} on={draft.criteria.includes(criterion.key)} onClick={() => toggle('criteria', criterion.key)}>{criterion.label}</ToggleChip>
@@ -145,9 +190,11 @@ export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, 
 
       <div className="hh-refine-actions">
         {blocked && <p id={blockedId} className="hh-refine-hint hh-refine-blocked" role="status">Fix the highlighted {Object.keys(errors).length === 1 ? 'field' : 'fields'} to show results.</p>}
-        <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setDraft({ ...EMPTY_HOME_FILTERS })}>Clear all</button>
+        {compact
+          ? <button type="button" className="hh-btn hh-btn-ghost" onClick={() => { setDraft({ ...EMPTY_HOME_FILTERS }); setQuickDraft({ ...EMPTY_FILTERS }); }}>Clear</button>
+          : <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setDraft({ ...EMPTY_HOME_FILTERS })}>Clear all</button>}
         <button type="button" className="hh-btn" onClick={() => { if (!blocked) onApply(draft); }} disabled={blocked} aria-describedby={blocked ? blockedId : undefined}>
-          {blocked ? 'Show results' : counts.active ? `Show ${shown} ${noun(shown)}` : `Show all ${counts.total} ${noun(counts.total)}`}
+          {blocked ? 'Show results' : (counts.active || quickActive) ? `Show ${shown} ${noun(shown)}` : `Show all ${counts.total} ${noun(counts.total)}`}
         </button>
       </div>
     </Sheet>
