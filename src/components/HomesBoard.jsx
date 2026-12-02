@@ -634,7 +634,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     if (!keepModalOpen) setModalHome(null);
     setSaveError('');
     setRetrySave(null);
-    // No router.refresh() (ciaramikesell/feelslikehome#208). Everything this
+    // No router.refresh() (issue 208). Everything this
     // save changes on screen (the card, Want to Tour, Favorites, Archived, the
     // counts and Match) is derived from `homes`, updated above; the layouts
     // above the board read nothing a save changes. The refresh only rebuilt the
@@ -760,7 +760,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     const supabase = createClient();
     try {
       await deleteHomeQuery(supabase, id);
-      // No router.refresh() (#208): a cached page must not bring it back.
+      // No router.refresh() (issue 208): a cached page must not bring it back.
       recordDeletedHome(userId, id);
     } catch {
       setHomes((current) => current.some((home) => home.id === id) ? current : [...current, previous]);

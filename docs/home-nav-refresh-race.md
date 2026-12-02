@@ -107,4 +107,28 @@ in isolation and against real Postgres (stale/fresh/later reads, rapid saves,
 Unknown vs No, co-buyer independence and newer shared edits, Realtor
 permissions, deleted homes).
 
-Results: see the PR.
+### Results (production builds, local stand-in on PostgreSQL 16)
+
+Timing windows, 4 trials per cell (the tap alternates between the saved home and another):
+
+| Delay after the save | `main` website 390 | `main` website 1280 | `main` native 390 | fix website 390 | fix website 1280 | fix native 390 |
+|---|---|---|---|---|---|---|
+| 0 ms | 3/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
+| 200 ms | 2/4 | 1/4 | 0/4 | 4/4 | 4/4 | 4/4 |
+| 300 ms | 1/4 | 3/4 | 1/4 | 4/4 | 4/4 | 4/4 |
+| 400 ms | 2/4 | 2/4 | 1/4 | 4/4 | 4/4 | 4/4 |
+| 500 ms | 3/4 | 0/4 | 3/4 | 4/4 | 4/4 | 4/4 |
+| 700 ms | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
+| **Total** | **15/24** | **14/24** | **13/24** | **24/24** | **24/24** | **24/24** |
+
+Other scenarios (`main` → fix): Remove from Want to Tour 1/4 → 4/4, Archive 0/4 → 4/4,
+rapid repeated saves 1/4 → 4/4, tap then Close (must not reopen) 3/6 → 6/6,
+slower network 6/6 → 6/6, failed save 4/4 → 4/4, cached pages 13/13 → 13/13.
+`main`'s cached-page checks pass because its refresh lands during the waits.
+Without the record of confirmed saves, the same checks failed (Back to My Homes,
+the prefetched Homes tab, Forward to Home Details, Back to Tour).
+
+With the slower network, `main` also passed 6/6. Delaying every request moves
+the refresh's streaming window, so those taps fell outside it. The race is
+timing-dependent, and a passing run on its own proves nothing; the timing-window
+table is the evidence.

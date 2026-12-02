@@ -80,7 +80,7 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
   const workspace = useHomesWorkspace();
   const { priorities, commuteDestinations, sharedFactAwareness, isCollaborative, userId, searchId, updateHome, adoptServerHome, setBusy, openedFromBoard } = workspace;
   // A read restored from the client Router Cache (Back/Forward) can predate a
-  // save made on the board since; that save is put back over it (#208).
+  // save made on the board since; that save is put back over it (issue 208).
   const serverHome = useMemo(() => withConfirmedSave(userId, serverRead) || serverRead, [userId, serverRead]);
   // The freshly read home replaces the board's copy (unless a save is mid-air).
   useEffect(() => { adoptServerHome(serverHome); }, [serverHome, adoptServerHome]);

@@ -83,6 +83,8 @@ async function save(p, native, action) {
   if (action === 'archive') await p.getByRole('button', { name: 'Archive home', exact: true }).click();
 }
 
+// The website overlay's Close; the compact native Home Details' back button.
+const closeDetails = (p, native) => p.getByRole('button', { name: native ? 'Back to My Homes' : 'Close', exact: true }).click();
 const overlayFor = async (p, id) => {
   const path = new URL(p.url()).pathname;
   return path === `/homes/${id}` && await p.locator('.flh-overlay').isVisible().catch(() => false);
@@ -111,7 +113,7 @@ async function trial({ scenario, native, width, delay, action = 'tour', tap = 'o
     try { await until(() => overlayFor(p, target.id), 'overlay', 6000); } catch { ok = false; note = `ended on ${new URL(p.url()).pathname}`; }
     if (ok) { await p.waitForTimeout(2500); if (!await overlayFor(p, target.id)) { ok = false; note = `closed itself; ended on ${new URL(p.url()).pathname}`; } }
     if (ok && closeAfter) {
-      await p.getByRole('button', { name: 'Close', exact: true }).click();
+      await closeDetails(p, native);
       await until(async () => new URL(p.url()).pathname === '/homes' && !await p.locator('.flh-overlay').isVisible().catch(() => false), 'closed');
       await p.waitForTimeout(3000);
       if (new URL(p.url()).pathname !== '/homes' || await p.locator('.flh-overlay').isVisible().catch(() => false)) { ok = false; note = `reopened after Close: ${new URL(p.url()).pathname}`; }
@@ -183,7 +185,7 @@ try {
       await until(() => overlayFor(p, otherId), 'overlay', 6000).catch(() => { ok = false; note = `ended on ${new URL(p.url()).pathname}`; });
       if (ok) { await p.waitForTimeout(2500); if (!await overlayFor(p, otherId)) { ok = false; note = 'closed itself'; } }
       if (statusOf(savedId) !== 'Saved') { ok = false; note += ` persisted ${statusOf(savedId)} despite the failure`; }
-      await p.getByRole('button', { name: 'Close', exact: true }).click();
+      await closeDetails(p, native);
       await until(() => new URL(p.url()).pathname === '/homes', 'closed');
       if (!await p.getByText("Couldn't save that change. Try again.").isVisible().catch(() => false)) { ok = false; note += ' no save error shown'; }
     } catch (error) { ok = false; note = error.message.split('\n')[0]; }

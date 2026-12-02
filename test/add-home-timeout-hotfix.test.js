@@ -85,7 +85,7 @@ test('saveHomePersonalAndShared tags a partial-save failure with the already-per
   const collaboration = read('src/lib/supabase/collaboration.js');
   const fn = collaboration.match(/export async function saveHomePersonalAndShared\([\s\S]*?\n\}/)?.[0] || '';
   assert.ok(fn, 'expected to find saveHomePersonalAndShared');
-  assert.match(fn, /try \{\s*\n\s*await upsertPersonalState\(supabase, savedHome\.id, userId, personal\);/);
+  assert.match(fn, /try \{\s*\n\s*personalUpdatedAt = await upsertPersonalState\(supabase, savedHome\.id, userId, personal\);/);
   assert.match(fn, /err\.partialHomeId = savedHome\.id;/);
   assert.match(fn, /throw err;/);
 });

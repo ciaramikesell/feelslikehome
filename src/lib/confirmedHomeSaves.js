@@ -1,6 +1,6 @@
 import { PERSONAL_FIELDS, SHARED_FIELDS } from '@/lib/supabase/collaboration';
 
-// The home saves this tab has seen the database confirm (ciaramikesell/feelslikehome#208).
+// The home saves this tab has seen the database confirm (issue 208).
 //
 // My Homes, Want to Tour, Favorites and Archive render their cards from the
 // client's own copy of the homes, which every save updates directly. A save
