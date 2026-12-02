@@ -1,0 +1,278 @@
+[
+  {
+    "name": "baseline populated 320: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after populated 320: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "populated 320: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline missing 320: horizontal overflow PRESENT (pre-existing); runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after missing 320: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "missing 320: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline populated 375: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after populated 375: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "populated 375: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline missing 375: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after missing 375: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "missing 375: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline populated 390: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after populated 390: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "populated 390: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline missing 390: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after missing 390: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "missing 390: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline populated 430: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after populated 430: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "populated 430: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "baseline missing 430: horizontal overflow none; runtime errors 0",
+    "ok": true,
+    "baseline": true
+  },
+  {
+    "name": "after missing 430: no horizontal overflow, no runtime errors",
+    "ok": true
+  },
+  {
+    "name": "missing 430: profile order, compact header, no inline form",
+    "ok": true
+  },
+  {
+    "name": "mobile Safari 390 before: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "mobile Safari 390 after: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "mobile Safari 390: matches the baseline (≤0.2% pixels beyond anti-aliasing)",
+    "ok": true
+  },
+  {
+    "name": "mobile Safari 375 before: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "mobile Safari 375 after: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "mobile Safari 375: matches the baseline (≤0.2% pixels beyond anti-aliasing)",
+    "ok": true
+  },
+  {
+    "name": "desktop 1440 before: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "desktop 1440 after: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "desktop 1440: matches the baseline (≤0.2% pixels beyond anti-aliasing)",
+    "ok": true
+  },
+  {
+    "name": "native iPad-width 1024 before: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "native iPad-width 1024 after: wide layout, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "native iPad-width 1024: matches the baseline (≤0.2% pixels beyond anti-aliasing)",
+    "ok": true
+  },
+  {
+    "name": "Edit opens the Home Facts sheet; menu and sheet targets are 44px; Escape closes the sheet only",
+    "ok": true
+  },
+  {
+    "name": "estMonthly: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "hoaFeeMonthly: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "schoolDistrict: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "schoolsNotes: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "basement: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "lotSize: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "price: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "beds: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "baths: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "sqft: edit in the sheet, persists, card/summary updates after reload",
+    "ok": true
+  },
+  {
+    "name": "garageType: select in the sheet persists after reload",
+    "ok": true
+  },
+  {
+    "name": "garageSpaces: select in the sheet persists after reload",
+    "ok": true
+  },
+  {
+    "name": "laundryLocation: select in the sheet persists after reload",
+    "ok": true
+  },
+  {
+    "name": "cards reflect the saved values after reload",
+    "ok": true
+  },
+  {
+    "name": "listing link: add in the sheet, persists, menu offers View original listing",
+    "ok": true
+  },
+  {
+    "name": "My Thoughts pros: edit in the sheet, persists",
+    "ok": true
+  },
+  {
+    "name": "My Thoughts cons: edit in the sheet, persists",
+    "ok": true
+  },
+  {
+    "name": "hidden imported facts and legacy school names survive every edit unchanged",
+    "ok": true
+  },
+  {
+    "name": "overflow menu: existing actions only, 44px rows",
+    "ok": true
+  },
+  {
+    "name": "photo sheet keeps Upload / URL / Position / Remove",
+    "ok": true
+  },
+  {
+    "name": "Explore your Match opens the breakdown view, keeps a URL, focuses its title; Back returns",
+    "ok": true
+  },
+  {
+    "name": "?section=match deep link lands on the breakdown view",
+    "ok": true
+  },
+  {
+    "name": "a fact link in the breakdown opens the Home Facts sheet on that field",
+    "ok": true
+  },
+  {
+    "name": "ranked Condition stays editable in the breakdown through the shared writer",
+    "ok": true
+  },
+  {
+    "name": "personal answer (Fireplace: Yes) is the owner’s alone",
+    "ok": true
+  },
+  {
+    "name": "co-buyer: compact view, own Match, shared facts editable, shared-notes note shown",
+    "ok": true
+  },
+  {
+    "name": "Realtor: unchanged read-only Home Detail, no editors, no compact markup",
+    "ok": true
+  },
+  {
+    "name": "My Homes → search → open → Back returns to the filtered list with focus restored",
+    "ok": true
+  },
+  {
+    "name": "keyboard: Tab starts at Back, reaches the menu, Match and Edit; Escape closes the overlay",
+    "ok": true
+  },
+  {
+    "name": "320px at 150% text: no horizontal overflow, cards stay readable",
+    "ok": true
+  }
+]

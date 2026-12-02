@@ -90,7 +90,7 @@ test('the overlay: baseline from the server copy, trigger only on persisted save
   assert.match(read('src/lib/autosaveQueue.js'), /failed, pending, saves \};/);
   assert.match(overlay, /setFullEditor\(false\); considerReveal\(saved\); return saved;/, 'the full editor after a successful save only');
   assert.match(overlay, /claimMatchReveal\(createClient\(\), persisted\.id, \{ token: crypto\.randomUUID\(\) \}\)\.then\(\(claimed\) => \{ if \(claimed\) setRevealOpen\(true\); \}\);/);
-  assert.match(overlay, /const nestedOpen = reflecting \|\| !!archiveTarget \|\| fullEditor \|\| revealOpen;/, 'Escape / Tab belong to the reveal while it is open');
+  assert.match(overlay, /const nestedOpen = reflecting \|\| !!archiveTarget \|\| fullEditor \|\| revealOpen( \|\| [^;\n]+)?;/, 'Escape / Tab belong to the reveal while it is open');
   // Nowhere else can reveal: not Add Home, the board, the Realtor's read-only Home Detail or Compare.
   for (const file of ['src/components/HomesBoard.jsx', 'src/components/HomeModal.jsx', 'src/components/HomeDetail.jsx', 'src/components/RealtorWorkspace.jsx', 'src/components/CompareBoard.jsx']) {
     assert.doesNotMatch(read(file), /claimMatchReveal|MatchReveal/, file);
