@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, Check, Loader2, NotebookText, X } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Ellipsis, ImagePlus, Loader2, NotebookText, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import HomeFacts from '@/components/HomeFacts';
+import MatchFactEditors from '@/components/MatchFactEditors';
 import { parsePhotoUrl } from '@/lib/photoFraming';
 import MatchCriteria, { FACT_LINKS, criterionName } from '@/components/MatchCriteria';
 import { recordListingAnswers, savedListingAnswers } from '@/lib/listingTextAnswers';
@@ -13,6 +14,8 @@ import RealtorContributions from '@/components/RealtorContributions';
 import PostTourModal from '@/components/PostTourModal';
 import ArchiveConfirmModal from '@/components/ArchiveConfirmModal';
 import HomeModal from '@/components/HomeModal';
+import Sheet from '@/components/Sheet';
+import { useNativePhone } from '@/lib/useNativePhone';
 import MatchReveal from '@/components/MatchReveal';
 import { useHomesWorkspace } from '@/components/HomesWorkspace';
 import { isArchivedStatus } from '@/lib/constants';
@@ -82,6 +85,13 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
   homeRef.current = home;
 
   const [view, setView] = useState(section === 'tour' ? 'tour' : 'research');
+  // The iPhone shell at phone width gets the compact Home Details
+  // (docs/home-details-mobile-refinement.md): a property profile with fact
+  // cards, editors in sheets, actions in one menu and the Match Breakdown as
+  // its own view. Every other surface keeps the layout below unchanged.
+  const compact = useNativePhone();
+  const [sheet, setSheet] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closeBlocked, setCloseBlocked] = useState(false);
   const [reflecting, setReflecting] = useState(false);
@@ -94,7 +104,7 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
   const scrollRef = useRef(null);
   const titleRef = useRef(null);
   const matchRef = useRef(null);
-  const nestedOpen = reflecting || !!archiveTarget || fullEditor || revealOpen;
+  const nestedOpen = reflecting || !!archiveTarget || fullEditor || revealOpen || !!sheet || menuOpen;
   const nestedRef = useRef(nestedOpen);
   nestedRef.current = nestedOpen;
 
@@ -271,13 +281,39 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
     setView(next);
     const url = new URL(window.location.href);
     url.searchParams.delete('added');
-    if (next === 'tour') url.searchParams.set('section', 'tour'); else url.searchParams.delete('section');
+    if (next === 'tour' || next === 'match') url.searchParams.set('section', next); else url.searchParams.delete('section');
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
     requestAnimationFrame(() => { scrollRef.current?.scrollTo?.({ top: 0 }); titleRef.current?.focus({ preventScroll: true }); });
   };
 
+  // Compact only: back to Home Details with the editor sheet open on that
+  // field (HomeFacts focuses it once the sheet is up).
+  const openFactSheet = (fieldId) => {
+    if (view !== 'research') {
+      setView('research');
+      const url = new URL(window.location.href);
+      url.searchParams.delete('section');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    }
+    setMenuOpen(false);
+    setSheet({ name: 'facts', field: fieldId });
+  };
+  // Leaving the phone layout (an iPhone turned to landscape is wider than
+  // 700px) closes compact-only sheets; their drafts commit as they unmount.
+  useEffect(() => { if (!compact) { setSheet(null); setMenuOpen(false); } }, [compact]);
+  // ?section=match: the compact layout opens the Match Breakdown view itself.
+  const matchLinkHandled = useRef(false);
+  useEffect(() => {
+    if (!compact || matchLinkHandled.current) return;
+    matchLinkHandled.current = true;
+    if (section === 'match') showView('match');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact]);
+
   const openFact = (fieldId) => {
     const node = document.getElementById(fieldId);
+    // Compact: Home Facts editors live in a sheet on the Home Details view.
+    if (compact && !node) { openFactSheet(fieldId); return; }
     if (!node) return;
     // A linked fact can be inside a collapsed category. Reveal its ancestors
     // before scrolling/focusing; do not write or infer an answer.
@@ -324,7 +360,7 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
   // ?section=match (older links) lands on Your Match, then the URL settles on
   // the overlay's own address; ?added= from older Add Home builds is dropped.
   useEffect(() => {
-    if (section === 'match') requestAnimationFrame(() => matchRef.current?.scrollIntoView({ block: 'start' }));
+    if (section === 'match') requestAnimationFrame(goToMatch);
     const url = new URL(window.location.href);
     if (url.searchParams.has('added') || url.searchParams.get('section') === 'match' || url.searchParams.get('section') === 'facts') {
       url.searchParams.delete('added');
@@ -340,8 +376,15 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
   // well below the first screen), and one next step inside it. Neither answers
   // anything: they only bring the buyer to the control.
   const goToMatch = () => {
-    matchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    matchRef.current?.focus({ preventScroll: true });
+    if (compact) { showView('match'); return; }
+    const target = matchRef.current;
+    const scroller = scrollRef.current;
+    if (!target || !scroller) return;
+    // Scroll only this dialog: scrollIntoView can also move the locked page
+    // behind it, leaving the heading above the visible scroll surface.
+    const top = scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    target.focus({ preventScroll: true });
   };
   const answerNext = () => {
     const next = progress?.next;
@@ -360,14 +403,68 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
     {unansweredMust > 0 && <p className="flh-match-overview-open"><strong>{unansweredMust} unanswered Must-Have{unansweredMust === 1 ? '' : 's'}</strong> · not yet confirmed</p>}
     {summary?.mustClause && (!unansweredMust || mustStatus.missed > 0) && <p>{summary.mustClause}.</p>}
     <div className="flh-match-overview-actions">
-      {match && <button type="button" className="flh-match-jump" onClick={goToMatch}>See Match details <ArrowDown size={14} aria-hidden="true" /></button>}
-      {progress?.next && <button type="button" className="flh-match-next" onClick={answerNext}>Review: <b>{criterionName(progress.next)}</b> <ArrowRight size={14} aria-hidden="true" /></button>}
+      {match && <button type="button" className="flh-match-jump" onClick={goToMatch}>View Match Details <ArrowDown size={14} aria-hidden="true" /></button>}
+
     </div>
   </section>;
 
+  // Compact Your Match: the buyer's own computeMatch %, what it rests on
+  // (known · unanswered, from matchProgress), a Must-Have line only when one
+  // is open or missed, and one way into the breakdown. Unknown is never No.
+  const openCount = progress?.open.length || 0;
+  const compactBasis = progress?.known
+    ? `Based on ${progress.known} known ${progress.known === 1 ? 'priority' : 'priorities'}${openCount ? ` · ${openCount} unanswered` : ''}`
+    : match ? 'Add a few details to see your %.' : null;
+  const compactMatch = <section className="flh-hd-match" aria-labelledby="flh-hd-match-title">
+    <h2 id="flh-hd-match-title" className="flh-hd-eyebrow">Your Match</h2>
+    <p className={`flh-hd-match-score${match?.pct != null ? '' : ' is-unknown'}`}>{match?.pct != null ? `${match.pct}%` : 'No % yet'}</p>
+    {compactBasis && <p className="flh-hd-match-basis">{compactBasis}</p>}
+    {unansweredMust > 0 && <p className="flh-hd-match-must"><strong>{unansweredMust} Must-Have{unansweredMust === 1 ? '' : 's'}</strong> not yet confirmed</p>}
+    {summary?.mustClause && !unansweredMust && mustStatus.missed > 0 && <p className="flh-hd-match-must">{summary.mustClause}.</p>}
+    {match
+      ? <button type="button" className="flh-hd-match-open" onClick={goToMatch}><span>Explore your Match</span><ChevronRight size={18} aria-hidden="true" /></button>
+      : <a className="flh-hd-match-open" href={guidedPriorities ? '/search/explore' : '/search'}><span>{guidedPriorities ? 'Explore My Priorities' : 'Set your priorities'}</span><ChevronRight size={18} aria-hidden="true" /></a>}
+  </section>;
+  const shownView = !compact && view === 'match' ? 'research' : view;
+  const viewTitle = shownView === 'tour' ? 'Tour Feedback' : shownView === 'match' ? 'Match Breakdown' : compact ? 'Home Details' : 'Home details';
+  const menuItem = (icon, label, onClick) => <li><button type="button" onClick={() => { setMenuOpen(false); onClick(); }}>{icon}<span>{label}</span><ChevronRight size={16} aria-hidden="true" /></button></li>;
+
+  const matchSection = <section className="flh-overlay-match" aria-labelledby="flh-match-title" ref={matchRef} tabIndex={-1}>
+            <header className={`flh-hf2-section-head${compact ? ' sr-only' : ''}`}>
+              <h2 id="flh-match-title" className="flh-overlay-heading">Match Breakdown</h2>
+
+            </header>
+            <p className="flh-overlay-match-lead">{progressLine || 'Unknown isn’t No. Fact-based results update from Home Facts.'}</p>
+            {progress?.next && <button type="button" className="flh-match-next" onClick={answerNext}>
+              {progress.next.how === 'fact' ? 'Fill in next' : 'Answer next'}: <b>{criterionName(progress.next)}</b> <ArrowRight size={14} aria-hidden="true" />
+            </button>}
+            {summary?.mustClause && <p className="flh-overlay-match-context">{summary.mustClause}.{summary.importantSentence ? ` ${summary.importantSentence}` : ''}</p>}
+            {coBuyerPerspective?.match?.pct != null && <p className="flh-overlay-match-context">Your co-buyer’s Match: <strong>{coBuyerPerspective.match.pct}%</strong>, from their own priorities and answers.</p>}
+            {isCollaborative && <p className="flh-overlay-match-lead">Your answers here are yours alone. Home Facts are shared with everyone in this search.</p>}
+            <MatchFactEditors home={home} match={match} editor={editor} />
+            {match ? <MatchCriteria home={home} priorities={priorities} match={match} onAnswer={answerCriterion} onOpenFact={openFact} tourHref={tourHref} listingAnswers={listingAnswers} openByTier={openCountByTier(progress)} revealRequest={revealRequest} />
+              : guidedPriorities
+                // Milestone 2 (FLH_ONBOARDING_V3): point to the walkthrough. Flag off: unchanged.
+                ? <p className="flh-overlay-match-context">No Match yet—it starts once you tell FLH what matters. <a href="/search/explore">Explore My Priorities</a>.</p>
+                : <p className="flh-overlay-match-context">No priorities are set for this search yet. <a href="/search">Set them in My Search</a>.</p>}
+          </section>;
+
   return <div className="flh-overlay-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !nestedOpen) close(); }}>
-    <div ref={(node) => { dialogRef.current = node; setRef(node); }} className="flh-overlay" role="dialog" aria-modal="true" aria-labelledby="flh-overlay-title">
-      <header className="flh-overlay-bar">
+    <div ref={(node) => { dialogRef.current = node; setRef(node); }} className={`flh-overlay${compact ? ' is-compact' : ''}`} role="dialog" aria-modal="true" aria-labelledby="flh-overlay-title">
+      {compact ? <header className="flh-overlay-bar flh-hd-bar">
+        <button type="button" className="flh-hd-bar-button" onClick={() => (shownView === 'research' ? close() : showView('research'))} disabled={closing} aria-label={shownView === 'research' ? 'Back to My Homes' : 'Back to Home details'}>
+          {closing ? <Loader2 size={20} aria-hidden="true" className="flh-hd-spin" /> : <ArrowLeft size={20} aria-hidden="true" />}
+        </button>
+        <div className="flh-hd-bar-title">
+          <h1 id="flh-overlay-title" ref={titleRef} tabIndex={-1}>{viewTitle}</h1>
+          <span className={`flh-hd-bar-status is-${notesConflict ? 'error' : autosave.status}`} role="status">
+            {notesConflict ? 'Notes not saved' : autosave.status === 'saving' ? 'Saving…' : autosave.status === 'error' ? 'Couldn’t save' : autosave.savedCount() > 0 ? 'Saved' : ''}
+          </span>
+        </div>
+        {shownView === 'research'
+          ? <button type="button" className="flh-hd-bar-button" onClick={() => setMenuOpen(true)} aria-haspopup="dialog" aria-label="More options for this home"><Ellipsis size={22} aria-hidden="true" /></button>
+          : <span className="flh-hd-bar-spacer" aria-hidden="true" />}
+      </header> : <header className="flh-overlay-bar">
         <div className="flh-overlay-bar-title">
           {view === 'tour' && <button type="button" className="flh-overlay-back" onClick={() => showView('research')}><ArrowLeft size={15} aria-hidden="true" /> Home details</button>}
           <h1 id="flh-overlay-title" ref={titleRef} tabIndex={-1}>{view === 'tour' ? 'Tour Feedback' : 'Home details'}</h1>
@@ -377,9 +474,13 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
           <SaveState status={autosave.status} onRetry={autosave.retry} conflict={!!notesConflict} />
           <button type="button" className="flh-overlay-close" onClick={() => close()} disabled={closing}>{closing ? 'Saving…' : 'Close'} <X size={15} aria-hidden="true" /></button>
         </div>
-      </header>
+      </header>}
 
       {notesConflict && <NotesConflict conflict={notesConflict} onKeepMine={keepMyNotes} onUseTheirs={takeTheirNotes} />}
+      {compact && autosave.status === 'error' && !closeBlocked && !notesConflict && <div className="flh-overlay-blocked" role="alert">
+        <p><strong>A change couldn’t be saved.</strong> It’s still on screen.</p>
+        <div><button type="button" className="hh-btn" onClick={autosave.retry}>Retry</button></div>
+      </div>}
       {closeBlocked && !notesConflict && <div className="flh-overlay-blocked" role="alert">
         <p><strong>Some changes couldn’t be saved.</strong> They’re still on screen. Check your connection and try again.</p>
         <div>
@@ -389,27 +490,14 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
       </div>}
 
       <div className="flh-overlay-scroll" ref={scrollRef}>
-        {view === 'research' ? <>
+        {compact && shownView === 'research' ? <HomeFacts compact home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative}
+          onEditAll={usesFullEditor ? () => { setSheet(null); setFullEditor(true); } : null} matchOverview={compactMatch} priorityFields={priorityFields}
+          sheet={sheet} onSheet={setSheet} onOpenTour={() => showView('tour')} />
+        : compact && shownView === 'match' ? <div className="flh-hd-match-view">{matchSection}</div>
+        : shownView === 'research' ? <>
           <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative} onEditAll={usesFullEditor ? () => setFullEditor(true) : null} matchOverview={matchOverview} priorityFields={priorityFields} />
 
-          <section className="flh-overlay-match" aria-labelledby="flh-match-title" ref={matchRef} tabIndex={-1}>
-            <header className="flh-hf2-section-head">
-              <h2 id="flh-match-title" className="flh-overlay-heading">Your Match</h2>
-              {match?.pct != null && <span className={`flh-match-pill is-${match.pct >= 80 ? 'high' : match.pct >= 60 ? 'mid' : 'low'}`}>{match.pct}% Match</span>}
-            </header>
-            <p className="flh-overlay-match-lead">{progressLine || 'Unknown isn’t No. Fact-based results update from Home Facts.'}</p>
-            {progress?.next && <button type="button" className="flh-match-next" onClick={answerNext}>
-              {progress.next.how === 'fact' ? 'Fill in next' : 'Answer next'}: <b>{criterionName(progress.next)}</b> <ArrowRight size={14} aria-hidden="true" />
-            </button>}
-            {summary?.mustClause && <p className="flh-overlay-match-context">{summary.mustClause}.{summary.importantSentence ? ` ${summary.importantSentence}` : ''}</p>}
-            {coBuyerPerspective?.match?.pct != null && <p className="flh-overlay-match-context">Your co-buyer’s Match: <strong>{coBuyerPerspective.match.pct}%</strong>, from their own priorities and answers.</p>}
-            {isCollaborative && <p className="flh-overlay-match-lead">Your answers here are yours alone. Home Facts are shared with everyone in this search.</p>}
-            {match ? <MatchCriteria home={home} priorities={priorities} match={match} onAnswer={answerCriterion} onOpenFact={openFact} tourHref={tourHref} listingAnswers={listingAnswers} openByTier={openCountByTier(progress)} revealRequest={revealRequest} />
-              : guidedPriorities
-                // Milestone 2 (FLH_ONBOARDING_V3): point to the walkthrough. Flag off: unchanged.
-                ? <p className="flh-overlay-match-context">No Match yet—it starts once you tell FLH what matters. <a href="/search/explore">Explore My Priorities</a>.</p>
-                : <p className="flh-overlay-match-context">No priorities are set for this search yet. <a href="/search">Set them in My Search</a>.</p>}
-          </section>
+          {matchSection}
 
           <footer className="flh-overlay-foot">
 
@@ -434,6 +522,16 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
         </div>}
       </div>
 
+      {compact && <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="This home" size="compact" className="flh-hd-menu">
+        <ul className="hh-native-context-links">
+          {match && menuItem(<SlidersHorizontal size={18} aria-hidden="true" />, 'Match Breakdown', goToMatch)}
+          {menuItem(<Pencil size={18} aria-hidden="true" />, 'Edit Home Facts', () => setSheet({ name: 'facts' }))}
+          {menuItem(<NotebookText size={18} aria-hidden="true" />, 'Tour feedback', () => showView('tour'))}
+          {menuItem(<ImagePlus size={18} aria-hidden="true" />, home.photoUrl ? 'Change photo' : 'Add photo', () => setSheet({ name: 'photo' }))}
+          {usesFullEditor && menuItem(<Pencil size={18} aria-hidden="true" />, `More ${vocabulary.singularLower} details`, () => setFullEditor(true))}
+          {home.listingUrl && <li><a href={home.listingUrl} target="_blank" rel="noreferrer" onClick={() => setMenuOpen(false)}><ArrowUpRight size={18} aria-hidden="true" /><span>View original listing<span className="sr-only"> (opens in a new tab)</span></span></a></li>}
+        </ul>
+      </Sheet>}
       {reflecting && <PostTourModal home={home} priorities={priorities} isCollaborative={isCollaborative} onVerdict={(current, verdict, patch) => applyAndConfirm(applyPostTourVerdict(current, verdict, patch))} onClose={() => setReflecting(false)} />}
       {archiveTarget && <ArchiveConfirmModal home={archiveTarget} onCancel={() => setArchiveTarget(null)} onConfirm={(reason) => { applyChange(archiveHome(homeRef.current, reason)); setArchiveTarget(null); }} />}
       {/* Apartments and rentals keep the full editor for the details Home Facts doesn't cover. */}
@@ -442,7 +540,7 @@ export default function HomeOverlay({ serverHome, coBuyerPerspective = null, rea
         onClose={() => setFullEditor(false)} onWantToTour={() => autosave.savePersonal({ status: 'Want to Tour' })} onArchiveRequest={(target) => { setFullEditor(false); setArchiveTarget(target); }} />}
       {revealOpen && match?.pct != null && <MatchReveal match={match} completeness={matchCompleteness(match)}
         onClose={() => setRevealOpen(false)}
-        onOpenBreakdown={() => { setRevealOpen(false); requestAnimationFrame(() => { matchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); matchRef.current?.focus({ preventScroll: true }); }); }} />}
+        onOpenBreakdown={() => { setRevealOpen(false); requestAnimationFrame(goToMatch); }} />}
     </div>
   </div>;
 }
