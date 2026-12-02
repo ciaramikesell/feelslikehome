@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { withConfirmedSave, withConfirmedSaves } from '@/lib/confirmedHomeSaves';
 
 // The one client copy of My Homes for the board and the home overlay above it.
 //
@@ -13,7 +14,10 @@ import { usePathname } from 'next/navigation';
 // disappearing-home class of bug, docs/home-facts-flow-redesign.md §2).
 //
 // Server data stays authoritative: each overlay open adopts the freshly read
-// home (adoptServerHome) unless that home has a save in flight.
+// home (adoptServerHome) unless that home has a save in flight. A read that
+// predates one of this tab's confirmed saves (a page restored from the client
+// Router Cache by Back/Forward) gets that save put back over it, so it can
+// never show the home as it was (src/lib/confirmedHomeSaves.js).
 const HomesWorkspaceContext = createContext(null);
 
 export function useHomesWorkspace() {
@@ -21,7 +25,7 @@ export function useHomesWorkspace() {
 }
 
 export default function HomesWorkspace({ initialHomes, priorities, commuteDestinations = [], sharedFactAwareness = {}, isCollaborative = false, userId, searchId, children }) {
-  const [homes, setHomes] = useState(initialHomes);
+  const [homes, setHomes] = useState(() => withConfirmedSaves(userId, initialHomes));
   // Ids with an overlay autosave in flight: a server read must not replace them.
   const busy = useRef(new Set());
   // True once the board itself opened an overlay in this session, so Close can
@@ -36,13 +40,15 @@ export default function HomesWorkspace({ initialHomes, priorities, commuteDestin
     setHomes((current) => current.map((home) => (home.id === id ? { ...home, ...(typeof patch === 'function' ? patch(home) : patch) } : home)));
   }, []);
 
-  const adoptServerHome = useCallback((serverHome) => {
-    if (!serverHome?.id || busy.current.has(serverHome.id)) return;
+  const adoptServerHome = useCallback((read) => {
+    if (!read?.id || busy.current.has(read.id)) return;
+    const serverHome = withConfirmedSave(userId, read);
+    if (!serverHome) return;
     setHomes((current) => (current.some((home) => home.id === serverHome.id)
       // Keep the board's derived co-buyer signals; replace every stored field.
       ? current.map((home) => (home.id === serverHome.id ? { ...home, ...serverHome } : home))
       : [...current, serverHome]));
-  }, []);
+  }, [userId]);
 
   const setBusy = useCallback((id, isBusy) => {
     if (isBusy) busy.current.add(id); else busy.current.delete(id);

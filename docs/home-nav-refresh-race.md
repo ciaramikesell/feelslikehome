@@ -1,0 +1,110 @@
+# A home tapped right after a save opens (issue #208)
+
+On My Homes, tapping a home shortly after **Want to Tour**, **Remove from Want
+to Tour**, **Archive**, **Restore** or another card save sometimes did nothing:
+Home Details never opened and the buyer stayed on My Homes. This happened on the
+website card and on the native iPhone card.
+
+## Root cause
+
+Every card save (`saveHome` in `HomesBoard`) ended in `router.refresh()`. The
+refresh did not change anything on screen. The card, Want to Tour, Favorites,
+Archived, the counts and Match all come from the board's own copy of the homes,
+which the save had already updated, and the layouts above the board read nothing
+a save changes. The refresh only rebuilt the App Router's client cache, so that
+a page restored later by Back/Forward would not show the home as it was.
+
+A refresh is applied in two steps. Its response opens after about 100 ms, and the
+router takes the new state then. The My Homes data inside `(app)/loading.js`'s
+Suspense boundary keeps streaming for about a second (about 1.1 s locally). A tap
+during that second dispatched a navigation built on the refresh's state, which
+was still pending. With Next.js 15.5's router (traced by instrumenting
+`app-router-instance.js` and `use-action-queue.js` in a throwaway build):
+
+```
+  45 ms  refresh dispatched (queue empty)
+ 130 ms  refresh "applied" — Flight root resolved, (board) layout still streaming
+ 500 ms  card tap → navigate dispatched (queue empty) → its own RSC request goes out
+ 700 ms  navigate "applied"; React renders it inside the still-suspended refresh transition
+1.3 s    refresh stream completes; the router state renders as /homes/[id] …
+1.8 s    … the navigation's data arrives, but that render never commits: URL stays /homes
+```
+
+A tap before the refresh's response opened was safe, because Next.js discards a
+pending refresh when a navigation starts. A tap after the stream finished was safe
+too. Only taps in the window in between were dropped. That is why the failures
+grouped around 300–500 ms after Want to Tour (and later on the native card, where
+closing the actions sheet comes first).
+
+**Why the earlier attempts did not hold:**
+
+* A `useTransition` deferral (issue #208's prototype) queued the tap inside the
+  board, which the refresh could remount, so the tap was lost.
+* A revalidating Server Action (`refreshMyHomes()`) is applied the same way, with
+  a streamed render. "View home" after Add Home needed a re-issue loop for this
+  reason (`openSavedHome`, Milestone 4).
+* Retrying the navigation can't tell a dropped tap from a buyer who has since
+  closed Home Details.
+
+## The fix
+
+**Card saves no longer refresh the router.** Personal state (Want to Tour,
+Archive, Restore, Favorites, tour reactions, Match overrides) and the board's
+shared-fact saves already update the board's copy of the homes. Nothing on screen
+needs the server re-render. Delete stops refreshing too.
+
+**Cached pages still can't show a save as undone.** Without the refresh, the
+client Router Cache keeps pages read before the save. In QA, Back to My Homes,
+Forward to Tour, the prefetched Homes tab and a cached Home Details all showed
+the home as it was. So every confirmed save is recorded in
+`src/lib/confirmedHomeSaves.js` (tab memory only), and every place a server read
+of homes becomes client state passes through it:
+
+| Where | What |
+|---|---|
+| `HomesWorkspace` (My Homes + Home Details) | initial homes, and every Home Details read (`adoptServerHome`) |
+| `HomeOverlay` | the home it was given (a cached read can predate a board save) |
+| `HomesBoard` (Want to Tour, Favorites, Archive) | initial homes |
+| `CompareBoard`, `SavedHomesMap` | the buyer's own homes, then archived homes are left out |
+
+The order comes from the database, not the clock. A save now returns the
+`updated_at` Postgres set on the row it wrote (`home_member_state` for personal
+state, `homes` for shared facts). A read now includes the same values per home
+(`personalUpdatedAt`, `updatedAt`). A read older than a recorded save gets the
+saved values. A read at or after it is used as is. A write made anywhere else
+(Home Details, another device, a co-buyer) moves the row's `updated_at` past the
+record, so the server copy wins. Personal state is one row per person and is
+always written whole. Shared facts are compared field by field, so a co-buyer's
+newer edit of another fact is never replaced. Records are per account, so another
+person signing in on the same tab is unaffected. A reload starts empty and reads
+everything fresh.
+
+Unchanged: a brand-new home still awaits `refreshMyHomes()` before it opens (a
+cached read has no row for it to update), and Home Details' Close still awaits
+`refreshMyHomes()` after its own saves. Both are navigations the app makes itself,
+after the revalidation.
+
+No timeouts, retries, deferred taps or disabled cards. No schema, RLS, Match or
+import change. Two extra columns are read: `home_member_state.updated_at` and
+`homes.updated_at`, which `getHomesForUser` already selected.
+
+## Verification
+
+`scripts/qa/home-nav-refresh-race-e2e.mjs` runs a production build against the
+Supabase stand-in on real PostgreSQL. It covers the website card (390 and 1280)
+and the native card (390, inside the Capacitor bridge). Each trial saves, waits
+0/200/300/400/500/700 ms and taps a home (alternating between the saved home and
+another one). The trial passes only if Home Details opens within 6 s, is still
+open 2.5 s later, the save is in Postgres, and a reload shows it. It also covers
+Remove from Want to Tour, Archive, a slower network (+300 ms on every Supabase
+call, +900 ms on every RSC request), rapid repeated saves, a failed save (aborted
+write: the tap still opens, the card rolls back, the error shows, nothing
+persists), tap-then-Close (Home Details must not reopen), and the cached-page
+checks above.
+
+`test/home-nav-refresh-race.test.js` pins the code. It proves the ordering rules
+in isolation and against real Postgres (stale/fresh/later reads, rapid saves,
+Unknown vs No, co-buyer independence and newer shared edits, Realtor
+permissions, deleted homes).
+
+Results: see the PR.

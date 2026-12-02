@@ -5,7 +5,8 @@ import HomePhoto from '@/components/HomePhoto';
 import { useState, useMemo, Fragment } from 'react';
 import Link from 'next/link';
 import { Columns, Star, Heart, Home as HomeIcon, Footprints } from 'lucide-react';
-import { TOUR_RATING_KEY, criterionDisplayLabel, isApartmentRental } from '@/lib/constants';
+import { TOUR_RATING_KEY, criterionDisplayLabel, isApartmentRental, isArchivedStatus } from '@/lib/constants';
+import { withConfirmedSaves } from '@/lib/confirmedHomeSaves';
 import { parseNum, computeMatch, matchColor } from '@/lib/matching';
 import { homeIdentity, homeVocabulary } from '@/lib/homePresentation';
 import { formatDateOnly, formatHomePrice, formatLotSizeDisplay, formatPropertyType, formatTriState, freeformText } from '@/lib/homeDisplay';
@@ -367,7 +368,10 @@ function CompareRowsSection({ title, legend, rows, homes, priorities, renderValu
   );
 }
 
-export default function CompareBoard({ homes, priorities, coBuyerPerspectives = {}, commuteDestinations = [], readOnly = false, basePath = '/homes' }) {
+export default function CompareBoard({ homes: serverHomes, userId = null, priorities, coBuyerPerspectives = {}, commuteDestinations = [], readOnly = false, basePath = '/homes' }) {
+  // The buyer's own Compare: a page restored from the client Router Cache can
+  // predate an archive (or other save) made since; that save wins (#208).
+  const homes = useMemo(() => (userId ? withConfirmedSaves(userId, serverHomes).filter((home) => !isArchivedStatus(home.status)) : serverHomes), [userId, serverHomes]);
   const [selectedIds, setSelectedIds] = useState(() => homes.slice(0, Math.min(2, homes.length)).map((h) => h.id));
   const [diffsOnly, setDiffsOnly] = useState(true);
   const vocabulary = homeVocabulary(priorities);

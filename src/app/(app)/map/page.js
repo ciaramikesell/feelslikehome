@@ -45,6 +45,7 @@ export default async function MapPage() {
         </div>
         <SavedHomesMap
           homes={mapped}
+          userId={user.id}
           destinations={mappedDestinations}
           collaboratorDestinations={mappedCollaboratorDestinations}
           collaboratorName={collaboratorContext?.displayName || null}

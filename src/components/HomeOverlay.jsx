@@ -36,6 +36,7 @@ import {
 } from '@/lib/supabase/collaboration';
 import { noteEntries } from '@/lib/homeDisplay';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
+import { withConfirmedSave } from '@/lib/confirmedHomeSaves';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const PERSONAL_FIELDS = ['status', 'touredAt', 'isFavorite', 'reaction', 'rejectionReason', 'ratings', 'checks'];
@@ -73,11 +74,14 @@ function SaveState({ status, onRetry, conflict = false }) {
 // property, Home Facts, then Your Match — in a single scroll. Tour Feedback
 // (reactions, notes, the post-tour survey) keeps its own view of the same
 // overlay (?section=tour) so the research flow never turns into a survey.
-export default function HomeOverlay({ serverHome, coBuyerPerspective = null, realtorContributions = { notes: [], tours: [] }, section = 'facts', returnTo = '/homes' }) {
+export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective = null, realtorContributions = { notes: [], tours: [] }, section = 'facts', returnTo = '/homes' }) {
   const router = useRouter();
   const guidedPriorities = useFeatureFlag('guidedPriorities');
   const workspace = useHomesWorkspace();
   const { priorities, commuteDestinations, sharedFactAwareness, isCollaborative, userId, searchId, updateHome, adoptServerHome, setBusy, openedFromBoard } = workspace;
+  // A read restored from the client Router Cache (Back/Forward) can predate a
+  // save made on the board since; that save is put back over it (#208).
+  const serverHome = useMemo(() => withConfirmedSave(userId, serverRead) || serverRead, [userId, serverRead]);
   // The freshly read home replaces the board's copy (unless a save is mid-air).
   useEffect(() => { adoptServerHome(serverHome); }, [serverHome, adoptServerHome]);
   const home = workspace.homes.find((candidate) => candidate.id === serverHome.id) || serverHome;

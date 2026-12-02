@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Crosshair, Home, MapPin } from 'lucide-react';
 import { computeMatch } from '@/lib/matching';
+import { isArchivedStatus } from '@/lib/constants';
+import { withConfirmedSaves } from '@/lib/confirmedHomeSaves';
 import { homeIdentity, homeVocabulary } from '@/lib/homePresentation';
 import { formatHomePrice } from '@/lib/homeDisplay';
 import { loadGoogleMaps } from '@/lib/googleMaps';
@@ -34,8 +36,11 @@ function DestinationMarkerContent({ selected, label, isCollaborator }) {
   return node;
 }
 
-export default function SavedHomesMap({ homes, destinations = [], collaboratorDestinations = [], collaboratorName = null, priorities }) {
+export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations = [], collaboratorDestinations = [], collaboratorName = null, priorities }) {
   const vocabulary = homeVocabulary(priorities);
+  // A page restored from the client Router Cache can predate an archive (or
+  // other save) made since; that save wins (#208).
+  const homes = useMemo(() => (userId ? withConfirmedSaves(userId, serverHomes).filter((home) => !isArchivedStatus(home.status)) : serverHomes), [userId, serverHomes]);
   const eligible = useMemo(() => homes.filter((home) => home.mapPosition), [homes]);
   const unresolved = useMemo(() => homes.filter((home) => !home.mapPosition), [homes]);
   // Places That Matter displayed on Map may come from more than one

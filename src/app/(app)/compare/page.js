@@ -28,6 +28,7 @@ export default async function ComparePage() {
         <PageIntro title="Compare serious contenders" subtitle="See how your serious contenders measure up on what matters to you. Match scores reflect your configured preferences." />
         <CompareBoard
           homes={activeHomes}
+          userId={user.id}
           priorities={normalizePriorities(priorities)}
           coBuyerPerspectives={visiblePerspectives}
           commuteDestinations={commuteDestinations}

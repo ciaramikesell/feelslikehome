@@ -501,12 +501,12 @@ export async function deleteCommuteDestination(supabase, id) {
 
 // Personal, per-user fields. Everything else on a home (address, price,
 // facts, enrichment, Pros/Cons/Notes) stays shared and untouched by any of this.
-const PERSONAL_FIELDS = ['status', 'touredAt', 'isFavorite', 'reaction', 'rejectionReason', 'ratings', 'checks'];
+export const PERSONAL_FIELDS = ['status', 'touredAt', 'isFavorite', 'reaction', 'rejectionReason', 'ratings', 'checks'];
 
 // Everything that belongs to the shared home record. Keeping this list beside
 // the persistence helpers lets callers distinguish a personal-only edit from a
 // real property edit without duplicating storage knowledge in UI components.
-const SHARED_FIELDS = [
+export const SHARED_FIELDS = [
   'address', 'crossroads', 'listingUrl', 'photoUrl', 'price', 'estMonthly', 'sqft',
   'beds', 'baths', 'lotSize', 'garageSpaces', 'yearBuilt', 'daysOnMarket',
   'homeLayout', 'homeCondition', 'primaryBedroomLocation', 'secondaryBedroomLocation',
@@ -564,7 +564,7 @@ export async function getHomesForUser(supabase, userId, searchId, { homeId = nul
   let stateRows = [];
   if (homeIds.length) {
     const { data, error: stateError } = await supabase
-      .from('home_member_state').select('home_id,status,toured_at,is_favorite,reaction,rejection_reason,ratings,checks').eq('user_id', userId).in('home_id', homeIds);
+      .from('home_member_state').select('home_id,status,toured_at,is_favorite,reaction,rejection_reason,ratings,checks,updated_at').eq('user_id', userId).in('home_id', homeIds);
     if (stateError) throw stateError;
     stateRows = data || [];
   }
@@ -576,7 +576,13 @@ export async function getHomesForUser(supabase, userId, searchId, { homeId = nul
     if (!result.error) provenance = result.data || [];
   }
   const provenanceByHome = new Map(provenance.map((row) => [row.home_id, row.suggested_by_display_name]));
-  return homes.map((home) => ({ ...home, suggestedBy: provenanceByHome.get(home.id) || null, ...resolvePersonalState(home, stateByHomeId.get(home.id), userId) }));
+  // personalUpdatedAt: when this person's state row was last written (null:
+  // no row yet). Lets a client tell a cached read from its own newer save
+  // (src/lib/confirmedHomeSaves.js).
+  return homes.map((home) => ({
+    ...home, suggestedBy: provenanceByHome.get(home.id) || null, ...resolvePersonalState(home, stateByHomeId.get(home.id), userId),
+    personalUpdatedAt: stateByHomeId.get(home.id)?.updated_at || null,
+  }));
 }
 
 // Saves shared/objective fields to homes and the caller's personal fields to
@@ -594,8 +600,9 @@ function personalStateFromHome(home) {
   };
 }
 
+// Resolves with the row's updated_at as the database set it.
 async function upsertPersonalState(supabase, homeId, userId, personal) {
-  const { error } = await supabase.from('home_member_state').upsert({
+  const { data, error } = await supabase.from('home_member_state').upsert({
     home_id: homeId,
     user_id: userId,
     status: personal.status,
@@ -605,8 +612,9 @@ async function upsertPersonalState(supabase, homeId, userId, personal) {
     rejection_reason: personal.rejectionReason || '',
     ratings: personal.ratings || {},
     checks: personal.checks || {},
-  }, { onConflict: 'home_id,user_id' });
+  }, { onConflict: 'home_id,user_id' }).select('updated_at').single();
   if (error) throw error;
+  return data?.updated_at || null;
 }
 
 // True when an edit changes data owned by the shared homes row. Object/array
@@ -661,8 +669,9 @@ export async function saveHomePersonalAndShared(supabase, home, userId, searchId
 
   const personal = personalStateFromHome(home);
 
+  let personalUpdatedAt;
   try {
-    await upsertPersonalState(supabase, savedHome.id, userId, personal);
+    personalUpdatedAt = await upsertPersonalState(supabase, savedHome.id, userId, personal);
   } catch (err) {
     // The shared `homes` row is already persisted at this point. Attach its id
     // so a caller retrying a brand-new home (whose local home.id is still
@@ -672,7 +681,7 @@ export async function saveHomePersonalAndShared(supabase, home, userId, searchId
     throw err;
   }
 
-  return { ...savedHome, ...personal };
+  return { ...savedHome, ...personal, personalUpdatedAt };
 }
 
 // Autosave for shared facts (the home overlay): an UPDATE of exactly the
@@ -773,8 +782,8 @@ export async function saveHomePersonalState(supabase, home, userId, searchId) {
   if (!home.id) throw new Error('Cannot save personal state for a home without an id.');
 
   const personal = personalStateFromHome(home);
-  await upsertPersonalState(supabase, home.id, userId, personal);
-  return { ...home, ...personal };
+  const personalUpdatedAt = await upsertPersonalState(supabase, home.id, userId, personal);
+  return { ...home, ...personal, personalUpdatedAt };
 }
 
 /* -------------------------------- archive -------------------------------- */
@@ -1122,6 +1131,7 @@ function rowToHomeWithOwner(row) {
   return {
     id: row.id,
     createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
     userId: row.user_id,
     address: row.address || '',
     crossroads: row.crossroads || '',
