@@ -43,6 +43,9 @@ for (const [address, price, beds, baths, sqft] of [['4127 Maple Ridge Dr, Berkle
   sql(`insert into public.home_member_state (home_id, user_id, status) values (${lit(id)}, ${lit(owner)}, 'Saved')`);
 }
 
+// A trigger stamps created_at on insert; date the QA homes before the seeded
+// one (throwaway database only) so the photographed home leads "Newest".
+sql(`alter table public.homes disable trigger user; update public.homes set created_at = now() - interval '10 days' where search_id=${lit(info.search)} and id <> ${lit(info.legacyHomeId)}; alter table public.homes enable trigger user`);
 // Re-runnable: every owner home starts active.
 sql(`update public.home_member_state set status='Saved' where user_id=${lit(owner)} and home_id in (select id from public.homes where search_id=${lit(info.search)})`);
 
@@ -79,6 +82,7 @@ try {
       assert.ok(a.width > s.width * 2 && f.x > s.x && a.x > f.x, 'Add takes the remaining width');
       assert.ok(f.x - (s.x + s.width) >= 8 && f.x - (s.x + s.width) <= 12, 'spacing 8–12px');
       assert.equal(await p.locator('.hh-mobile-nav').isVisible(), true);
+      assert.equal(await p.locator('.beta-feedback-tab').isVisible(), false, 'no floating Feedback on native phone');
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       const firstCard = await p.locator('.hh-home-card').first().boundingBox();
       assert.ok(firstCard.y < 260, `first card starts at ${firstCard.y}`);
@@ -128,9 +132,13 @@ try {
       await dialog.getByRole('radio', { name: 'Price: high to low' }).click();
       await dialog.getByRole('button', { name: /^Show / }).click();
       await dialog.waitFor({ state: 'detached' });
-      // Existing sortContenders rule: a home with no price sorts first in "high to low".
-      const order = await p.locator('.hh-native-card-address').allInnerTexts();
-      assert.ok(order.indexOf('4127 Maple Ridge Dr') < order.indexOf('208 Linden Ave'), order.join(', '));
+      // Known prices first, high to low; the home with no price last.
+      assert.deepEqual(await p.locator('.hh-native-card-address').allInnerTexts(), ['4127 Maple Ridge Dr', '208 Linden Ave', '77 Oak St']);
+      await filterButton.click();
+      await dialog.getByRole('radio', { name: 'Price: low to high' }).click();
+      await dialog.getByRole('button', { name: /^Show / }).click();
+      await dialog.waitFor({ state: 'detached' });
+      assert.deepEqual(await p.locator('.hh-native-card-address').allInnerTexts(), ['208 Linden Ave', '4127 Maple Ridge Dr', '77 Oak St']);
       // A filter with no results: the distinct "No matching homes" state and one indicator.
       await filterButton.click();
       // (A price ceiling would still show the home with no price as a possible match.)
@@ -206,8 +214,9 @@ try {
       });
       await check('390: card opens Home Details; Close returns to My Homes', async () => {
         // Fresh load: the save above ends in router.refresh(), and a navigation
-        // tapped while that refresh is in flight can be superseded (an existing
-        // race documented in HomesBoard, shared with the website card).
+        // tapped while that refresh is in flight can be superseded. That race is
+        // pre-existing on main's website card too; tracked separately in
+        // ciaramikesell/feelslikehome#208.
         await p.goto(`${base}/homes`);
         await p.locator('.hh-native-card-link').first().click();
         await p.locator('.flh-overlay').waitFor();
@@ -260,6 +269,46 @@ try {
         }
       });
     }
+    await c.close();
+  }
+
+  /* ---------------- Feedback: Account & Settings on native phone; tab elsewhere ---------------- */
+  {
+    const { c, p } = await homes(390);
+    await check('390 native: Account & Settings → Send feedback opens the drawer, submits, and returns focus', async () => {
+      await p.goto(`${base}/account`);
+      const button = p.getByRole('button', { name: 'Send feedback' });
+      await button.waitFor();
+      await minTarget(button);
+      assert.equal(await p.locator('.beta-feedback-tab').isVisible(), false);
+      const before = Number(sql(`select count(*) from public.beta_feedback where user_id=${lit(owner)}`));
+      await button.click();
+      const drawer = p.getByRole('dialog', { name: 'Send feedback' });
+      await drawer.waitFor();
+      await shot(p, 'native-390-account-feedback');
+      await drawer.getByLabel('What did you notice?').fill('QA: native feedback from Account & Settings');
+      await drawer.getByRole('button', { name: 'Send feedback' }).click();
+      await drawer.getByText('Thanks — got it!').waitFor();
+      assert.equal(Number(sql(`select count(*) from public.beta_feedback where user_id=${lit(owner)}`)), before + 1);
+      assert.equal(sql(`select route from public.beta_feedback where user_id=${lit(owner)} order by created_at desc limit 1`), '/account');
+      await drawer.waitFor({ state: 'detached' });
+      await p.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Send feedback', null, { timeout: 3000 });
+      await button.click();
+      await p.getByRole('dialog', { name: 'Send feedback' }).waitFor();
+      await p.getByRole('button', { name: 'Close feedback' }).click();
+      await p.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Send feedback', null, { timeout: 3000 });
+    });
+    await c.close();
+  }
+  for (const [label, width, native] of [['native tablet 820', 820, true], ['website 390', 390, false], ['website 1440', 1440, false]]) {
+    const c = await context(browser, width, { native, url: base, scale: 1 });
+    const p = await c.newPage(); current = p;
+    await check(`${label}: floating Feedback tab unchanged; no Account feedback row`, async () => {
+      await p.goto(`${base}/account`);
+      await p.locator('.flh-account').waitFor();
+      assert.equal(await p.locator('.beta-feedback-tab').isVisible(), true);
+      assert.equal(await p.getByRole('button', { name: 'Send feedback' }).filter({ visible: true }).count(), 0);
+    });
     await c.close();
   }
 

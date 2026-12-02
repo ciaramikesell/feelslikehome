@@ -66,12 +66,33 @@ schema, RLS, signing, bundle IDs, the paywall, Realtor permissions, onboarding o
   tick on Want to Tour and on applying Filter & sort. No new plugin was added; an older install
   without Haptics stays silent. Type uses rem, so larger text scales.
 
+## Feedback, price sort, and the dropped-tap report
+
+- **Feedback (native iPhone only):** the floating Feedback tab is hidden under the native flag at
+  phone width. Account & Settings → Help → **Send feedback** opens the same `BetaFeedback` drawer
+  through a window event (`openBetaFeedback`), so the same insert goes into `beta_feedback`. Focus
+  returns to the button. The page's bottom clearance reserved for the tab is dropped there too. The
+  website, mobile Safari and native iPad keep the tab, and the Account row does not appear there.
+- **Price sort:** homes with no usable price (blank, no digits, or 0, the same rule as the card's
+  "Price not added") now come after every priced home in **both** price directions, in their
+  existing order. No price is treated as $0 or any other value. The fix is in `sortContenders`, so
+  the website's price sort gets the same correction. Covered by
+  `test/price-sort-missing-last.test.js`.
+- **Dropped card tap after a save:** reproduced on `main`'s website card as well, so it predates
+  this PR. A save ends in `router.refresh()`. A card tap while that refresh is in flight navigates
+  from the prefetch cache, and the refresh landing afterwards leaves the buyer on My Homes. A
+  `useTransition` deferral prototype was not reliable. Tracked separately in
+  ciaramikesell/feelslikehome#208, with measurements, a trace and fix directions. Not changed here.
+- **QA stand-in:** a bare `.insert()` without `return=representation` now writes without
+  `RETURNING`, matching PostgREST, so an insert-only grant (`beta_feedback`) works locally as it
+  does in production.
+
 ## Verification
 
 - `next build`: passed.
-- `npm test` with local PostgreSQL 16: 1,671 passed, 0 failed, 2 skipped (the optional live
+- `npm test` with local PostgreSQL 16: 1,677 passed, 0 failed, 2 skipped (the optional live
   RentCast fixtures).
-- `scripts/qa/native-homes-refinement.mjs`: **36/36** against the production build, in the real
+- `scripts/qa/native-homes-refinement.mjs`: **40/40** against the production build, in the real
   Capacitor bridge script and on real Postgres. It covers 320, 375, 390 and 430px:
   - header and controls: the count, exactly three controls, 44px targets, 8–12px spacing, no
     duplicate navigation, no overflow
@@ -88,8 +109,10 @@ schema, RLS, signing, bundle IDs, the paywall, Realtor permissions, onboarding o
 - Website before (main) and after at 390 and 1440px: **0 differing UI pixels**.
 - Screenshots: [gallery](native-homes-refinement-screenshots/README.md).
 
-A pre-existing behavior to note: with "Price: high to low", a home with no price sorts first. That is
-the existing `sortContenders` rule and is unchanged here.
+The QA run also covers:
+- Feedback submitted from Account & Settings and written to `beta_feedback`
+- the floating tab still showing on native iPad (820px) and on the website (390 and 1440px)
+- unpriced homes sorting last in both price directions
 
 ## Founder / TestFlight QA
 

@@ -101,6 +101,22 @@
     "ok": true
   },
   {
+    "name": "390 native: Account & Settings → Send feedback opens the drawer, submits, and returns focus",
+    "ok": true
+  },
+  {
+    "name": "native tablet 820: floating Feedback tab unchanged; no Account feedback row",
+    "ok": true
+  },
+  {
+    "name": "website 390: floating Feedback tab unchanged; no Account feedback row",
+    "ok": true
+  },
+  {
+    "name": "website 1440: floating Feedback tab unchanged; no Account feedback row",
+    "ok": true
+  },
+  {
     "name": "390: all homes archived → first-time empty state with one Add and the Archived link",
     "ok": true
   },

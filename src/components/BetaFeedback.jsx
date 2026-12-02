@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import {
   BETA_FEEDBACK_ENABLED,
+  BETA_FEEDBACK_OPEN_EVENT,
   BETA_FEEDBACK_MESSAGE_MAX,
   BETA_FEEDBACK_TYPES,
   buildBetaFeedbackPayload,
@@ -34,7 +35,25 @@ export default function BetaFeedback({ userId, searchId = null, searchType = nul
   const textareaRef = useRef(null);
   const resetTimer = useRef(null);
 
+  // Set when another control (Account & Settings) opened the drawer; focus
+  // returns there when it closes.
+  const openerRef = useRef(null);
+
   useEffect(() => () => clearTimeout(resetTimer.current), []);
+  useEffect(() => {
+    const openFromElsewhere = (event) => {
+      openerRef.current = event.detail?.opener || null;
+      setOpen(true);
+    };
+    window.addEventListener(BETA_FEEDBACK_OPEN_EVENT, openFromElsewhere);
+    return () => window.removeEventListener(BETA_FEEDBACK_OPEN_EVENT, openFromElsewhere);
+  }, []);
+  useEffect(() => {
+    if (open) return;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener?.isConnected) opener.focus();
+  }, [open]);
   useEffect(() => {
     if (open && status !== 'success') textareaRef.current?.focus();
   }, [open, status]);

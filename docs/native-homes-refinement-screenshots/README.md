@@ -25,8 +25,9 @@ so the missing-photo and missing-price handling is visible.
 | Card actions | ![](native-390-card-actions.png) |
 | All homes archived (Archived link kept) | ![](native-390-empty-all-archived.png) |
 | Text at 150% | ![](native-390-large-text.png) |
+| Account & Settings → Send feedback (no floating tab on native iPhone) | ![](native-390-account-feedback.png) |
 | Website 390, before / after | ![](website-390-before.png) ![](website-390-after.png) |
 | Website 1440, before / after | ![](website-1440-before.png) ![](website-1440-after.png) |
 
-`results.json` lists every check (36 passed, 0 failed). It also holds the accessible-name snapshot of
+`results.json` lists every check (40 passed, 0 failed). It also holds the accessible-name snapshot of
 the header and toolbar.

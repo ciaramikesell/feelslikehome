@@ -4049,6 +4049,15 @@ html[data-flh-native] .hh-homes-route .hh-native-icon-button:active { background
   html[data-flh-native] .hh-homes-route :is(.hh-native-square, .hh-native-homes-add, .hh-native-icon-button, .hh-native-card-more):active { transform: none; }
 }
 
+/* Native iPhone: no floating Feedback tab. Account & Settings → Help → Send
+   feedback opens the same drawer. Web, mobile Safari and native iPad keep the tab. */
+.flh-account .flh-native-phone-only { display: none; }
+@media (max-width: 700px) {
+  html[data-flh-native] .flh-account .flh-native-phone-only { display: inline-flex; min-height: 44px; }
+  html[data-flh-native] .beta-feedback-tab { display: none; }
+  html[data-flh-native] { --flh-feedback-clearance: 0px; }
+}
+
 /* Sheets opened only from the native My Homes controls above. */
 .hh-native-context-status { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--sage); }
 .hh-native-context-status strong { display: block; color: var(--ink); font-size: .9375rem; }
