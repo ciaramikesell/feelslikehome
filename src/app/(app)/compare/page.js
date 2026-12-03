@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import CompareBoard from '@/components/CompareBoard';
 import { PageIntro } from '@/components/ui';
-import { isArchivedStatus, normalizePriorities } from '@/lib/constants';
+import { normalizePriorities } from '@/lib/constants';
 import { resolveActiveSearch, resolvePriorities, getHomesForUser, getCommuteDestinations, resolveCoBuyerComparePerspectives, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
 
 export default async function ComparePage() {
@@ -15,9 +15,13 @@ export default async function ComparePage() {
       getHomesForUser(supabase, user.id, search.id),
       getCommuteDestinations(supabase, search.id, user.id),
     ]);
-    const activeHomes = homes.filter((h) => !isArchivedStatus(h.status));
+    // Every home this buyer can read, archived ones included. CompareBoard
+    // applies this tab's confirmed saves (src/lib/confirmedHomeSaves.js) and
+    // then leaves archived homes out, so a page restored from the client Router
+    // Cache after an archive or a restore still shows the right homes, each
+    // with its real server data and co-buyer perspective (issue 208).
     const [coBuyerPerspectives, collaboratorContext] = await Promise.all([
-      resolveCoBuyerComparePerspectives(supabase, search, activeHomes.map((home) => home.id)),
+      resolveCoBuyerComparePerspectives(supabase, search, homes.map((home) => home.id)),
       resolveCollaboratorSearchContext(supabase, search),
     ]);
     const collaboratorState = new Map((collaboratorContext?.homeStates || []).map((state) => [state.homeId, state]));
@@ -27,7 +31,8 @@ export default async function ComparePage() {
       <>
         <PageIntro title="Compare serious contenders" subtitle="See how your serious contenders measure up on what matters to you. Match scores reflect your configured preferences." />
         <CompareBoard
-          homes={activeHomes}
+          homes={homes}
+          userId={user.id}
           priorities={normalizePriorities(priorities)}
           coBuyerPerspectives={visiblePerspectives}
           commuteDestinations={commuteDestinations}

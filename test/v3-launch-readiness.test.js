@@ -22,13 +22,12 @@ test('"View home" right after saving: re-issued only while still on /homes, at m
   assert.equal((open.match(/setModalHome\(null\)/g) || []).length, 1, 'the dialog closes once');
 });
 
-test('a brand-new home skips the stray router.refresh() (the awaited refreshMyHomes rebuilds the cache); every other save still refreshes', () => {
-  assert.match(board, /const saveHome = useCallback\(async \(home, \{ shared = true, optimistic = false, keepModalOpen = false, refresh = true \} = \{\}\) => \{/);
-  assert.match(board, /if \(refresh\) router\.refresh\(\);\n\s+return saved;/);
-  assert.match(board, /const saved = await saveHome\(home, \{ shared, keepModalOpen: isNew, refresh: !isNew \}\);/);
+test('a brand-new home awaits the revalidating refreshMyHomes before it opens; no save ends in a stray router.refresh() (#208)', () => {
+  assert.match(board, /const saveHome = useCallback\(async \(home, \{ shared = true, optimistic = false, keepModalOpen = false \} = \{\}\) => \{/);
+  assert.match(board, /const saved = await saveHome\(home, \{ shared, keepModalOpen: isNew \}\);/);
   assert.match(board, /await refreshMyHomes\(\)\.catch\(\(\) => \{\}\);/, 'the revalidating action still runs for new homes');
-  // Other saveHome callers keep the default (refresh).
-  assert.equal((board.match(/refresh: !isNew/g) || []).length, 1);
+  // The full contract (no refresh after any board save) is in test/home-nav-refresh-race.test.js.
+  assert.doesNotMatch(board.replace(/\/\/[^\n]*/g, ''), /router\.refresh\(\)/);
 });
 
 test('saved confirmation: with no priorities yet (flag on) it doesn’t promise a fit; otherwise unchanged', () => {

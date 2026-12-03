@@ -262,6 +262,9 @@ test('auth-boundary impact: compare/page.js still resolves its user solely throu
 test('data/loader changes: none -- Compare consumes only data it already had (getHomesForUser, resolveCoBuyerComparePerspectives, resolveCollaboratorSearchContext), no new query added', async () => {
   const page = await source('src/app/(app)/compare/page.js');
   assert.match(page, /getHomesForUser\(supabase, user\.id, search\.id\)/);
-  assert.match(page, /resolveCoBuyerComparePerspectives\(supabase, search, activeHomes\.map/);
+  // Issue 208: perspectives for every home the buyer can read; CompareBoard
+  // reconciles this tab's confirmed saves, then leaves archived homes out.
+  assert.match(page, /resolveCoBuyerComparePerspectives\(supabase, search, homes\.map/);
+  assert.match(page, /homes=\{homes\}\s*userId=\{user\.id\}/);
   assert.match(page, /resolveCollaboratorSearchContext\(supabase, search\)/);
 });

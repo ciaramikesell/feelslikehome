@@ -44,6 +44,7 @@ import { applyPostTourVerdict, archiveHome, hasToured, isFavoriteHome, restoreHo
 import { createClient } from '@/lib/supabase/client';
 import { deleteHome as deleteHomeQuery } from '@/lib/supabase/data';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
+import { recordConfirmedHomeSave, recordDeletedHome, withConfirmedSaves } from '@/lib/confirmedHomeSaves';
 import {
   deriveWantToTourState, hasSharedHomeChanges, saveHomePersonalAndShared, saveHomePersonalState,
 } from '@/lib/supabase/collaboration';
@@ -415,7 +416,9 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   // home overlay (HomesWorkspace); Want to Tour / Favorites / Archive keep
   // their own.
   const workspace = useHomesWorkspace();
-  const [localHomes, setLocalHomes] = useState(initialHomes);
+  // A cached or prefetched page can carry homes read before this tab's last
+  // saves; those saves are put back over it (src/lib/confirmedHomeSaves.js).
+  const [localHomes, setLocalHomes] = useState(() => withConfirmedSaves(userId, initialHomes));
   const homes = workspace?.homes ?? localHomes;
   const setHomes = workspace?.setHomes ?? setLocalHomes;
   // Always render from the latest server-authorized criteria. Keeping the first
@@ -482,7 +485,8 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   const [retrySave, setRetrySave] = useState(null);
   const mutationVersions = useRef(new Map());
   const mutationQueues = useRef(new Map());
-  const confirmedHomes = useRef(new Map(initialHomes.map((home) => [home.id, home])));
+  const confirmedHomes = useRef(null);
+  if (confirmedHomes.current === null) confirmedHomes.current = new Map(withConfirmedSaves(userId, initialHomes).map((home) => [home.id, home]));
   const autoOpenedRef = useRef(false);
   // Floor Plans (null unless the server-side flag is on): counts from the
   // server, kept current by the viewer; null counts mean "unknown".
@@ -584,7 +588,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     router.replace('/homes');
   }, [mode, searchParams, router, homes, openHomeModal]);
 
-  const saveHome = useCallback(async (home, { shared = true, optimistic = false, keepModalOpen = false, refresh = true } = {}) => {
+  const saveHome = useCallback(async (home, { shared = true, optimistic = false, keepModalOpen = false } = {}) => {
     const supabase = createClient();
     const previous = homes.find((candidate) => candidate.id === home.id);
     const version = (mutationVersions.current.get(home.id) || 0) + 1;
@@ -622,6 +626,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     // Keep server-derived co-buyer signals while replacing only this user's
     // freshly saved personal state and the shared home fields.
     confirmedHomes.current.set(saved.id, { ...(confirmedHomes.current.get(saved.id) || {}), ...saved });
+    recordConfirmedHomeSave(userId, saved, { shared });
     if (mutationVersions.current.get(home.id) === version) {
       setHomes((prev) => (prev.some((h) => h.id === saved.id) ? prev.map((h) => (h.id === saved.id ? { ...h, ...saved } : h)) : [...prev, saved]));
     }
@@ -629,16 +634,15 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     if (!keepModalOpen) setModalHome(null);
     setSaveError('');
     setRetrySave(null);
-    // Favorites/Archive nav visibility is computed server-side in the layout — refresh
-    // it so a first favorite/archive (or the last one being undone) updates the nav
-    // right away instead of only after a manual reload.
-    // A brand-new home skips it (refresh: false): saveEditedHome awaits the
-    // revalidating refreshMyHomes() instead, and a stray refresh still in flight
-    // when the buyer taps "View home" on the saved state overrode that
-    // navigation (Milestone 4: a quick tap left them on My Homes).
-    if (refresh) router.refresh();
+    // No router.refresh() (issue 208). Everything this
+    // save changes on screen (the card, Want to Tour, Favorites, Archived, the
+    // counts and Match) is derived from `homes`, updated above; the layouts
+    // above the board read nothing a save changes. The refresh only rebuilt the
+    // client Router Cache, and while its response streamed in (~1s), a tap on a
+    // home was dropped: the buyer stayed on My Homes. The save is recorded
+    // instead, so a page restored from that cache later still shows it.
     return saved;
-  }, [userId, searchId, router, homes]);
+  }, [userId, searchId, homes]);
 
   // A brand-new home lands on its Home Facts once it is actually saved — never
   // before. "New" comes from the home the modal was opened with, so a retry
@@ -650,11 +654,12 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   const saveEditedHome = useCallback(async (home, { landing = 'overlay' } = {}) => {
     const isNew = !modalHome?.id;
     const shared = !home.id || hasSharedHomeChanges(home, modalHome);
-    const saved = await saveHome(home, { shared, keepModalOpen: isNew, refresh: !isNew });
+    const saved = await saveHome(home, { shared, keepModalOpen: isNew });
     if (isNew && saved?.id) {
-      // The disappearing home. saveHome's router.refresh() is discarded by the
-      // navigation below, so the client Router Cache kept My Homes' pre-save
-      // payload — and Back (button or browser) restores that cache as is: the
+      // The disappearing home. The client Router Cache keeps My Homes' pre-save
+      // payload, which has no row for a brand-new home (recordConfirmedHomeSave
+      // can only update homes a cached read already has), and Back (button or
+      // browser) restores that cache as is: the
       // just-saved home was missing until a reload, unless a later edit on Home
       // Facts happened to refresh. (A refresh dispatched after the push is no
       // fix either: while the navigation is in flight it cancels it.) Awaiting
@@ -755,19 +760,20 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     const supabase = createClient();
     try {
       await deleteHomeQuery(supabase, id);
-      router.refresh();
+      // No router.refresh() (issue 208): a cached page must not bring it back.
+      recordDeletedHome(userId, id);
     } catch {
       setHomes((current) => current.some((home) => home.id === id) ? current : [...current, previous]);
       setSaveError("Couldn't delete that home. Try again.");
       setRetrySave(() => async () => {
         await deleteHomeQuery(createClient(), id);
+        recordDeletedHome(userId, id);
         setHomes((current) => current.filter((home) => home.id !== id));
         setSaveError('');
         setRetrySave(null);
-        router.refresh();
       });
     }
-  }, [deleteTarget, router]);
+  }, [deleteTarget, userId]);
 
   const activeHomes = useMemo(() => homes.filter((h) => !isArchivedStatus(h.status)), [homes]);
   const archivedHomes = useMemo(() => homes.filter((h) => isArchivedStatus(h.status)), [homes]);

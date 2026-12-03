@@ -83,6 +83,7 @@ schema, RLS, signing, bundle IDs, the paywall, Realtor permissions, onboarding o
   from the prefetch cache, and the refresh landing afterwards leaves the buyer on My Homes. A
   `useTransition` deferral prototype was not reliable. Tracked separately in
   ciaramikesell/feelslikehome#208, with measurements, a trace and fix directions. Not changed here.
+  (Fixed later for #208: card saves no longer refresh; see `docs/home-nav-refresh-race.md`.)
 - **QA stand-in:** a bare `.insert()` without `return=representation` now writes without
   `RETURNING`, matching PostgREST, so an insert-only grant (`beta_feedback`) works locally as it
   does in production.
