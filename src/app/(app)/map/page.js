@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import { PageIntro } from '@/components/ui';
 import SavedHomesMap from '@/components/SavedHomesMap';
-import { isArchivedStatus, normalizePriorities } from '@/lib/constants';
+import { normalizePriorities } from '@/lib/constants';
 import { currentDestinationCoordinates, currentHomeCoordinates } from '@/lib/commute';
 import { resolveActiveSearch, resolvePriorities, getHomesForUser, getCommuteDestinations, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
 
@@ -17,8 +17,10 @@ export default async function MapPage() {
       getCommuteDestinations(supabase, search.id, user.id),
       resolveCollaboratorSearchContext(supabase, search),
     ]);
-    const activeHomes = homes.filter((home) => !isArchivedStatus(home.status));
-    const mapped = await Promise.all(activeHomes.map(async (home) => ({
+    // Every home this buyer can read, archived ones included: SavedHomesMap
+    // applies this tab's confirmed saves and then leaves archived homes out, so
+    // a cached page still shows a home restored since (issue 208).
+    const mapped = await Promise.all(homes.map(async (home) => ({
       ...home,
       mapPosition: await currentHomeCoordinates(home),
     })));

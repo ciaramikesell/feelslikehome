@@ -38,8 +38,11 @@ function DestinationMarkerContent({ selected, label, isCollaborator }) {
 
 export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations = [], collaboratorDestinations = [], collaboratorName = null, priorities }) {
   const vocabulary = homeVocabulary(priorities);
-  // A page restored from the client Router Cache can predate an archive (or
-  // other save) made since; that save wins (issue 208).
+  // The buyer's own Map gets every home they can read, archived ones included.
+  // A page restored from the client Router Cache can predate an archive,
+  // restore or other save made since: a confirmed save newer than the read
+  // wins, a newer read wins over the save, then archived homes are left out
+  // (issue 208).
   const homes = useMemo(() => (userId ? withConfirmedSaves(userId, serverHomes).filter((home) => !isArchivedStatus(home.status)) : serverHomes), [userId, serverHomes]);
   const eligible = useMemo(() => homes.filter((home) => home.mapPosition), [homes]);
   const unresolved = useMemo(() => homes.filter((home) => !home.mapPosition), [homes]);

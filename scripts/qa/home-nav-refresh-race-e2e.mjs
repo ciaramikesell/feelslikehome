@@ -254,6 +254,109 @@ try {
       await c.close();
     } catch (error) { record('cached-pages', 0, false, error.message.split('\n')[0]); }
   }
+
+  // Archive / restore across Homes, Tour, Compare and Map, with the pages
+  // reached by in-app links and browser Back/Forward (so cached and prefetched
+  // payloads are used): membership, counts, personal Match, co-buyer and
+  // Realtor views.
+  // A third home, so Compare still has two to compare once one is archived
+  // (with fewer than two it shows its "Add another home" state instead).
+  const THIRD = '17 Catalpa Dr, Clawson, MI 48017';
+  const thirdId = want('compare-map') ? sql(`insert into public.homes (user_id, search_id, address, price, beds, baths, sqft) values (${lit(owner)}, ${lit(info.search)}, ${lit(THIRD)}, '365000', '3', '2', '1710') returning id`).split('\n')[0] : null;
+  if (thirdId) sql(`insert into public.home_member_state (home_id, user_id, status) values (${lit(thirdId)}, ${lit(owner)}, 'Saved')`);
+  if (want('compare-map')) for (const native of [false, true]) {
+    const tag = native ? 'native-390' : 'website-1280';
+    const settle = async (p) => { await p.waitForLoadState('networkidle'); await p.waitForTimeout(800); };
+    const nav = async (p, path) => { await p.locator(`a[href="${path}"]:visible`).first().click(); await p.waitForURL(`**${path}`); await settle(p); };
+    const step = (name, ok, note = '') => record(`compare-map ${tag}: ${name}`, 0, ok, note);
+    const short = SAVED_ADDRESS.split(',')[0];
+    const activeCount = () => Number(sql(`select count(*) from public.home_member_state s join public.homes h on h.id=s.home_id where s.user_id=${lit(owner)} and h.search_id=${lit(info.search)} and s.status not in ('Archived','Passed')`));
+    const compareIds = (p) => p.locator('.hh-compare-picker-chip .hh-compare-picker-name').allTextContents();
+    const mapIds = async (p) => [...await p.locator('.hh-map-home-list button span').allTextContents(), ...(await p.locator('.hh-map-unresolved a').allTextContents()).map((text) => text.replace(/\s*Check home$/, ''))];
+    const onCompare = async (p) => (await compareIds(p)).includes(short);
+    const onMap = async (p) => (await mapIds(p)).some((text) => text.startsWith(short));
+    const cardMatch = async (p) => (/(\d+)% Match/.exec((native
+      ? await cardLink(p, true, SAVED_ADDRESS).first().getAttribute('aria-label').catch(() => '')
+      : await card(p, SAVED_ADDRESS).locator('.hh-match-panel').first().textContent().catch(() => '')) || '') || [])[1] || null;
+    const chipMatch = async (p) => (/(\d+)% Match/.exec(await p.locator('.hh-compare-picker-chip', { hasText: short }).locator('.hh-compare-picker-match').textContent().catch(() => '') || '') || [])[1] || null;
+    let c;
+    try {
+      resetStatuses();
+      c = await context(browser, native ? 390 : 1280, { native });
+      const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message));
+      await p.goto(`${base}/homes`); await settle(p);
+      const homesMatch = await cardMatch(p);
+      // Visit Compare and Map first, so both are in the client cache with the home active.
+      await nav(p, '/compare');
+      step('Compare lists it before archiving', await onCompare(p));
+      const compareMatch = await chipMatch(p);
+      step('Compare shows the same personal Match as the card', compareMatch === homesMatch, `card ${homesMatch} / compare ${compareMatch}`);
+      await nav(p, '/map');
+      step('Map lists it before archiving', await onMap(p));
+      await nav(p, '/homes');
+      await save(p, native, 'archive'); await settle(p);
+      step('Archive: gone from My Homes, persisted', (await cardLink(p, native, SAVED_ADDRESS).count()) === 0 && statusOf(savedId) === 'Archived');
+      await nav(p, '/compare');
+      step('Archive: Compare leaves it out; count = active homes', !(await onCompare(p)) && (await compareIds(p)).length === activeCount(), `${(await compareIds(p)).length} chips, ${activeCount()} active`);
+      await nav(p, '/map');
+      step('Archive: Map leaves it out; count = active homes', !(await onMap(p)) && (await mapIds(p)).length === activeCount(), `${(await mapIds(p)).length} listed, ${activeCount()} active`);
+      await nav(p, '/tour');
+      step('Archive: Tour does not list it', (await card(p, SAVED_ADDRESS).count()) === 0);
+
+      // The co-buyer keeps their own view: the owner's archive is personal.
+      const cb = await context(browser, 1280, { who: 'coBuyer' });
+      const q = await cb.newPage(); await q.goto(`${base}/compare`); await settle(q);
+      step('co-buyer Compare still lists it (owner archive is personal)', await onCompare(q));
+      await q.goto(`${base}/map`); await settle(q);
+      step('co-buyer Map still lists it', await onMap(q));
+      await cb.close();
+
+      // Restore from Archive (reached by an in-app link), then Back/Forward
+      // through pages that were read while it was archived.
+      await p.goto(`${base}/homes`); await settle(p);
+      await nav(p, '/compare'); await nav(p, '/map');
+      step('Archive: freshly read Compare/Map still leave it out', !(await onMap(p)));
+      await nav(p, '/archive');
+      await card(p, SAVED_ADDRESS).getByRole('button', { name: /Restore/ }).click(); await settle(p);
+      step('Restore: persisted', statusOf(savedId) === 'Saved');
+      await p.goBack(); await p.waitForURL('**/map'); await settle(p);
+      step('Restore, Back to Map (read while archived) lists it', await onMap(p));
+      step('Restore, Back to Map: count = active homes', (await mapIds(p)).length === activeCount(), `${(await mapIds(p)).length} listed, ${activeCount()} active`);
+      await p.goBack(); await p.waitForURL('**/compare'); await settle(p);
+      step('Restore, Back to Compare (read while archived) lists it', await onCompare(p));
+      step('Restore, Back to Compare: count = active homes', (await compareIds(p)).length === activeCount());
+      step('Restore, Back to Compare: same personal Match as before', (await chipMatch(p)) === compareMatch, `${await chipMatch(p)} vs ${compareMatch}`);
+      await p.goForward(); await p.waitForURL('**/map'); await settle(p);
+      step('Restore, Forward to Map lists it', await onMap(p));
+      await nav(p, '/homes');
+      step('Restore: My Homes lists it with the same Match', (await cardMatch(p)) === homesMatch);
+      await nav(p, '/tour'); await nav(p, '/compare');
+      step('Restore: Compare via links lists it', await onCompare(p));
+      await p.reload(); await settle(p);
+      step('Restore: Compare after a reload lists it', await onCompare(p));
+
+      // A newer change elsewhere wins over this tab's restore: archived again
+      // directly in the database (another device), then a fresh read.
+      sql(`update public.home_member_state set status='Archived' where user_id=${lit(owner)} and home_id=${lit(savedId)}`);
+      await nav(p, '/map');
+      step('a newer archive made elsewhere wins on the next fresh read (Map)', !(await onMap(p)));
+      step('no page errors', !p.errors.length, p.errors.join(' | '));
+    } catch (error) { step('run', false, error.message.split('\n')[0]); }
+    await c?.close();
+    resetStatuses();
+  }
+
+  // The Realtor's read-only Compare is unchanged.
+  if (want('compare-map')) {
+    const c = await context(browser, 1280, { who: 'realtor' });
+    const p = await c.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(`${base}/people/${info.search}/compare`); await p.waitForLoadState('networkidle');
+    const heading = await p.getByRole('heading', { name: 'Compare contenders' }).isVisible().catch(() => false);
+    const chips = await p.locator('.hh-compare-picker-chip').count();
+    record('compare-map realtor: read-only Compare loads with the buyer\'s homes', heading && chips > 0 && !errors.length, `${chips} chips ${errors.join(' | ')}`);
+    await c.close();
+  }
+  if (thirdId) sql(`delete from public.homes where id=${lit(thirdId)}`);
 } finally {
   resetStatuses();
   await browser.close();

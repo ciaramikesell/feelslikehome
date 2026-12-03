@@ -212,15 +212,13 @@ try {
         await p.waitForTimeout(500);
         assert.equal(sql(`select status from public.home_member_state where home_id=${lit(info.legacyHomeId)} and user_id=${lit(owner)}`), 'Saved');
       });
-      await check('390: card opens Home Details; Close returns to My Homes', async () => {
-        // Fresh load: the save above ends in router.refresh(), and a navigation
-        // tapped while that refresh is in flight can be superseded. That race is
-        // pre-existing on main's website card too; tracked separately in
-        // ciaramikesell/feelslikehome#208.
-        await p.goto(`${base}/homes`);
+      await check('390: card opens Home Details; Back to My Homes returns to My Homes', async () => {
+        // Straight after the saves above: a tap right after a card save must
+        // open Home Details (issue 208). Compact Home Details is closed by its
+        // top-left "Back to My Homes" control (the saved-home design), not "Close".
         await p.locator('.hh-native-card-link').first().click();
         await p.locator('.flh-overlay').waitFor();
-        await p.getByRole('button', { name: 'Close', exact: true }).click();
+        await p.locator('.flh-overlay').getByRole('button', { name: 'Back to My Homes', exact: true }).click();
         await p.waitForURL('**/homes');
         await p.locator('.flh-overlay').waitFor({ state: 'detached' });
       });

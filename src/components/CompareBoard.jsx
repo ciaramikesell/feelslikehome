@@ -370,8 +370,11 @@ function CompareRowsSection({ title, legend, rows, homes, priorities, renderValu
 }
 
 export default function CompareBoard({ homes: serverHomes, userId = null, priorities, coBuyerPerspectives = {}, commuteDestinations = [], readOnly = false, basePath = '/homes' }) {
-  // The buyer's own Compare: a page restored from the client Router Cache can
-  // predate an archive (or other save) made since; that save wins (issue 208).
+  // The buyer's own Compare gets every home they can read, archived ones
+  // included. A page restored from the client Router Cache can predate an
+  // archive, restore or other save made since: a confirmed save newer than the
+  // read wins, a newer read wins over the save, then archived homes are left
+  // out (issue 208).
   const homes = useMemo(() => (userId ? withConfirmedSaves(userId, serverHomes).filter((home) => !isArchivedStatus(home.status)) : serverHomes), [userId, serverHomes]);
   const [selectedIds, setSelectedIds] = useState(() => homes.slice(0, Math.min(2, homes.length)).map((h) => h.id));
   const [diffsOnly, setDiffsOnly] = useState(true);

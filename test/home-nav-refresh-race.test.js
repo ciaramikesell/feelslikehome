@@ -66,6 +66,16 @@ test('every server read of homes that becomes client state passes through the co
     assert.match(code(component), /withConfirmedSaves\(userId, serverHomes\)\.filter\(\(home\) => !isArchivedStatus\(home\.status\)\)/, component);
     assert.match(code(page), /userId=\{user\.id\}/, page);
   }
+  // Compare and Map read every home the buyer can read and leave archived ones
+  // out only after reconciling, so a restore made after a cached read shows.
+  for (const page of ['src/app/(app)/compare/page.js', 'src/app/(app)/map/page.js']) {
+    assert.doesNotMatch(code(page), /isArchivedStatus|activeHomes/, page);
+  }
+  assert.match(code('src/app/(app)/compare/page.js'), /resolveCoBuyerComparePerspectives\(supabase, search, homes\.map\(\(home\) => home\.id\)\)/);
+  assert.match(code('src/app/(app)/compare/page.js'), /homes=\{homes\}\s*userId=\{user\.id\}/);
+  assert.match(code('src/app/(app)/map/page.js'), /const mapped = await Promise\.all\(homes\.map\(/);
+  // The Realtor's read-only Compare is unchanged (no userId, no reconciliation).
+  assert.match(code('src/app/(app)/people/[searchId]/compare/page.js'), /<CompareBoard homes=\{homes\} priorities=\{priorities\} coBuyerPerspectives=\{perspectives\} readOnly /);
   // The overlay's own Close and a brand-new home keep the awaited revalidation.
   assert.match(overlay, /await refreshMyHomes\(\)\.catch\(\(\) => \{\}\);/);
   assert.match(board, /await refreshMyHomes\(\)\.catch\(\(\) => \{\}\);/);
@@ -121,6 +131,22 @@ test('archive, restore, Unknown vs No and personal Match overrides survive a cac
   const restored = withConfirmedSave('me', home({ status: 'Archived', personalUpdatedAt: T(200) }));
   assert.equal(restored.status, 'Saved');
   assert.deepEqual(restored.checks, {}, 'a cleared answer stays unanswered, never becomes No');
+});
+
+test('Compare / Map membership: a restore after a cached read shows the home; a newer archive anywhere else hides it', () => {
+  const visible = (homes) => withConfirmedSaves('me', homes).filter((h) => !['Archived'].includes(h.status)).map((h) => h.id);
+  // Read while archived (the cached page), restored here afterwards.
+  const cachedRead = [home({ status: 'Archived', personalUpdatedAt: T(200) }), home({ id: 'h2' })];
+  assert.deepEqual(visible(cachedRead), ['h2']);
+  recordConfirmedHomeSave('me', home({ status: 'Saved', personalUpdatedAt: T(300) }));
+  const shown = withConfirmedSave('me', cachedRead[0]);
+  assert.deepEqual(visible(cachedRead), ['h1', 'h2']);
+  assert.equal(shown.address, '208 Linden Ave', 'its real server data, nothing invented');
+  assert.equal(shown.coBuyerWantsToTour, true);
+  // Archived again on another device later: the newer server read wins.
+  assert.deepEqual(visible([home({ status: 'Archived', personalUpdatedAt: T(400) }), home({ id: 'h2' })]), ['h2']);
+  // A home the read does not contain is never made up.
+  assert.deepEqual(visible([home({ id: 'h2' })]), ['h2']);
 });
 
 test('shared facts are compared field by field, so a co-buyer\'s newer edit is never replaced', () => {
@@ -217,6 +243,28 @@ dbTest('co-buyer Match stays independent and a co-buyer\'s newer shared edit is 
   const shown = withConfirmedSave(ids.owner, afterCoBuyer);
   assert.equal(shown.notes, 'Roof is new');
   assert.equal(shown.price, '295000');
+});
+
+dbTest('archive → cached Compare/Map read → restore: the restored home shows with real data; a later archive elsewhere hides it', async () => {
+  const owner = db.clientFor(ids.owner);
+  const added = await saveHomePersonalAndShared(owner, { address: '12 Birch Ln', price: '310000', status: 'Saved', checks: {}, ratings: {} }, ids.owner, ids.search);
+  const archived = await saveHomePersonalState(owner, { ...added, status: 'Archived' }, ids.owner, ids.search);
+  recordConfirmedHomeSave(ids.owner, archived);
+  // What the Compare / Map page reads now: every home, this one archived.
+  const cached = await getHomesForUser(owner, ids.owner, ids.search);
+  const activeIds = (homes) => withConfirmedSaves(ids.owner, homes).filter((h) => h.status !== 'Archived').map((h) => h.id);
+  assert.ok(!activeIds(cached).includes(added.id));
+  const restored = await saveHomePersonalState(owner, { ...archived, status: 'Saved' }, ids.owner, ids.search);
+  recordConfirmedHomeSave(ids.owner, restored);
+  assert.ok(activeIds(cached).includes(added.id), 'restored over the cached read');
+  assert.equal(withConfirmedSave(ids.owner, cached.find((h) => h.id === added.id)).price, '310000');
+  // The co-buyer's own view is not affected by the owner's record.
+  const coBuyerRead = await getHomesForUser(db.clientFor(ids.coBuyer), ids.coBuyer, ids.search, { homeId: added.id });
+  assert.equal(withConfirmedSave(ids.coBuyer, coBuyerRead[0]), coBuyerRead[0]);
+  // Archived again elsewhere (not recorded here): the newer read wins.
+  await saveHomePersonalState(owner, { ...restored, status: 'Archived' }, ids.owner, ids.search);
+  assert.ok(!activeIds(await getHomesForUser(owner, ids.owner, ids.search)).includes(added.id));
+  assert.equal(db.admin(`select status from public.home_member_state where home_id = '${added.id}' and user_id = '${ids.owner}'`)[0].status, 'Archived');
 });
 
 dbTest('a Realtor still cannot write buyer state, and a failed save records nothing', async () => {

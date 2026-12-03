@@ -266,6 +266,14 @@ try {
       await p.locator('#hf-homeCondition-menu input[type=checkbox]').first().check();
       await until(() => Array.isArray(row(id).home_condition) && row(id).home_condition.length > 0, 'home condition');
       await p.keyboard.press('Escape');
+      // This answer can give the sparse home its first Match, which opens the
+      // Match reveal over the breakdown; a buyer reads it and keeps going.
+      const reveal = p.locator('.flh-reveal-backdrop');
+      if (await reveal.waitFor({ timeout: 3000 }).then(() => true, () => false)) {
+        assert.match(await reveal.innerText(), /\d+%\s*Match/);
+        await reveal.getByRole('button', { name: 'Keep going' }).click();
+        await reveal.waitFor({ state: 'detached' });
+      }
     });
     await check('personal answer (Fireplace: Yes) is the owner’s alone', async () => {
       const coBefore = sql(`select coalesce(checks::text,'') from public.home_member_state where home_id=${lit(id)} and user_id=${lit(info.users.coBuyer.id)}`);
