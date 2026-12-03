@@ -75,7 +75,10 @@ async function step(name, fn, pages = []) {
     const errors = pages.flatMap((page) => page.errors.splice(0));
     if (errors.length) throw new Error(`console errors: ${errors.join(' | ')}`);
     log.push({ step: name, ok: true, ms: Date.now() - started }); console.log('ok  ', name);
-  } catch (error) { log.push({ step: name, ok: false, error: error.message }); console.error('FAIL', name, '—', error.message); }
+  } catch (error) {
+    log.push({ step: name, ok: false, error: error.message }); console.error('FAIL', name, '—', error.message);
+    for (const [i, page] of pages.entries()) await page.screenshot({ path: join(outDir, `fail-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 50)}-${i}.png`) }).catch(() => {});
+  }
 }
 
 const dialog = (page) => page.locator('.flh-overlay[role="dialog"]:not(.is-loading)');
@@ -99,8 +102,18 @@ const showTiers = async (page) => {
   }
 };
 const closeOverlay = async (page) => { await page.getByRole('button', { name: 'Close', exact: true }).click(); await dialog(page).waitFor({ state: 'detached', timeout: 20000 }); };
-const answer = (page, criterion, choice) => page.locator('fieldset.flh-mc2-answer', { has: page.locator('legend', { hasText: new RegExp(`^${criterion}$`, 'i') }) }).locator('label', { hasText: new RegExp(`^${choice}$`) }).click();
-const pct = async (page) => Number((await page.locator('.flh-match-pill').textContent()).match(/\d+/)[0]);
+// An answer can raise the home's Match past the reveal threshold, which opens
+// the Match reveal over the overlay; a buyer reads it and keeps going.
+const keepGoingPastReveal = async (page) => {
+  const reveal = page.locator('.flh-reveal-backdrop');
+  // It opens once the save settles, so give it a moment to appear.
+  if (!(await reveal.waitFor({ timeout: 1500 }).then(() => true, () => false))) return;
+  assert(/\d+%\s*Match/.test(await reveal.innerText()), 'Match reveal without a Match');
+  await reveal.getByRole('button', { name: 'Keep going' }).click();
+  await reveal.waitFor({ state: 'detached' });
+};
+const answer = async (page, criterion, choice) => { await keepGoingPastReveal(page); return page.locator('fieldset.flh-mc2-answer', { has: page.locator('legend', { hasText: new RegExp(`^${criterion}$`, 'i') }) }).locator('label', { hasText: new RegExp(`^${choice}$`) }).click(); };
+const pct = async (page) => Number((await page.locator('.flh-match-overview-score').textContent()).match(/\d+/)[0]);
 const home = (id, columns = '*') => q(`select ${columns} from public.homes where id = '${id}'`)[0];
 const state = (id, user) => q(`select status, checks, ratings, reaction, rejection_reason from public.home_member_state where home_id = '${id}' and user_id = '${user}'`)[0];
 
@@ -173,19 +186,26 @@ async function run() {
       const scrollBefore = await owner.evaluate(() => window.scrollY);
       await owner.locator('.hh-home-card', { hasText: '51613 Sass Rd' }).getByRole('button', { name: 'Edit' }).click();
       await overlayOpen(owner);
-      await owner.locator('#hf-yearBuilt').fill('1994');
-      await owner.locator('#hf-yearBuilt').press('Tab');
+      // Saved Home Details shows Lot size, Type and the school notes (Year Built
+      // and per-school names stay stored but are no longer edited here).
+      await owner.locator('#hf-lotSize').fill('0.31 acres');
+      await owner.locator('#hf-lotSize').press('Tab');
       await owner.locator('#hf-propertyType').selectOption('condo');
-      await owner.locator('#hf-elementarySchool').fill('Green Elementary');
+      await owner.locator('#hf-schoolsNotes').fill('Green Elementary');
+      await owner.locator('#hf-schoolsNotes').press('Tab');
       await saved(owner);
       await closeOverlay(owner);
-      assert(Math.abs((await owner.evaluate(() => window.scrollY)) - scrollBefore) < 5, 'scroll position lost');
-      const row = home(homeId, 'year_built, property_type, elementary_school');
-      assert(row.year_built === '1994' && row.property_type === 'condo' && row.elementary_school === 'Green Elementary', `not persisted: ${JSON.stringify(row)}`);
+      // Checked last, so a lost scroll position still fails this step without
+      // leaving the overlay closed for the steps after it.
+      const scrollAfter = await owner.evaluate(() => window.scrollY);
+      const row = home(homeId, 'lot_size, property_type, schools_notes');
+      assert(row.lot_size === '0.31 acres' && row.property_type === 'condo' && row.schools_notes === 'Green Elementary', `not persisted: ${JSON.stringify(row)}`);
       await owner.locator('.hh-home-card', { hasText: '51613 Sass Rd' }).getByRole('link').first().click();
       await overlayOpen(owner);
-      assert(await owner.locator('#hf-yearBuilt').inputValue() === '1994', 'reopened without the saved year');
+      assert(await owner.locator('#hf-lotSize').inputValue() === '0.31 acres', 'reopened without the saved lot size');
+      assert(await owner.locator('#hf-schoolsNotes').inputValue() === 'Green Elementary', 'reopened without the saved school notes');
       assert(await owner.locator('#hf-propertyType').inputValue() === 'condo', 'reopened without the saved type');
+      assert(Math.abs(scrollAfter - scrollBefore) < 5, `scroll position lost after closing with saved edits (${Math.round(scrollBefore)} → ${Math.round(scrollAfter)})`);
     }, [owner]);
 
     await step(`[${width}] 4. Personal Match answers update the score without a reload`, async () => {
@@ -236,10 +256,10 @@ async function run() {
       // The next shared write fails at the network.
       let failNext = true;
       await owner.route('**/rest/v1/homes**', (route) => { if (failNext && route.request().method() === 'PATCH') { failNext = false; return route.abort('connectionreset'); } return route.continue(); });
-      await owner.locator('#hf-highSchool').fill('Anchor Bay High');
-      await owner.locator('#hf-highSchool').press('Tab');
+      await owner.locator('#hf-schoolsNotes').fill('Anchor Bay High');
+      await owner.locator('#hf-schoolsNotes').press('Tab');
       await owner.getByText('Couldn’t save').first().waitFor({ timeout: 15000 });
-      assert(await owner.locator('#hf-highSchool').inputValue() === 'Anchor Bay High', 'the failed edit vanished from the field');
+      assert(await owner.locator('#hf-schoolsNotes').inputValue() === 'Anchor Bay High', 'the failed edit vanished from the field');
       await shot(owner, tag('09-save-failed'));
       // Close is held while something is unsaved; Retry saves it.
       await owner.getByRole('button', { name: 'Close', exact: true }).click();
@@ -247,13 +267,13 @@ async function run() {
       await shot(owner, tag('09b-close-blocked'));
       await owner.getByRole('button', { name: 'Retry', exact: true }).first().click();
       await saved(owner);
-      row = home(homeId, 'high_school');
-      assert(row.high_school === 'Anchor Bay High', 'retry did not save');
+      row = home(homeId, 'schools_notes');
+      assert(row.schools_notes === 'Anchor Bay High', 'retry did not save');
       await owner.unroute('**/rest/v1/homes**');
       // Closing straight after typing (no blur, no pause) still saves.
-      await owner.locator('#hf-middleSchool').fill('Anchor Bay Middle');
+      await owner.locator('#hf-schoolsNotes').fill('Anchor Bay Middle');
       await closeOverlay(owner);
-      assert(home(homeId, 'middle_school').middle_school === 'Anchor Bay Middle', 'close dropped a pending edit');
+      assert(home(homeId, 'schools_notes').schools_notes === 'Anchor Bay Middle', 'close dropped a pending edit');
     }, [owner]);
 
     await step(`[${width}] 10. Direct links, reload, legacy ?section= and ?home= links`, async () => {
@@ -265,7 +285,7 @@ async function run() {
       await overlayOpen(owner);
       await waitFor(() => owner.evaluate(() => !location.search.includes('section')), 'section=match not settled');
       await owner.goto(`${base}/homes/${homeId}?section=tour`, { waitUntil: 'networkidle' });
-      await owner.getByRole('heading', { name: /Tour Feedback ·/ }).waitFor();
+      await owner.getByRole('heading', { name: 'Tour Feedback', exact: true }).waitFor();
       await owner.goto(`${base}/homes?home=${homeId}`, { waitUntil: 'networkidle' });
       await owner.waitForURL(new RegExp(`/homes/${homeId}$`));
       await overlayOpen(owner);
@@ -318,12 +338,16 @@ async function run() {
       await owner.goto(`${base}/homes/${legacyId}`, { waitUntil: 'networkidle' });
       await overlayOpen(owner);
       assert(await owner.locator('#hf-garageSpaces').inputValue() === '3+', 'legacy 4-car garage not shown as 3+');
-      assert(await owner.getByText('Listing says: Forced air').count(), 'legacy listing hint missing');
-      await owner.locator('#hf-yearBuilt').focus();
+      // The older home's listing description is offered for Match, not applied
+      // (Heating left saved Home Details; its listing fact stays stored).
+      assert(await owner.getByRole('button', { name: /Use as Finished Walkout/ }).count(), 'legacy listing hint missing');
+      const snapshotBefore = home(legacyId, 'listing_import::text as s').s;
+      await owner.locator('#hf-sqft').focus();
       await owner.locator('#hf-lotSize').focus();
       await owner.locator('#hf-lotSize').blur();
       await owner.waitForTimeout(1200);
       assert(home(legacyId, 'lot_size, garage_spaces').lot_size === '8712 sq ft', 'viewing rewrote a legacy value');
+      assert(home(legacyId, 'listing_import::text as s').s === snapshotBefore, 'viewing rewrote the stored listing facts');
       await shot(owner, tag('12-legacy-home'), { tall: width < 500 ? 2400 : 2200 });
       await owner.getByRole('button', { name: /Tour feedback & notes/ }).click();
       await owner.getByText('Big yard, quiet street').first().waitFor();
@@ -424,9 +448,10 @@ async function run() {
         await page.goto(`${base}/homes/${longId}`, { waitUntil: 'networkidle' });
         await overlayOpen(page);
         await shot(page, `v-long-address-unknowns-${width}`, { tall: width < 500 ? 3200 : 2700 });
-        // Editing states: the layout menu open and a focused text field.
-        await page.locator('#hf-layout').click();
-        await shot(page, `v-editing-layout-${width}`);
+        // Editing states: the Condition menu open and a focused text field.
+        await page.locator('#hf-homeCondition').click();
+        await page.locator('#hf-homeCondition-menu').waitFor();
+        await shot(page, `v-editing-condition-${width}`);
         await page.keyboard.press('Escape');
         assert(await dialog(page).count() === 1, 'Escape in the menu closed the overlay');
         await page.locator('#hf-estMonthly').focus();

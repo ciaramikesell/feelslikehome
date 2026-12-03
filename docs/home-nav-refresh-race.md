@@ -65,7 +65,18 @@ of homes becomes client state passes through it:
 | `HomesWorkspace` (My Homes + Home Details) | initial homes, and every Home Details read (`adoptServerHome`) |
 | `HomeOverlay` | the home it was given (a cached read can predate a board save) |
 | `HomesBoard` (Want to Tour, Favorites, Archive) | initial homes |
-| `CompareBoard`, `SavedHomesMap` | the buyer's own homes, then archived homes are left out |
+| `CompareBoard`, `SavedHomesMap` | all of the buyer's homes, then archived homes are left out |
+
+Compare and Map are given **every** home in the buyer's search, archived ones
+included, and leave archived homes out only after the record of confirmed saves
+has been applied. If the pages left archived homes out on the server, a Compare
+or Map read while a home was archived would have no row for that home. Restoring
+it on this tab would then leave it missing when that page came back by
+Back/Forward or prefetch (QA reproduced this at the previous head: 33/45). With
+the full list, the restore applies to the home's own server row, so it reappears
+with its real data and Match. A read made after the restore, or a newer archive
+made elsewhere, still wins. A home the server did not return is never invented.
+The Realtor's read-only Compare (`/people/[searchId]/compare`) is unchanged.
 
 The order comes from the database, not the clock. A save now returns the
 `updated_at` Postgres set on the row it wrote (`home_member_state` for personal
@@ -132,3 +143,71 @@ With the slower network, `main` also passed 6/6. Delaying every request moves
 the refresh's streaming window, so those taps fell outside it. The race is
 timing-dependent, and a passing run on its own proves nothing; the timing-window
 table is the evidence.
+
+### Compare and Map after Archive and Restore
+
+`compare-map` in the same script, at website 1280 and native 390, using in-app
+links and browser Back/Forward:
+
+1. Visit Compare and Map, then archive the home on My Homes. Compare, Map and
+   Tour leave it out, and their counts equal the active homes in Postgres.
+2. The co-buyer's Compare and Map still list it (an archive is personal).
+3. Restore it from Archived, then go Back to the Map and the Compare read while
+   it was archived. Both list it again, their counts match Postgres, and Compare
+   shows the same personal Match as before and as the My Homes card.
+4. Forward, links to Homes, Tour and Compare, and a reload all still list it.
+5. An archive written directly in Postgres (another device) wins on the next read.
+6. The Realtor's read-only Compare loads without errors.
+
+| Build | Result |
+|---|---|
+| previous head `2b4fad0` | 33/45 (restored home missing from Back/Forward Compare and Map, Match blank) |
+| this fix | 45/45 |
+| `main` | 42/45 (transient empty Compare/Map lists while its refresh is still streaming) |
+
+## Browser QA suites (audit for the #205/#206 designs)
+
+Three older suites failed identically on `main` and on this branch. Each failure
+came from an outdated harness assumption or the run setup, not from this fix.
+The harnesses now follow the current UI. No functional assertion was removed.
+
+* `native-homes-refinement.mjs`: compact Home Details is closed with its
+  "Back to My Homes" control, not "Close". The other three failures followed from
+  the page staying on Home Details. The check now taps straight after the card
+  saves instead of reloading first, so it also covers issue 208. **40/40** on this
+  branch. On `main` the tap after the saves is dropped (issue 208), and 35/39.
+* `home-details-mobile.mjs`: the menu and photo-sheet checks need
+  `FLH_QA_PHOTO`, as its usage header says. The earlier run left it out, and a home
+  without a photo correctly offers "Add photo". Saving a Condition gives the sparse
+  home its first Match, which opens the Match reveal. The check now confirms the
+  reveal shows a Match and chooses "Keep going" before the next step. **67/67** on
+  both builds.
+* `home-overlay-e2e.mjs`: it needs `next dev` with the RentCast fixture, as its
+  usage header says. The earlier 0/27 came from the listing import failing without
+  it. Its selectors were from before #205 ("Simplify saved Home Details", `b382fa9`):
+
+  * The Match score is `.flh-match-overview-score`.
+  * The Tour view heading is "Tour Feedback".
+  * Year Built and the per-school names are no longer edited in saved Home
+    Details. The step edits Lot size, Type and school notes instead, with the same
+    persist, reopen and failed-save/Retry checks.
+  * The older home's listing hint is the Basement "Use as Finished Walkout"
+    suggestion, and viewing must not change its stored listing facts.
+  * The open-menu editing capture uses Condition.
+  * The Match reveal is read and dismissed like a buyer would.
+
+  Failed steps now save screenshots. **25/27** on both builds.
+
+### Genuine pre-existing bug found (not changed here)
+
+The remaining two `home-overlay-e2e` failures (step 3, 1440 and 390) are real,
+and identical on `main`. **Scroll a long My Homes list, open a home, edit a fact,
+close, and My Homes is back at the top** (220 → 0). Closing without an edit keeps
+the scroll position. With an edit, Home Details' Close awaits the revalidating
+`refreshMyHomes()` Server Action. Its streamed re-render passes through
+`(app)/loading.js`, the same streaming path as issue 208, and the restored page
+starts at the top. This PR leaves that Close path unchanged on purpose. A separate
+targeted fix would record Home Details' confirmed saves in
+`src/lib/confirmedHomeSaves.js` and drop that Close refresh, as the cards now do.
+It is tracked separately and is not part of this change.
+
