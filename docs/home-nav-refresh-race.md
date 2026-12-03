@@ -120,24 +120,38 @@ permissions, deleted homes).
 
 ### Results (production builds, local stand-in on PostgreSQL 16)
 
-Timing windows, 4 trials per cell (the tap alternates between the saved home and another):
+Timing windows, 4 trials per cell (the tap alternates between the saved home and
+another). Final run at the head of this PR, fresh databases for each build:
 
 | Delay after the save | `main` website 390 | `main` website 1280 | `main` native 390 | fix website 390 | fix website 1280 | fix native 390 |
 |---|---|---|---|---|---|---|
-| 0 ms | 3/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| 200 ms | 2/4 | 1/4 | 0/4 | 4/4 | 4/4 | 4/4 |
-| 300 ms | 1/4 | 3/4 | 1/4 | 4/4 | 4/4 | 4/4 |
-| 400 ms | 2/4 | 2/4 | 1/4 | 4/4 | 4/4 | 4/4 |
-| 500 ms | 3/4 | 0/4 | 3/4 | 4/4 | 4/4 | 4/4 |
+| 0 ms | 2/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
+| 200 ms | 1/4 | 1/4 | 4/4 | 4/4 | 4/4 | 4/4 |
+| 300 ms | 1/4 | 3/4 | 2/4 | 4/4 | 4/4 | 4/4 |
+| 400 ms | 0/4 | 3/4 | 2/4 | 4/4 | 4/4 | 4/4 |
+| 500 ms | 1/4 | 1/4 | 3/4 | 4/4 | 4/4 | 4/4 |
 | 700 ms | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| **Total** | **15/24** | **14/24** | **13/24** | **24/24** | **24/24** | **24/24** |
+| **Total** | **9/24** | **16/24** | **19/24** | **24/24** | **24/24** | **24/24** |
 
-Other scenarios (`main` → fix): Remove from Want to Tour 1/4 → 4/4, Archive 0/4 → 4/4,
-rapid repeated saves 1/4 → 4/4, tap then Close (must not reopen) 3/6 → 6/6,
-slower network 6/6 → 6/6, failed save 4/4 → 4/4, cached pages 13/13 → 13/13.
+Other scenarios (`main` → fix):
+
+| Scenario | `main` | Fix |
+|---|---|---|
+| Remove from Want to Tour | 4/4 | 4/4 |
+| Archive | 1/4 | 4/4 |
+| Rapid repeated saves | 2/4 | 4/4 |
+| Tap then Close (must not reopen) | 5/6 | 6/6 |
+| Slower network | 6/6 | 6/6 |
+| Failed save | 4/4 | 4/4 |
+| Cached pages | 13/13 | 13/13 |
+| Compare and Map | 42/45 | 45/45 |
+| **Whole run** | **121/158** | **158/158** |
+
 `main`'s cached-page checks pass because its refresh lands during the waits.
 Without the record of confirmed saves, the same checks failed (Back to My Homes,
-the prefetched Homes tab, Forward to Home Details, Back to Tour).
+the prefetched Homes tab, Forward to Home Details, Back to Tour). Which cells
+fail on `main` changes from run to run. An earlier run had Remove from Want to
+Tour at 1/4, for example.
 
 With the slower network, `main` also passed 6/6. Delaying every request moves
 the refresh's streaming window, so those taps fell outside it. The race is
