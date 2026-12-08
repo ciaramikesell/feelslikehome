@@ -145,12 +145,14 @@ async function run() {
       await shot(owner, `after-${label}-3-saved-B`);
     }, open);
 
-    await step(`[${label}] P with a note, photo, pasted text and an added fact → Q: asked first; Keep changes nothing; Start fresh carries nothing over`, async () => {
+    // The found card has no notes field (notes come after saving), so P's own
+    // content is a staged photo; pasted text and an added fact are P's listing
+    // material. Issue #162 added "Bring them along" (add-home-cross-property-162-e2e.mjs);
+    // this step keeps covering Keep and Start fresh.
+    await step(`[${label}] P with a photo, pasted text and an added fact → Q: asked first; Keep changes nothing; Start fresh carries nothing over`, async () => {
       await openAdd(owner);
       await search(owner, addr(P));
       await waitFound(owner, P);
-      await owner.locator('.flh-found-notes summary').click();
-      await owner.locator('#add-home-notes').fill('Loved the yard at P');
       await owner.locator('.flh-found-card input[type=file]').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG });
       await owner.locator('.flh-found-card img').waitFor();
       await owner.locator('.flh-found-more summary').click();
@@ -165,8 +167,8 @@ async function run() {
       const confirm = owner.locator('.flh-switch-confirm');
       await confirm.waitFor();
       const copy = await confirm.innerText();
-      assert(/Start fresh for a different home\?/.test(copy) && copy.includes(`${Q} Sass Rd is a different home from ${P} Sass Rd.`), `question: ${copy}`);
-      assert(/Your notes, photo and pasted listing details for/.test(copy), `kinds: ${copy}`);
+      assert(/Switch to a different home\?/.test(copy) && copy.includes(`${Q} Sass Rd is a different home from ${P} Sass Rd.`), `question: ${copy}`);
+      assert(copy.includes(`Nothing FLH found for ${P} Sass Rd carries over, and neither do the listing details you pasted. Your photo can come along, or you can start fresh.`), `kinds: ${copy}`);
       assert(owner.lookups === before, 'no request before the buyer answers');
       assert(await owner.evaluate(() => document.activeElement?.id) === 'flh-switch-title', 'focus moves to the question');
       await shot(owner, `after-${label}-7-switch-question`);
@@ -174,7 +176,6 @@ async function run() {
       await owner.getByRole('button', { name: `Keep ${P} Sass Rd` }).click();
       assert(!(await confirm.count()), 'question closed');
       await waitFound(owner, P);
-      assert(await owner.locator('#add-home-notes').inputValue() === 'Loved the yard at P', 'note kept');
       assert(await owner.locator('.flh-found-card img').count() === 1, 'photo kept');
       assert(await owner.locator('#flh-listing-paste-text').inputValue() !== '', 'pasted text kept');
       // Again, and Start fresh.
@@ -184,9 +185,7 @@ async function run() {
       await waitFound(owner, Q);
       assert(owner.lookups === before + 1, `one request for Q (${owner.lookups - before})`);
       assert(await owner.locator('.flh-found-card img').count() === 0, 'no photo on Q');
-      await owner.locator('.flh-found-notes summary').click().catch(() => {});
-      const notesOpen = await owner.locator('#add-home-notes').count();
-      if (notesOpen) assert(await owner.locator('#add-home-notes').inputValue() === '', 'no note on Q');
+      assert(!(await owner.locator('.flh-carried-note').count()), 'Start fresh keeps nothing to name');
       const more = owner.locator('.flh-found-more');
       if (!(await more.getAttribute('open').then((v) => v !== null))) await more.locator('summary').click();
       assert(await owner.locator('#flh-listing-paste-text').inputValue() === '', 'no pasted text on Q');

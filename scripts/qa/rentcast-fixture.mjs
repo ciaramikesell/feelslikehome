@@ -29,6 +29,19 @@ const SCENARIOS = { 51615: { fail: 'listing', status: 503 }, 51617: { listingSta
 // foundation, listing type, listing history); 51691 and 51695 are Inactive.
 // Values are invented; shapes follow the documented schemas.
 for (const number of [51690, 51691, 51692, 51693, 51694, 51695]) SCENARIOS[number] = { context: true, ...(number % 4 === 3 ? { listingStatus: 'Inactive' } : {}) };
+// Issue #162 (add-home-cross-property-162-e2e.mjs): 51701–51709 and 51725/51727 are a
+// different, smaller house whose record is silent on year built, HOA, taxes,
+// heating, cooling, exterior, roof and garage, at another map point; 51711–51719
+// (odd) answer like 51613 but only after 5 s, so a slow first lookup can be
+// overtaken; 51721 fails outright (503 on both lookups).
+for (const number of [51701, 51703, 51705, 51707, 51709, 51725, 51727]) SCENARIOS[number] = { other: true };
+for (const number of [51711, 51713, 51715, 51717, 51719]) SCENARIOS[number] = { delayMs: 5000 };
+SCENARIOS[51721] = { fail: 'both', status: 503 };
+const OTHER_PROPERTY = {
+  bedrooms: 3, bathrooms: 1, squareFootage: 1240, lotSize: 6000, yearBuilt: null, propertyType: 'Single Family',
+  latitude: 42.7012, longitude: -82.7655, features: { floorCount: 1 }, hoa: null, propertyTaxes: null,
+};
+const OTHER_LISTING = { price: 219000, bedrooms: 3, bathrooms: 1, squareFootage: 1240, latitude: 42.7012, longitude: -82.7655, daysOnMarket: 4, mlsNumber: '20261070001' };
 const CONTEXT_FEATURES = { fireplace: true, fireplaceType: 'Masonry', pool: true, poolType: 'Concrete', viewType: 'City', foundationType: 'Poured Concrete' };
 const CONTEXT_LISTING = {
   listingType: 'New Construction',
@@ -45,11 +58,13 @@ globalThis.fetch = async (input, init) => {
     const kind = url.includes('/v1/properties') ? 'property' : 'listing';
     const number = (new URL(url).searchParams.get('address') || '').match(/^\s*(\d+)/)?.[1] || '51613';
     const scenario = SCENARIOS[number] || {};
+    if (scenario.delayMs) await new Promise((resolve) => setTimeout(resolve, scenario.delayMs));
     const fail = scenario.fail || process.env.QA_RENTCAST_FAIL;
     if ([kind, 'both'].includes(fail)) return new Response('{}', { status: Number(scenario.status || process.env.QA_RENTCAST_FAIL_STATUS || 503) });
     const formattedAddress = PROPERTY.formattedAddress.replace(/^\d+/, number);
-    const property = scenario.context ? { ...PROPERTY, subdivision: 'SASS HILLS', features: { ...PROPERTY.features, ...CONTEXT_FEATURES } } : PROPERTY;
-    const listing = scenario.context ? { ...LISTING, ...CONTEXT_LISTING } : LISTING;
+    const property = scenario.context ? { ...PROPERTY, subdivision: 'SASS HILLS', features: { ...PROPERTY.features, ...CONTEXT_FEATURES } }
+      : scenario.other ? { ...PROPERTY, ...OTHER_PROPERTY } : PROPERTY;
+    const listing = scenario.context ? { ...LISTING, ...CONTEXT_LISTING } : scenario.other ? { ...LISTING, ...OTHER_LISTING } : LISTING;
     const body = kind === 'property' ? [{ ...property, formattedAddress }]
       : url.includes('/v1/listings') ? [{ ...listing, formattedAddress, ...(scenario.listingStatus ? { status: scenario.listingStatus } : {}) }] : [];
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
