@@ -1,6 +1,6 @@
 -- Home Discovery V9.0: private Discovery drafts (docs/home-discovery-v9/drafts-and-collection.md).
 --
--- Purely additive. One new table and two new functions; no existing table,
+-- Purely additive. Two new tables and two new functions; no existing table,
 -- column, policy, grant, function or row is changed, and nothing is backfilled.
 -- Safe to apply before or after the application deploy: nothing in the app
 -- calls it while FLH_HOME_DISCOVERY_V9 is off, and nothing reads the table
@@ -9,12 +9,21 @@
 --   home_discovery_drafts   One row per (search, participant): that buyer's
 --                           in-progress Home Discovery (Home Collection, search
 --                           essentials, neighborhood and location answers).
+--   home_discovery_private_context
+--                           One row per (search, participant): confirmed
+--                           personal context that must stay private — the
+--                           names and addresses of important destinations.
+--                           Never part of the confirmed preferences document,
+--                           which co-buyers and Realtors can read.
 --
--- Privacy. A draft is visible ONLY to the participant who owns it, and only
--- while they are a decision-maker (owner or co-buyer) on the search. Unlike
--- search_member_priorities, there is deliberately no Realtor read policy and no
--- co-buyer read path: no SECURITY DEFINER function in the schema reads this
--- table except the two below, and both act on the caller's own row only.
+-- Privacy. A draft (and a private context row) is visible ONLY to the
+-- participant who owns it, and only while they are a decision-maker (owner or
+-- co-buyer) on the search. Unlike search_member_priorities, there is
+-- deliberately no Realtor read policy and no co-buyer read path: no SECURITY
+-- DEFINER function in the schema reads either table except the two below, and
+-- both act on the caller's own row only. Every decision-maker — the owner and
+-- each co-buyer alike — has their own draft and their own confirmed
+-- preferences; nothing here depends on who owns the search or pays for it.
 --
 -- Match isolation. Match reads search_member_priorities only. A draft never
 -- reaches it until confirm_home_discovery_draft writes the participant's own
@@ -29,17 +38,19 @@
 --                                  and the confirmed document the merge was
 --                                  computed from, writes the participant's own
 --                                  search_member_priorities row, and marks the
---                                  draft confirmed. Any failure rolls back both.
+--                                  draft confirmed (and, when given, the
+--                                  participant's private context). Any
+--                                  failure rolls back all of it.
 --                                  Repeating a confirmation is a no-op.
 -- The merged document itself is computed by the dormant application module
 -- (src/lib/homeDiscoveryDraft.js). The function grants nothing new: a
 -- decision-maker can already write any document to their own row
 -- (smp_decision_maker_insert / smp_decision_maker_update).
 --
--- Rollback: drop the two functions and the table (see the doc). No other
+-- Rollback: drop the two functions and the two tables (see the doc). No other
 -- object depends on them, and confirmed preferences live in
 -- search_member_priorities exactly as before, so a rollback loses only
--- unconfirmed drafts.
+-- unconfirmed drafts and confirmed private destinations.
 begin;
 
 create table if not exists public.home_discovery_drafts (
@@ -86,6 +97,45 @@ grant select, delete on public.home_discovery_drafts to authenticated;
 drop trigger if exists home_discovery_drafts_set_updated_at on public.home_discovery_drafts;
 create trigger home_discovery_drafts_set_updated_at
   before update on public.home_discovery_drafts
+  for each row execute function public.set_updated_at();
+
+-- ------------------------------------------------------- private context ----
+create table if not exists public.home_discovery_private_context (
+  id uuid primary key default gen_random_uuid(),
+  search_id uuid not null references public.searches(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  important_destinations jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (search_id, user_id),
+  constraint home_discovery_private_context_destinations check (
+    jsonb_typeof(important_destinations) = 'array'
+    and jsonb_array_length(important_destinations) <= 10
+    and pg_column_size(important_destinations) <= 32768
+  )
+);
+
+create index if not exists home_discovery_private_context_user_id_idx on public.home_discovery_private_context(user_id);
+
+comment on table public.home_discovery_private_context is
+  'Home Discovery V9 private personal context (important destinations): one per (search, participant), visible only to that participant. Never read by Match.';
+
+alter table public.home_discovery_private_context enable row level security;
+
+drop policy if exists "home_discovery_private_context_own_select" on public.home_discovery_private_context;
+create policy "home_discovery_private_context_own_select" on public.home_discovery_private_context
+  for select using (auth.uid() = user_id and public.is_search_decision_maker(search_id, auth.uid()));
+
+drop policy if exists "home_discovery_private_context_own_delete" on public.home_discovery_private_context;
+create policy "home_discovery_private_context_own_delete" on public.home_discovery_private_context
+  for delete using (auth.uid() = user_id and public.is_search_decision_maker(search_id, auth.uid()));
+
+revoke all on public.home_discovery_private_context from anon, authenticated;
+grant select, delete on public.home_discovery_private_context to authenticated;
+
+drop trigger if exists home_discovery_private_context_set_updated_at on public.home_discovery_private_context;
+create trigger home_discovery_private_context_set_updated_at
+  before update on public.home_discovery_private_context
   for each row execute function public.set_updated_at();
 
 -- ------------------------------------------------------------------ save ----
@@ -151,18 +201,25 @@ $$;
 -- p_expected_priorities the caller's confirmed document the merge was computed
 --                      from (NULL when the caller had no row yet).
 -- p_priorities         the merged document to confirm.
+-- p_private_context    NULL to leave the participant's private context as it
+--                      is, or { "importantDestinations": [...] } to replace it.
 -- Outcomes: 'confirmed', or 'already_confirmed' for a repeat of a confirmation
 -- that already succeeded (same key, or same reviewed revision): nothing is
 -- written again. Conflicts raise 40001 and change nothing:
 --   home_discovery_draft_conflict      the draft changed after it was reviewed
 --   home_discovery_priorities_changed  the confirmed document changed after the
 --                                      merge was computed (recompute and retry)
+-- An earlier, unreleased five-argument draft of this function is removed so
+-- the six-argument form is the only one.
+drop function if exists public.confirm_home_discovery_draft(uuid, integer, uuid, jsonb, jsonb);
+
 create or replace function public.confirm_home_discovery_draft(
   p_search_id uuid,
   p_draft_revision integer,
   p_confirmation_id uuid,
   p_expected_priorities jsonb,
-  p_priorities jsonb
+  p_priorities jsonb,
+  p_private_context jsonb default null
 )
 returns table (outcome text, revision integer, confirmed_at timestamptz)
 language plpgsql security definer set search_path = '' as $$
@@ -171,6 +228,7 @@ declare
   v_draft public.home_discovery_drafts%rowtype;
   v_current jsonb;
   v_has_row boolean;
+  v_destinations jsonb;
 begin
   if v_uid is null or not public.is_search_decision_maker(p_search_id, v_uid) then
     raise exception 'not allowed to edit Home Discovery for this search' using errcode = '42501';
@@ -180,6 +238,14 @@ begin
   end if;
   if p_priorities is null or jsonb_typeof(p_priorities) <> 'object' then
     raise exception 'priorities must be a JSON object' using errcode = '22023';
+  end if;
+  if p_private_context is not null then
+    v_destinations := p_private_context -> 'importantDestinations';
+    if jsonb_typeof(p_private_context) <> 'object' or v_destinations is null
+       or jsonb_typeof(v_destinations) <> 'array' or jsonb_array_length(v_destinations) > 10
+       or exists (select 1 from jsonb_array_elements(v_destinations) e where jsonb_typeof(e) <> 'object') then
+      raise exception 'private context must be {"importantDestinations": [up to 10 objects]}' using errcode = '22023';
+    end if;
   end if;
 
   select * into v_draft from public.home_discovery_drafts d
@@ -221,6 +287,12 @@ begin
     end;
   end if;
 
+  if v_destinations is not null then
+    insert into public.home_discovery_private_context (search_id, user_id, important_destinations)
+      values (p_search_id, v_uid, v_destinations)
+      on conflict (search_id, user_id) do update set important_destinations = excluded.important_destinations;
+  end if;
+
   update public.home_discovery_drafts d
     set status = 'confirmed',
         revision = d.revision + 1,
@@ -235,9 +307,9 @@ end;
 $$;
 
 revoke all on function public.save_home_discovery_draft(uuid, integer, jsonb) from public, anon;
-revoke all on function public.confirm_home_discovery_draft(uuid, integer, uuid, jsonb, jsonb) from public, anon;
+revoke all on function public.confirm_home_discovery_draft(uuid, integer, uuid, jsonb, jsonb, jsonb) from public, anon;
 grant execute on function public.save_home_discovery_draft(uuid, integer, jsonb) to authenticated;
-grant execute on function public.confirm_home_discovery_draft(uuid, integer, uuid, jsonb, jsonb) to authenticated;
+grant execute on function public.confirm_home_discovery_draft(uuid, integer, uuid, jsonb, jsonb, jsonb) to authenticated;
 
 notify pgrst, 'reload schema';
 commit;

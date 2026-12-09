@@ -11,7 +11,11 @@
 // Writes go only through two RPCs:
 //   save_home_discovery_draft     compare-and-swap on the draft revision
 //   confirm_home_discovery_draft  one transaction: writes the participant's own
-//                                 confirmed document and closes the draft
+//                                 confirmed document (and private context) and
+//                                 closes the draft
+// Important destinations (names, addresses) are confirmed into
+// public.home_discovery_private_context, readable only by their participant —
+// never into the confirmed document, which co-buyers and Realtors can read.
 // Match keeps reading search_member_priorities only, so an unconfirmed draft
 // never affects it.
 //
@@ -20,19 +24,26 @@
 
 import {
   createHomeDiscoveryDraft, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, rebaseHomeDiscoveryDraft,
+  resolveConfirmationConflict,
 } from '@/lib/homeDiscoveryDraft';
 
 export const HOME_DISCOVERY_DRAFT_COLUMNS = 'search_id,user_id,spec_version,status,revision,draft,confirmed_revision,confirmation_id,confirmed_at,created_at,updated_at';
 
 export const DRAFT_CONFLICT = 'home_discovery_draft_conflict';
 export const PRIORITIES_CHANGED = 'home_discovery_priorities_changed';
+// Something the buyer changed in Discovery was also changed elsewhere; the
+// buyer must resolve each conflict (resolveHomeDiscoveryConflict) first.
+export const CONFLICTS_UNRESOLVED = 'home_discovery_conflicts_unresolved';
 
-// The draft changed after it was read (another device or tab saved first).
+// DRAFT_CONFLICT: the draft changed after it was read or reviewed (another
+// device or tab saved first). CONFLICTS_UNRESOLVED: `conflicts` lists the
+// competing edits, in the shape planHomeDiscoveryConfirmation returns.
 export class HomeDiscoveryConflictError extends Error {
-  constructor(reason, message) {
+  constructor(reason, message, conflicts = []) {
     super(message || reason);
     this.name = 'HomeDiscoveryConflictError';
     this.code = reason;
+    this.conflicts = conflicts;
   }
 }
 
@@ -72,6 +83,15 @@ export async function loadConfirmedPriorities(supabase, searchId, userId) {
     .eq('search_id', searchId).eq('user_id', userId).maybeSingle();
   if (error) throw error;
   return data ? data.priorities : null;
+}
+
+// The participant's own private context ({ importantDestinations }), or an
+// empty one. RLS returns nothing for anyone else's.
+export async function loadPrivateDiscoveryContext(supabase, searchId, userId) {
+  const { data, error } = await supabase.from('home_discovery_private_context').select('important_destinations')
+    .eq('search_id', searchId).eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  return { importantDestinations: data?.important_destinations || [] };
 }
 
 // Saves a draft if it is still at expectedRevision (0: there is no draft yet).
@@ -136,14 +156,40 @@ export async function updateHomeDiscoveryDraft(supabase, searchId, userId, opera
   }
 }
 
+// The final review: the revision being reviewed, what confirming would change,
+// and any conflicts the buyer must resolve first. The UI passes
+// reviewedRevision back to confirmHomeDiscoveryDraft.
+export async function reviewHomeDiscoveryConfirmation(supabase, searchId, userId) {
+  const [current, confirmed] = await Promise.all([
+    loadHomeDiscoveryDraft(supabase, searchId, userId),
+    loadConfirmedPriorities(supabase, searchId, userId),
+  ]);
+  if (!current || current.status !== 'in_progress') throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery in progress');
+  const { changes, conflicts } = planHomeDiscoveryConfirmation(current.draft, confirmed);
+  return { reviewedRevision: current.revision, changes, conflicts };
+}
+
+// The buyer resolves one conflict: 'keep_current' or 'use_discovery'. Saved
+// like any draft change, so the revision moves on and the buyer reviews again.
+export async function resolveHomeDiscoveryConflict(supabase, searchId, userId, conflictId, choice) {
+  const confirmed = await loadConfirmedPriorities(supabase, searchId, userId);
+  return updateHomeDiscoveryDraft(supabase, searchId, userId, (draft) => resolveConfirmationConflict(draft, conflictId, choice, confirmed));
+}
+
 // Confirms the draft the buyer reviewed (reviewedRevision) with a
-// caller-generated confirmationId. Atomic: either the confirmed document and
-// the closed draft are both saved, or neither is. If the confirmed document
-// changed after it was read (e.g. a My Search save), the merge is recomputed
-// from the latest document and retried; only the buyer's own Discovery
-// changes are ever applied on top. If the DRAFT changed after it was reviewed
-// it is not confirmed (the buyer has not seen it): HomeDiscoveryConflictError.
-// Repeating a confirmation that already succeeded is a no-op.
+// caller-generated confirmationId. Atomic: the confirmed document, the
+// private context and the closed draft are all saved, or none is.
+//   • Conflicts (a Discovery change that competes with an edit made
+//     elsewhere) are never resolved silently: while any exist, nothing is
+//     written and HomeDiscoveryConflictError(CONFLICTS_UNRESOLVED) carries
+//     them for the buyer.
+//   • If the confirmed document changed after it was read (e.g. a My Search
+//     save in between), the merge is recomputed from the latest document; if
+//     that edit competes with a Discovery change it is a conflict as above,
+//     otherwise it is kept and confirmation retries.
+//   • If the DRAFT changed after it was reviewed it is not confirmed (the
+//     buyer has not seen it): HomeDiscoveryConflictError(DRAFT_CONFLICT).
+//   • Repeating a confirmation that already succeeded is a no-op.
 export async function confirmHomeDiscoveryDraft(supabase, searchId, userId, { reviewedRevision, confirmationId, attempts = 3 }) {
   if (!confirmationId) throw new Error('confirmationId is required');
   for (let attempt = 1; ; attempt += 1) {
@@ -153,18 +199,20 @@ export async function confirmHomeDiscoveryDraft(supabase, searchId, userId, { re
     ]);
     if (!current) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery draft to confirm');
     const plan = current.status === 'confirmed'
-      ? { priorities: confirmed || {}, changes: [], conflicts: [] }
+      ? { priorities: confirmed || {}, privateContext: null, changes: [], conflicts: [] }
       : planHomeDiscoveryConfirmation(current.draft, confirmed);
+    if (plan.conflicts.length) throw new HomeDiscoveryConflictError(CONFLICTS_UNRESOLVED, 'Resolve the conflicting changes first', plan.conflicts);
     const { data, error } = await supabase.rpc('confirm_home_discovery_draft', {
       p_search_id: searchId,
       p_draft_revision: reviewedRevision,
       p_confirmation_id: confirmationId,
       p_expected_priorities: confirmed,
       p_priorities: plan.priorities,
+      p_private_context: plan.privateContext,
     });
     if (!error) {
       const row = firstRow(data);
-      return { outcome: row.outcome, revision: row.revision, confirmedAt: row.confirmed_at, changes: plan.changes, conflicts: plan.conflicts };
+      return { outcome: row.outcome, revision: row.revision, confirmedAt: row.confirmed_at, changes: plan.changes };
     }
     const reason = conflictReason(error);
     if (reason === PRIORITIES_CHANGED && attempt < attempts) continue;

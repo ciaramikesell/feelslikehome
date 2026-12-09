@@ -22,7 +22,7 @@ before(() => {
 });
 after(() => db?.drop());
 
-const NEW_OBJECTS = /home_discovery_draft/;
+const NEW_OBJECTS = /home_discovery_(draft|private_context)/;
 // Everything that already existed: function bodies and settings, policies,
 // table and column privileges, columns, and the stored preferences.
 function snapshot() {
@@ -54,7 +54,7 @@ dbTest('the migration is additive, idempotent and reversible, and the operator c
   assert.equal(db.applyFile(MIGRATION).error, null, 're-running the migration is harmless');
   const verified = check();
   assert.deepEqual(verified.filter((row) => row.phase !== 'info' && row.ok !== true), [], 'every check passes after applying');
-  assert.equal(verified.find((row) => row.phase === 'info').detail, '0');
+  assert.deepEqual(verified.filter((row) => row.phase === 'info').map((row) => [row.check_name, row.detail]), [['draft rows', '0'], ['private context rows', '0']]);
   assert.deepEqual(snapshot(), beforeApply, 'no existing object or preference changed');
 
   db.exec(ROLLBACK);

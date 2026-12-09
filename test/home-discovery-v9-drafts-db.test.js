@@ -14,7 +14,7 @@ import { normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion, setGaragePreference } from '../src/lib/searchProfile.js';
 import {
   addCustomFeature, homeCollectionView, moveCollectionItem, presetSelectionsForStep, removeCollectionItem, selectPreset,
-  setDiscoveryStep, setSearchEssential, undoCollectionRemoval,
+  setDiscoveryStep, setImportantDestinations, setNearbyAmenities, setSearchEssential, undoCollectionRemoval,
 } from '../src/lib/homeDiscoveryDraft.js';
 
 register('./support/aliasHooks.mjs', import.meta.url);
@@ -23,8 +23,8 @@ const {
   resolvePriorities, savePriorities,
 } = await import('../src/lib/supabase/collaboration.js');
 const {
-  confirmHomeDiscoveryDraft, discardHomeDiscoveryDraft, HomeDiscoveryConflictError, loadHomeDiscoveryDraft, openHomeDiscoveryDraft,
-  saveHomeDiscoveryDraft, updateHomeDiscoveryDraft,
+  confirmHomeDiscoveryDraft, discardHomeDiscoveryDraft, HomeDiscoveryConflictError, loadHomeDiscoveryDraft, loadPrivateDiscoveryContext,
+  openHomeDiscoveryDraft, resolveHomeDiscoveryConflict, reviewHomeDiscoveryConfirmation, saveHomeDiscoveryDraft, updateHomeDiscoveryDraft,
 } = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
@@ -380,4 +380,101 @@ dbTest('Discovery confirmation is refused for a rental search; nothing is writte
   assert.deepEqual(storedPriorities(p.search, p.owner), before);
   assert.equal(storedDraft(p.search, p.owner).status, 'in_progress');
   assert.ok(HomeDiscoveryConflictError);
+});
+
+/* ------------------------------ private destinations ------------------------------ */
+
+dbTest('important destinations are confirmed privately: only their participant can read them, and no address reaches shared preferences', async () => {
+  const p = await household();
+  await savePriorities(as(p.owner), { id: p.search }, p.owner, existingPriorities());
+  await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
+  await updateHomeDiscoveryDraft(as(p.owner), p.search, p.owner, (d) => setImportantDestinations(setNearbyAmenities(d, [{ key: 'parks', label: 'Parks' }]),
+    [{ label: 'Work', address: '77 Private Office Rd', maxDriveMinutes: 25 }]));
+  const { revision } = await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
+  const result = await confirmHomeDiscoveryDraft(as(p.owner), p.search, p.owner, { reviewedRevision: revision, confirmationId: randomUUID() });
+  assert.equal(result.outcome, 'confirmed');
+
+  assert.deepEqual(await loadPrivateDiscoveryContext(as(p.owner), p.search, p.owner), { importantDestinations: [{ label: 'Work', address: '77 Private Office Rd', maxDriveMinutes: 25 }] });
+  for (const viewer of [p.coBuyer, p.realtor, p.outsider]) {
+    assert.deepEqual((await as(viewer).from('home_discovery_private_context').select('important_destinations').eq('search_id', p.search)).data, [], 'no one else reads it');
+    const shared = (await as(viewer).from('search_member_priorities').select('priorities').eq('search_id', p.search)).data;
+    assert.ok(!JSON.stringify(shared).includes('Private Office'), 'no address in any preferences document a collaborator can read');
+  }
+  const confirmed = storedPriorities(p.search, p.owner);
+  assert.deepEqual(confirmed.discoveryContext, { nearbyAmenities: [{ key: 'parks', label: 'Parks' }] }, 'general amenity categories only');
+  // The co-buyer’s Compare projection of the owner carries no address either.
+  const homeId = await addHome(p);
+  assert.ok(!JSON.stringify([...(await resolveCoBuyerComparePerspectives(as(p.coBuyer), { id: p.search }, [homeId])).values()]).includes('Private Office'));
+  // No direct writes, by anyone; invalid input is refused before anything is written.
+  for (const user of [p.owner, p.realtor]) {
+    assert.equal((await as(user).from('home_discovery_private_context').insert({ search_id: p.search, user_id: user, important_destinations: [] })).error?.code, '42501');
+    assert.equal((await as(user).from('home_discovery_private_context').update({ important_destinations: [] }).eq('user_id', p.owner)).error?.code, '42501');
+  }
+  await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
+  const next = await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
+  const bad = await as(p.owner).rpc('confirm_home_discovery_draft', { p_search_id: p.search, p_draft_revision: next.revision, p_confirmation_id: randomUUID(), p_expected_priorities: confirmed, p_priorities: confirmed, p_private_context: { importantDestinations: 'Work at 77 Private Office Rd' } });
+  assert.equal(bad.error?.code, '22023');
+  // A later confirmation that does not touch destinations leaves them as they are.
+  await confirmHomeDiscoveryDraft(as(p.owner), p.search, p.owner, { reviewedRevision: next.revision, confirmationId: randomUUID() });
+  assert.equal((await loadPrivateDiscoveryContext(as(p.owner), p.search, p.owner)).importantDestinations.length, 1);
+  // A co-buyer’s private context is theirs alone too; leaving the search hides it.
+  await openHomeDiscoveryDraft(as(p.coBuyer), p.search, p.coBuyer);
+  await updateHomeDiscoveryDraft(as(p.coBuyer), p.search, p.coBuyer, (d) => setImportantDestinations(d, [{ label: 'School', address: '5 Hidden Ave' }]));
+  const coDraft = await loadHomeDiscoveryDraft(as(p.coBuyer), p.search, p.coBuyer);
+  await confirmHomeDiscoveryDraft(as(p.coBuyer), p.search, p.coBuyer, { reviewedRevision: coDraft.revision, confirmationId: randomUUID() });
+  assert.deepEqual((await as(p.owner).from('home_discovery_private_context').select('user_id').eq('user_id', p.coBuyer)).data, []);
+  await removeMember(as(p.owner), p.search, p.coBuyer);
+  assert.deepEqual(await loadPrivateDiscoveryContext(as(p.coBuyer), p.search, p.coBuyer), { importantDestinations: [] });
+});
+
+/* ------------------------------ conflicting edits ------------------------------ */
+
+dbTest('a competing My Search edit blocks confirmation until the buyer resolves it; nothing is overwritten silently', async () => {
+  const p = await household();
+  await savePriorities(as(p.owner), { id: p.search }, p.owner, existingPriorities());
+  await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
+  await updateHomeDiscoveryDraft(as(p.owner), p.search, p.owner, (d) => moveCollectionItem(d, 'features:Home office', 'important'));
+  // Meanwhile My Search makes Home office a Must Have.
+  const meanwhile = addCriterion(existingPriorities(), { categoryKey: 'features', label: 'Home office', kind: 'check' }, 'must');
+  await savePriorities(as(p.owner), { id: p.search }, p.owner, meanwhile);
+  const edited = storedPriorities(p.search, p.owner);
+
+  const review = await reviewHomeDiscoveryConfirmation(as(p.owner), p.search, p.owner);
+  assert.deepEqual(review.conflicts.map((c) => [c.id, c.before, c.current, c.discovery]), [['collection:features:Home office', 'nice', 'must', 'important']]);
+  await assert.rejects(confirmHomeDiscoveryDraft(as(p.owner), p.search, p.owner, { reviewedRevision: review.reviewedRevision, confirmationId: randomUUID() }),
+    (error) => error.code === 'home_discovery_conflicts_unresolved' && error.conflicts.length === 1);
+  assert.deepEqual(storedPriorities(p.search, p.owner), edited, 'nothing written');
+  assert.equal(storedDraft(p.search, p.owner).status, 'in_progress');
+
+  // The buyer keeps their Discovery choice; the revision moves on, so they review again.
+  await resolveHomeDiscoveryConflict(as(p.owner), p.search, p.owner, 'collection:features:Home office', 'use_discovery');
+  await rejectsWith(confirmHomeDiscoveryDraft(as(p.owner), p.search, p.owner, { reviewedRevision: review.reviewedRevision, confirmationId: randomUUID() }), 'home_discovery_draft_conflict');
+  const again = await reviewHomeDiscoveryConfirmation(as(p.owner), p.search, p.owner);
+  assert.deepEqual(again.conflicts, []);
+
+  // A competing edit that lands between the final review and the write is caught too.
+  let raced = false;
+  const client = as(p.owner);
+  const racing = {
+    ...client,
+    rpc: async (fn, args) => {
+      if (fn === 'confirm_home_discovery_draft' && !raced) {
+        raced = true;
+        await savePriorities(as(p.owner), { id: p.search }, p.owner, addCriterion(meanwhile, { categoryKey: 'features', label: 'Home office', kind: 'check' }, 'nice'));
+      }
+      return client.rpc(fn, args);
+    },
+  };
+  const racedEdit = () => storedPriorities(p.search, p.owner);
+  await assert.rejects(confirmHomeDiscoveryDraft(racing, p.search, p.owner, { reviewedRevision: again.reviewedRevision, confirmationId: randomUUID() }),
+    (error) => error.code === 'home_discovery_conflicts_unresolved' && error.conflicts[0].current === 'nice');
+  assert.equal(racedEdit().features.tiers['Home office'], 'nice', 'the competing edit stands');
+
+  // Keeping the current value resolves it, and confirmation goes through without overriding it.
+  await resolveHomeDiscoveryConflict(as(p.owner), p.search, p.owner, 'collection:features:Home office', 'keep_current');
+  const final = await reviewHomeDiscoveryConfirmation(as(p.owner), p.search, p.owner);
+  assert.deepEqual(final.conflicts, []);
+  const result = await confirmHomeDiscoveryDraft(as(p.owner), p.search, p.owner, { reviewedRevision: final.reviewedRevision, confirmationId: randomUUID() });
+  assert.equal(result.outcome, 'confirmed');
+  assert.equal(storedPriorities(p.search, p.owner).features.tiers['Home office'], 'nice');
 });
