@@ -37,6 +37,8 @@
 //                   in docs/home-discovery-v9/catalog.md; none is built here).
 //   • `image`       a founder photo key in ONBOARDING_PHOTOS, or `needed` with
 //                   an existing card icon as the fallback.
+//   • `availability` `available`, or `gated` with the reason (Mudroom stays
+//                   gated until its Production scoring migration is verified).
 //   • `relationships` overlap semantics, all presentation / documentation only:
 //       alternative  shares one criterion; choosing both means either is fine
 //       overlaps     related but independent: each is its own priority and
@@ -51,25 +53,26 @@ export function homeDiscoveryAppliesTo(experienceKey) {
   return HOME_DISCOVERY_EXPERIENCES.includes(experienceKey);
 }
 
+// One unified Home Discovery onboarding (spec §2): seven question screens,
+// then the permanent Home Profile, which is not a question screen.
 export const HOME_DISCOVERY_STEPS = Object.freeze([
-  Object.freeze({ number: 1, key: 'participation', title: 'Search participation and Realtor involvement' }),
-  Object.freeze({ number: 2, key: 'essentials', title: 'Search essentials' }),
-  Object.freeze({ number: 3, key: 'neighborhood', title: 'Neighborhood settings, nearby amenities and important destinations' }),
-  Object.freeze({ number: 4, key: 'kitchen_lifestyle', title: 'Kitchen and lifestyle spaces' }),
-  Object.freeze({ number: 5, key: 'additional_features', title: 'Additional property features and functionality' }),
-  Object.freeze({ number: 6, key: 'outdoor', title: 'Outdoor features' }),
-  Object.freeze({ number: 7, key: 'architectural', title: 'Architectural details' }),
-  Object.freeze({ number: 8, key: 'must_haves', title: 'Consolidated must-have selection' }),
-  Object.freeze({ number: 9, key: 'home_profile', title: 'Personalized, permanently editable Home Profile' }),
+  Object.freeze({ number: 1, key: 'search_basics', title: 'Search participation, Realtor involvement and search essentials' }),
+  Object.freeze({ number: 2, key: 'neighborhood', title: 'Neighborhood settings, nearby amenities and important destinations' }),
+  Object.freeze({ number: 3, key: 'kitchen_lifestyle', title: 'Kitchen and lifestyle spaces' }),
+  Object.freeze({ number: 4, key: 'additional_features', title: 'Additional property features and functionality' }),
+  Object.freeze({ number: 5, key: 'outdoor', title: 'Outdoor features' }),
+  Object.freeze({ number: 6, key: 'architectural', title: 'Architectural details' }),
+  Object.freeze({ number: 7, key: 'final_review', title: 'Final review: confirm choices and organize what remains' }),
 ]);
+export const HOME_PROFILE_DESTINATION = Object.freeze({ key: 'home_profile', title: 'Personalized, permanently editable Home Profile' });
 
 export const HOME_DISCOVERY_SECTIONS = Object.freeze([
-  Object.freeze({ key: 'kitchen', step: 4, title: 'Kitchen' }),
-  Object.freeze({ key: 'lifestyle', step: 4, title: 'Lifestyle spaces' }),
-  Object.freeze({ key: 'additional', step: 5, title: 'Additional features' }),
-  Object.freeze({ key: 'functionality', step: 5, title: 'Functionality' }),
-  Object.freeze({ key: 'outdoor', step: 6, title: 'Outdoor features' }),
-  Object.freeze({ key: 'architectural', step: 7, title: 'Architectural features' }),
+  Object.freeze({ key: 'kitchen', step: 3, title: 'Kitchen' }),
+  Object.freeze({ key: 'lifestyle', step: 3, title: 'Lifestyle spaces' }),
+  Object.freeze({ key: 'additional', step: 4, title: 'Additional features' }),
+  Object.freeze({ key: 'functionality', step: 4, title: 'Functionality' }),
+  Object.freeze({ key: 'outdoor', step: 5, title: 'Outdoor features' }),
+  Object.freeze({ key: 'architectural', step: 6, title: 'Architectural features' }),
 ]);
 
 export const IDENTITY_STATUS = Object.freeze({
@@ -78,14 +81,30 @@ export const IDENTITY_STATUS = Object.freeze({
 
 export const RELATIONSHIP_TYPES = Object.freeze(['alternative', 'overlaps', 'distinct_from']);
 
-// Tier policy (spec §3). Recorded here for the later Discovery writer; nothing
-// reads it yet. Tier keys are the existing ones (TIER_META).
-export const HOME_DISCOVERY_TIER_POLICY = Object.freeze({
-  selectedDefault: 'important',
-  explicitMustHave: 'must',
+// The Home Collection (spec §3): a private draft shown beneath every question
+// screen. A new pick lands in Fresh Picks; the buyer may move it to Must Have,
+// Important or Nice to Have at any time (drag-and-drop with an accessible
+// alternative on desktop, tap-to-move on mobile). Nothing in it affects Match
+// until final confirmation, when anything still in Fresh Picks becomes
+// Important. Recorded here for the later Discovery writer; nothing reads it
+// yet. Tier keys are the existing ones (TIER_META).
+export const HOME_COLLECTION_BUCKETS = Object.freeze([
+  Object.freeze({ key: 'fresh_picks', title: 'Fresh Picks', tier: null }),
+  Object.freeze({ key: 'must', title: 'Must Have', tier: 'must' }),
+  Object.freeze({ key: 'important', title: 'Important', tier: 'important' }),
+  Object.freeze({ key: 'nice', title: 'Nice to Have', tier: 'nice' }),
+]);
+
+export const HOME_COLLECTION_POLICY = Object.freeze({
+  storage: 'private_draft',
+  affectsMatchBeforeConfirmation: false,
+  newPickBucket: 'fresh_picks',
+  unsortedAtConfirmation: 'important',
   firmNumericRequirement: 'must',
-  niceToHave: 'manual_edit_only',
+  prioritizeDuringOnboarding: Object.freeze(['must', 'important', 'nice']),
+  finalReviewRequiresReranking: false,
   preserveExistingManualTiers: true,
+  interactions: Object.freeze({ desktop: 'drag_and_drop_with_accessible_alternative', mobile: 'tap_to_move' }),
 });
 
 const identity = (categoryKey, label) => Object.freeze({ categoryKey, label });
@@ -109,6 +128,7 @@ function preset(section, slug, label, id, options = {}) {
       listingText: options.listingText || null,
     }),
     needs: Object.freeze(options.needs || []),
+    availability: options.gate ? Object.freeze({ status: 'gated', reason: options.gate }) : Object.freeze({ status: 'available', reason: null }),
     image: options.image,
     relationships: Object.freeze(options.relationships || []),
   });
@@ -117,7 +137,7 @@ function preset(section, slug, label, id, options = {}) {
 const { CATALOG, ACTIVE_UNOFFERED, EXISTING_CUSTOM, NEW } = IDENTITY_STATUS;
 
 export const HOME_DISCOVERY_PRESETS = Object.freeze([
-  // Step 4 — Kitchen
+  // Screen 3 — Kitchen
   preset('kitchen', 'countertop-seating', 'Countertop seating', identity('features', 'Countertop Seating'), {
     status: EXISTING_CUSTOM, image: photo('countertop-seating'),
     relationships: [rel('overlaps', 'kitchen.peninsula-island', 'Seating is often at an island or peninsula; each is answered on its own.')],
@@ -143,7 +163,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     relationships: [rel('overlaps', 'kitchen.eat-in-kitchen', 'Independent priorities.')],
   }),
 
-  // Step 4 — Lifestyle spaces
+  // Screen 3 — Lifestyle spaces
   preset('lifestyle', 'guest-bedroom', 'Guest bedroom', identity('features', 'Guest Bedroom'), {
     status: ACTIVE_UNOFFERED, listingText: 'guestBedroom', image: photo('extra-bedroom'),
     relationships: [rel('distinct_from', 'features:Guest / In-Law Suite', 'A separate, existing identity; not folded together.')],
@@ -156,6 +176,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
   }),
   preset('lifestyle', 'mudroom', 'Mudroom', identity('features', 'Mudroom'), {
     status: ACTIVE_UNOFFERED, listingText: 'mudroom', image: needed('Shirt'),
+    gate: 'Offered only after the 2026-10-15 Mudroom scoring parity migration is verified in Production.',
   }),
   preset('lifestyle', 'private-primary-bathroom', 'Private primary bathroom', identity('features', 'Primary ensuite'), {
     listingText: 'primaryEnsuite', image: photo('primary-ensuite'),
@@ -166,7 +187,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     relationships: [rel('distinct_from', 'features:Walk-In Closet', 'Retired purchase identity (Match ignores it); a new identity is used instead.')],
   }),
 
-  // Step 5 — Additional features
+  // Screen 4 — Additional features
   preset('additional', 'full-basement', 'Full basement', identity('features', 'Full Basement'), {
     status: NEW, image: needed('Layers'),
     needs: ['A Home Facts basement extent (full / partial / none) before a fact can answer it.'],
@@ -205,7 +226,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     relationships: [rel('distinct_from', 'exterior:Workbench', 'V3 custom garage detail; a buyer who chose it keeps it separately.')],
   }),
 
-  // Step 5 — Functionality
+  // Screen 4 — Functionality
   preset('functionality', 'single-floor-living', 'Single-floor living', identity('features', 'Single-Floor Living'), {
     status: NEW, image: needed('Footprints'),
     needs: ['A Home Facts reading (stories / Ranch layout) before a fact can answer it. The removed Home Layout question is not reintroduced.'],
@@ -223,7 +244,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     needs: ['No listing or Home Facts source; buyer-answered only.'],
   }),
 
-  // Step 6 — Outdoor features
+  // Screen 5 — Outdoor features
   preset('outdoor', 'open-lawn', 'A spacious open lawn', identity('exterior', 'Open Lawn'), {
     status: NEW, image: needed('TreeDeciduous'),
     relationships: [
@@ -250,7 +271,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     listingText: 'pool', image: photo('pool'),
   }),
 
-  // Step 7 — Architectural features
+  // Screen 6 — Architectural features
   preset('architectural', 'original-details', 'Original architectural details', identity('features', 'Original Architectural Details'), {
     status: NEW, image: needed('Library'),
     relationships: [rel('distinct_from', 'homeFeel:Character / Charm', 'Retired tour rating; not reused.')],
@@ -296,6 +317,9 @@ export function homeDiscoveryPresetsForSection(section) {
 // listing support (docs/home-discovery-v9/catalog.md §3).
 export function presetsNeedingNewIdentity() {
   return HOME_DISCOVERY_PRESETS.filter((entry) => entry.identityStatus === NEW);
+}
+export function gatedPresets() {
+  return HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'gated');
 }
 export function presetsNeedingSupport() {
   return HOME_DISCOVERY_PRESETS.filter((entry) => entry.needs.length > 0);

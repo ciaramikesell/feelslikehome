@@ -9,7 +9,7 @@ import { register } from 'node:module';
 
 register('./support/aliasHooks.mjs', import.meta.url);
 const {
-  HOME_RENT_CATALOG, PURCHASE_LEGACY_ALIAS_KEYS, RETIRED_PURCHASE_BUILT_IN_KEYS, getItemlistCategories,
+  HOME_RENT_CATALOG, PURCHASE_LEGACY_ALIAS_KEYS, TIER_META, RETIRED_PURCHASE_BUILT_IN_KEYS, getItemlistCategories,
   isDiscontinuedOffering, isExperientialCriterion, isRetiredPurchaseBuiltIn, isYesNoCriterion, normalizePriorities,
 } = await import('../src/lib/constants.js');
 const { computeMatch } = await import('../src/lib/matching.js');
@@ -21,9 +21,9 @@ const { PRIORITY_CATEGORIES, normalizeFeatureKey } = await import('../src/lib/pr
 const { homeDiscoveryV9Enabled, isFlagOn } = await import('../src/lib/featureFlags.js');
 const catalog = await import('../src/lib/homeDiscoveryCatalog.js');
 const {
-  HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SECTIONS, HOME_DISCOVERY_STEPS, HOME_DISCOVERY_SPEC_VERSION, HOME_DISCOVERY_TIER_POLICY,
-  IDENTITY_STATUS, RELATIONSHIP_TYPES, homeDiscoveryAppliesTo, homeDiscoveryPreset, homeDiscoveryPresetsForStep, presetIdentityKey,
-  presetsNeedingNewIdentity,
+  HOME_COLLECTION_BUCKETS, HOME_COLLECTION_POLICY, HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SECTIONS, HOME_DISCOVERY_STEPS,
+  HOME_DISCOVERY_SPEC_VERSION, HOME_PROFILE_DESTINATION, IDENTITY_STATUS, RELATIONSHIP_TYPES, gatedPresets, homeDiscoveryAppliesTo,
+  homeDiscoveryPreset, homeDiscoveryPresetsForStep, presetIdentityKey, presetsNeedingNewIdentity,
 } = catalog;
 
 const ROOT = new URL('../', import.meta.url);
@@ -52,22 +52,50 @@ test('catalog: exactly the 33 approved presets, in the approved sections and ord
   assert.deepEqual(HOME_DISCOVERY_PRESETS.map((entry) => entry.section), Object.entries(APPROVED).flatMap(([section, labels]) => labels.map(() => section)));
 });
 
-test('catalog: step assignment follows the nine approved steps (presets only on Steps 4–7)', () => {
-  assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.number), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  const expected = { kitchen: 4, lifestyle: 4, additional: 5, functionality: 5, outdoor: 6, architectural: 7 };
+test('catalog: one onboarding of seven question screens, then the Home Profile (presets only on Screens 3–6)', () => {
+  assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.number), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.key), [
+    'search_basics', 'neighborhood', 'kitchen_lifestyle', 'additional_features', 'outdoor', 'architectural', 'final_review',
+  ]);
+  // Participation, Realtor involvement and essentials share Screen 1; the Home
+  // Profile is the destination, not a question screen.
+  assert.match(HOME_DISCOVERY_STEPS[0].title, /participation.*Realtor.*essentials/i);
+  assert.equal(HOME_PROFILE_DESTINATION.key, 'home_profile');
+  assert.ok(!HOME_DISCOVERY_STEPS.some((step) => step.key === HOME_PROFILE_DESTINATION.key));
+  const expected = { kitchen: 3, lifestyle: 3, additional: 4, functionality: 4, outdoor: 5, architectural: 6 };
   for (const entry of HOME_DISCOVERY_PRESETS) assert.equal(entry.step, expected[entry.section], entry.id);
-  assert.deepEqual([4, 5, 6, 7].map((step) => homeDiscoveryPresetsForStep(step).length), [12, 9, 6, 6]);
-  for (const step of [1, 2, 3, 8, 9]) assert.equal(homeDiscoveryPresetsForStep(step).length, 0);
+  assert.deepEqual([3, 4, 5, 6].map((step) => homeDiscoveryPresetsForStep(step).length), [12, 9, 6, 6]);
+  for (const step of [1, 2, 7]) assert.equal(homeDiscoveryPresetsForStep(step).length, 0);
 });
 
-test('catalog: Home to Buy only; tier policy as approved', () => {
+test('Home Collection: Fresh Picks plus the three existing tiers; a private draft that never affects Match before confirmation', () => {
   assert.equal(homeDiscoveryAppliesTo('home_buy'), true);
   assert.equal(homeDiscoveryAppliesTo('home_rent'), false);
   assert.equal(homeDiscoveryAppliesTo('apartment_rent'), false);
-  assert.deepEqual({ ...HOME_DISCOVERY_TIER_POLICY }, {
-    selectedDefault: 'important', explicitMustHave: 'must', firmNumericRequirement: 'must',
-    niceToHave: 'manual_edit_only', preserveExistingManualTiers: true,
+  assert.deepEqual(HOME_COLLECTION_BUCKETS.map((bucket) => [bucket.key, bucket.title, bucket.tier]), [
+    ['fresh_picks', 'Fresh Picks', null], ['must', 'Must Have', 'must'], ['important', 'Important', 'important'], ['nice', 'Nice to Have', 'nice'],
+  ]);
+  // Every bucket tier is an existing Match tier; Fresh Picks has none until confirmation.
+  for (const bucket of HOME_COLLECTION_BUCKETS.filter((entry) => entry.tier)) assert.ok(Object.hasOwn(TIER_META, bucket.tier), bucket.key);
+  assert.deepEqual(JSON.parse(JSON.stringify(HOME_COLLECTION_POLICY)), {
+    storage: 'private_draft',
+    affectsMatchBeforeConfirmation: false,
+    newPickBucket: 'fresh_picks',
+    unsortedAtConfirmation: 'important',
+    firmNumericRequirement: 'must',
+    prioritizeDuringOnboarding: ['must', 'important', 'nice'],
+    finalReviewRequiresReranking: false,
+    preserveExistingManualTiers: true,
+    interactions: { desktop: 'drag_and_drop_with_accessible_alternative', mobile: 'tap_to_move' },
   });
+});
+
+test('availability: Mudroom stays gated until its Production scoring migration is verified; every other preset is available', () => {
+  assert.deepEqual(gatedPresets().map((entry) => entry.id), ['lifestyle.mudroom']);
+  assert.match(homeDiscoveryPreset('lifestyle.mudroom').availability.reason, /Mudroom scoring parity migration is verified in Production/);
+  for (const entry of HOME_DISCOVERY_PRESETS.filter((preset) => preset.id !== 'lifestyle.mudroom')) {
+    assert.deepEqual({ ...entry.availability }, { status: 'available', reason: null }, entry.id);
+  }
 });
 
 /* -------------------------------- uniqueness ------------------------------- */
@@ -278,6 +306,13 @@ test('docs: the versioned spec and the catalog document list every preset and it
   const spec = read('docs/home-discovery-v9/spec-v9.0.md');
   const doc = read('docs/home-discovery-v9/catalog.md');
   assert.match(spec, /Version 9\.0/);
+  // The reconciled experience (revision before first merge).
+  assert.match(spec, /One unified onboarding: seven question screens, then the Home Profile/);
+  for (const phrase of ['Home Collection', 'Fresh Picks', 'never affects Match before confirmation', 'tap-to-move',
+    'accessible alternative', 'becomes **Important**', 'Nothing has to be ranked again', 'Mudroom** stays gated']) {
+    assert.ok(spec.includes(phrase), `spec is missing: ${phrase}`);
+  }
+  assert.ok(!/consolidated must-have/i.test(spec), 'the separate must-have step is gone');
   for (const entry of HOME_DISCOVERY_PRESETS) {
     assert.ok(spec.includes(entry.label), `spec is missing ${entry.label}`);
     const row = doc.split('\n').find((line) => line.startsWith('|') && line.includes(`| ${entry.label} |`));
