@@ -290,7 +290,10 @@ function sourceFiles(dir) {
 
 test('dormant: no application code reads the V9 catalog or flag yet', () => {
   const src = new URL('src/', ROOT).pathname;
-  const readers = sourceFiles(src).filter((path) => !path.endsWith('homeDiscoveryCatalog.js') && !path.endsWith('featureFlags.js'))
+  // The draft / Home Collection foundations (dormant themselves: no page,
+  // layout, route or component imports them; home-discovery-v9-drafts.test.js).
+  const foundations = ['homeDiscoveryCatalog.js', 'featureFlags.js', 'lib/homeDiscoveryDraft.js', 'lib/supabase/homeDiscoveryDrafts.js'];
+  const readers = sourceFiles(src).filter((path) => !foundations.some((file) => path.endsWith(file)))
     .filter((path) => /homeDiscoveryCatalog|homeDiscoveryV9Enabled|FLH_HOME_DISCOVERY_V9/.test(readFileSync(path, 'utf8')));
   assert.deepEqual(readers, []);
   // Live onboarding and Match are untouched: the live flow version and the

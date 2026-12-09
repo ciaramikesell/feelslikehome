@@ -117,9 +117,9 @@ A Home Fact that answers Match is a scoring change. It needs a preflight and a J
 - Add each through `ONBOARDING_PHOTOS` and `scripts/visual/onboarding-card-images.mjs`.
 - **Guest bedroom** uses the existing `extra-bedroom` photo and **Workshop** uses the `workbench` photo. A dedicated photo can replace either later.
 
-## 4. Home Collection (recorded, not built)
+## 4. Home Collection
 
-`HOME_COLLECTION_BUCKETS` and `HOME_COLLECTION_POLICY` record the approved behaviour for the later Discovery writer. Nothing reads them yet.
+`HOME_COLLECTION_BUCKETS` and `HOME_COLLECTION_POLICY` record the approved behaviour. The dormant Discovery foundations read them: private drafts, the collection operations and confirmation ([drafts-and-collection.md](./drafts-and-collection.md)). No page, layout, route or component reads those foundations yet.
 
 - **Buckets:** Fresh Picks (no tier yet), Must Have, Important and Nice to Have. These are the existing Match tiers `must`, `important` and `nice`.
 - **Storage:** a private draft, visible to the buyer only.
