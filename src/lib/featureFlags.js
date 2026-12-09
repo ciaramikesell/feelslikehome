@@ -24,3 +24,11 @@ export function floorPlansEnabled(env = process.env) {
 export function onboardingV3Enabled(env = process.env) {
   return isFlagOn(env.FLH_ONBOARDING_V3);
 }
+
+//   FLH_HOME_DISCOVERY_V9=on  Home Discovery V9.0 (docs/home-discovery-v9/).
+//                        Dormant: nothing reads this flag yet, so turning it on
+//                        changes nothing until later PRs wire it in. Leave it
+//                        unset (off) in every environment until then.
+export function homeDiscoveryV9Enabled(env = process.env) {
+  return isFlagOn(env.FLH_HOME_DISCOVERY_V9);
+}
