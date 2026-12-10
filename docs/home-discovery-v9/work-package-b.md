@@ -17,13 +17,13 @@ Everything stays behind `FLH_HOME_DISCOVERY_V9`, which remains **off**. No migra
 
 Card selections go into Fresh Picks at once, and the cards always reflect the collection: a feature moved, removed or restored in the collection shows the same on its card.
 
-### Neighborhood settings are context, not Match criteria (decision to confirm)
+### Neighborhood settings are context, not Match criteria (founder-approved)
 
 The approved Step 2 lets a buyer pick several settings: Small town, Suburban, Urban, Rural, Lakeside / waterfront. Several settings are **alternatives** ("either suburban or a small town"). If each one became a Match criterion, every home would fail all the settings but one. So, like nearby amenities, settings are stored as unscored context: `priorities.discoveryContext.neighborhoodSettings` (keys). Match is unchanged, and a test proves it.
 
 - A returning buyer's existing location criteria (for example a scored "Suburban" set in My Search) are untouched. The review lists them as "Also in your search, kept as they are".
 - *Lakeside / waterfront* (a setting) is distinct from the scored Step 5 feature *A waterfront setting* (`location:Waterfront`).
-- Scoring settings as one "any of" criterion would be a Match change, which is outside this package.
+- **Founder decision (PR #216 review):** settings stay unscored context in this package, with multi-selection and the exclusive "No preference". Existing scored location criteria are preserved for returning buyers. No "any of" Match scoring is implemented.
 
 ### Fix: the Waterfront pick was dropped when saved
 
@@ -47,15 +47,21 @@ The approved Step 2 lets a buyer pick several settings: Small town, Suburban, Ur
 
 ## 3. Review, confirmation and what follows
 
-1. **Reveal my Home Profile** saves the draft first. If the save fails, the buyer stays on the review with the WPA "Try again" alert, and nothing is confirmed.
-2. The client reviews the saved revision (`reviewHomeDiscoveryConfirmation`). This writes nothing.
-3. **Conflicts** (a change Discovery would make competing with an edit made elsewhere since Discovery started): the approved card, "Choose which change to keep". It names the confirmed value and the Discovery value, with nothing preselected. **Keep selected value** saves the choice into the draft (`resolveHomeDiscoveryConflict`), then the buyer is reviewed again. **Back to review** changes nothing. Each competing change is asked in turn ("Change 1 of 2").
-4. **Confirm** (`confirmHomeDiscoveryDraft`) with the reviewed revision and a `confirmationId`. The id is reused for every retry of the same revision, so a retry after a lost response is a no-op in the database. A second click while confirming does nothing.
-5. **Failures:**
-   - A failed confirmation shows "We couldn't confirm your choices. Nothing has changed: Match still uses your previous preferences."
-   - A draft changed on another device in the meantime (`DRAFT_CONFLICT`) reloads the latest draft and asks the buyer to check it before confirming again.
+The whole sequence is one shared function, `runDiscoveryConfirmation` (`src/lib/homeDiscoveryConfirmation.js`). The screen and the tests both use it.
+
+1. **A retry first checks the previous attempt.** If an earlier attempt never got an answer, a read-only check (`homeDiscoveryConfirmationStatus`) asks whether this participant's draft was closed by exactly that `confirmationId`. If it was, the confirmation succeeded and only its response was lost: the buyer goes straight to the confirmed view. Nothing is saved, reviewed or confirmed again. This matters because the closed draft can no longer be reviewed, so retrying through review would fail.
+2. **Reveal my Home Profile** saves the draft first. If the save fails, the buyer stays on the review with the WPA "Try again" alert, and nothing is confirmed.
+3. The client reviews the saved revision (`reviewHomeDiscoveryConfirmation`). This writes nothing.
+4. **Conflicts** (a change Discovery would make competing with an edit made elsewhere since Discovery started): the approved card, "Choose which change to keep". It names the confirmed value and the Discovery value, with nothing preselected. **Keep selected value** saves the choice into the draft (`resolveHomeDiscoveryConflict`), then the buyer is reviewed again. **Back to review** changes nothing. Each competing change is asked in turn ("Change 1 of 2").
+5. **Confirm** (`confirmHomeDiscoveryDraft`) with the reviewed revision and a `confirmationId`. The id is reused for every retry of the same revision; a new revision gets a new id. A second click while confirming does nothing.
+6. **If confirm fails**, the response may have been lost after the database committed, so the status is checked once:
+   - **Confirmed** by this id: the confirmed view.
+   - **Still in progress**: "We couldn't confirm your choices. Nothing has changed…". This is the only time the buyer is told nothing changed.
+   - **Check impossible** (still offline): "We couldn't hear back about your confirmation, so it may already be done… your choices are only ever confirmed once." Neither success nor failure is claimed. The next try starts at step 1.
+   - Unresolved conflicts (`CONFLICTS_UNRESOLVED`) and a draft changed elsewhere (`DRAFT_CONFLICT`, which reloads the latest draft) behave as before.
    - Nothing is written to confirmed preferences before a confirmation succeeds; the atomic database function is unchanged.
-6. **After success**, `?confirmed=1` shows "Your choices are confirmed." with what was confirmed. A buyer who had not finished account onboarding has it finished once, with setup path `personalize`; on failure they get a retry, and nothing about their preferences changes. **Go to my homes** opens `/homes`; **Save a home** opens `/homes?add=1`. `DISCOVERY_COMPLETION` (`src/lib/homeDiscoveryFlow.js`) is the single place Work package C points at the Home Profile.
+   - Edits made after an unanswered attempt that in fact succeeded cannot be saved (the draft is closed). The recovery shows the confirmed view, which reflects what was confirmed.
+7. **After success**, `?confirmed=1` shows "Your choices are confirmed." with what was confirmed (unsorted Fresh Picks are counted as the Important they became). The explanation does not imply that chosen features are verified or scored as facts. Choosing a feature doesn't mean a home has it: until the buyer or the listing confirms it, it stays Unknown, and Unknown never counts against a home. Settings and nearby places don't change Match. A buyer who had not finished account onboarding has it finished once, with setup path `personalize`; on failure they get a retry, and nothing about their preferences changes. **Go to my homes** opens `/homes`; **Save a home** opens `/homes?add=1`. `DISCOVERY_COMPLETION` (`src/lib/homeDiscoveryFlow.js`) is the single place Work package C points at the Home Profile.
 
 Unsorted Fresh Picks become **Important** at confirmation. A pick of something already confirmed keeps its confirmed level. Prioritizing is never required.
 
@@ -66,7 +72,7 @@ Unsorted Fresh Picks become **Important** at confirmation. A pick of something a
 | New account, invited co-buyer | `/onboarding` → `/discovery` (as in WPA) |
 | **Already-onboarded** co-buyer with no preferences on the shared search | `/onboarding` (shared-search setup) → `/discovery` when the **owner's** search is Home to Buy or not set; a renting search keeps today's shared setup. Their "Save a home first" goes to that existing setup (`/onboarding?from=discovery`), which has the established "not now" exit. Their own Homes would otherwise send them straight back |
 | Co-buyer whose owner's search is renting, at `/discovery` | Redirected to `/onboarding?from=discovery` |
-| Returning buyer | `/discovery` directly (no new entry point in the app; Work package C) |
+| Returning buyer | `/discovery` directly. The in-app entry point belongs to Work package C (founder decision); none is added here |
 
 Only the owner's display name and the search intent are read for a co-buyer. Neither person's preferences, drafts or destinations reach the other's browser. Collaboration permissions are unchanged, and Realtors still cannot modify buyer preferences.
 
@@ -76,6 +82,8 @@ The Figma uses photographs for all six neighborhood settings and all 33 property
 
 - **Neighborhood settings:** all six use line icons on oat tiles (`Store`, `House`, `Building2`, `Tractor`, `Waves`, `CircleMinus`). Only Suburban has a plausible existing photograph, and one photograph beside five icons read worse than a consistent set.
 - **Presets:** the 21 existing founder photographs, and the catalog's icon for the 12 still needed (listed in [design-system.md](./design-system.md) §4).
+
+**Founder decision (PR #216 review):** the icon placeholders stay for now. Low-resolution Figma photographs are not extracted, and no unlicensed assets are introduced. **Licensed replacement photography for the six neighborhood settings and the 12 presets is a prelaunch requirement:** V9 is not activated until it is delivered.
 
 Dropping in delivered photographs needs no code change: a preset gets a photo key in its catalog entry, and settings get an `image` beside the icon.
 
@@ -95,6 +103,8 @@ The preview (`/dev/discovery`) confirms in memory with the same pure rules as th
 - `state=conflict`: the Figma budget conflict.
 - `state=returning`: the Figma collection of 24 features, 4 of them Fresh Picks.
 - `<html data-nd-preview-confirm-fails>`: makes confirmation fail.
+- `<html data-nd-preview-confirm-response-lost>`: confirmation commits, then its response is lost.
+- `<html data-nd-preview-status-fails>`: the follow-up status check fails as well.
 
 ## 7. Not in this package
 

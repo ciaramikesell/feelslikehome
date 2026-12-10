@@ -185,11 +185,13 @@ test('navigation: a step change waits for a successful save, and stays put when 
   assert.match(source, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/);
   assert.match(source, /onContinue=\{ready \? \(isReview \? reveal : next \? \(\) => goTo\(next\) : null\) : null\}/);
   assert.equal((source.match(/router\.push\(/g) || []).length, 5, 'only goTo, the Welcome choices (made before any draft change) and leaving after confirmation navigate');
-  // Confirming saves first too, and stays on the review when that fails.
-  const reveal = source.slice(source.indexOf('const reveal = async'), source.indexOf('const resolve = async'));
-  assert.match(reveal, /const saved = await flush\(\);\s*if \(!saved\) \{ setBlocked\(\{ target: REVEAL \}\); return; \}/);
-  assert.ok(reveal.indexOf('if (!saved)') < reveal.indexOf('confirmNow()'), 'nothing is confirmed before the draft is saved');
-  assert.ok(reveal.indexOf('confirmNow()') < reveal.indexOf('router.replace'), 'the confirmed screen only after success');
+  // Confirming saves first too, inside the shared confirmation flow, and the
+  // confirmed screen opens only on a confirmed outcome.
+  const flow = read('src/lib/homeDiscoveryConfirmation.js');
+  assert.ok(flow.indexOf('await flush()') < flow.indexOf('services.review()'), 'saved before reviewing');
+  assert.ok(flow.indexOf('services.review()') < flow.indexOf('services.confirm('), 'reviewed before confirming');
+  assert.match(source, /case CONFIRMATION_OUTCOMES\.CONFIRMED:\s*setBlocked\(null\);\s*router\.replace\(hrefFor\(DISCOVERY_CONFIRMED_PARAM\)\);/);
+  assert.match(source, /case CONFIRMATION_OUTCOMES\.BLOCKED:\s*setBlocked\(\{ target: REVEAL \}\);/);
   // The hook reports failure rather than claiming success.
   const hook = read('src/components/discovery/useDiscoveryDraft.js');
   assert.match(hook, /catch \(error\) \{\s*pending\.current = \[\.\.\.operations, \.\.\.pending\.current\];\s*setSaveState\('error'\);[\s\S]*?return false;/);
@@ -247,7 +249,7 @@ test('flag: /onboarding sends Home to Buy to Discovery only when the flag is on'
 
 test('isolation: only the flag-gated route and the dev preview reach the Discovery screens', () => {
   const src = new URL('src/', ROOT).pathname;
-  const own = (path) => /src\/components\/(discovery|neighborhood-desk)\//.test(path) || /src\/lib\/homeDiscovery(Flow|Draft|Catalog)\.js$/.test(path)
+  const own = (path) => /src\/components\/(discovery|neighborhood-desk)\//.test(path) || /src\/lib\/homeDiscovery(Flow|Draft|Catalog|Confirmation)\.js$/.test(path)
     || /src\/lib\/(featureFlags|supabase\/homeDiscoveryDrafts)\.js$/.test(path);
   const readers = sourceFiles(src).filter((path) => !own(path))
     .filter((path) => /components\/discovery\/|neighborhood-desk|homeDiscoveryFlow|homeDiscoveryDraft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))

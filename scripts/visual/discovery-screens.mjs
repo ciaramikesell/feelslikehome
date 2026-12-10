@@ -3,7 +3,7 @@
 //   node scripts/visual/discovery-screens.mjs [baseUrl] [outDir]
 // Captures every screen of the six steps (with the collection expanded, a
 // move, removal with undo, the final review, a conflict, a failed save and a
-// failed confirmation, and the confirmed screen) at phone, tablet and desktop
+// failed confirmation, a lost confirmation response, and the confirmed screen) at phone, tablet and desktop
 // widths, and fails on any horizontal overflow or touch target under 44px.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -66,6 +66,15 @@ const SHOTS = [
     await page.evaluate(() => document.documentElement.setAttribute('data-nd-preview-confirm-fails', ''));
     await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
     await page.getByText(/We couldn’t confirm your choices/).waitFor();
+  }],
+  ['review-confirm-unknown', 'state=returning&step=6', async (page) => {
+    // Confirmed in the database, but the answer was lost and could not be checked.
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-nd-preview-confirm-response-lost', '');
+      document.documentElement.setAttribute('data-nd-preview-status-fails', '');
+    });
+    await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
+    await page.getByText(/couldn’t hear back about your confirmation/).waitFor();
   }],
   ['confirmed-returning', 'state=returning&step=6', async (page) => {
     await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();

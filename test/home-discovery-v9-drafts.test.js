@@ -464,7 +464,7 @@ function sourceFiles(dir) {
 test('flag: off by default, and only the flag-gated Discovery route (and its dev preview) reaches the foundations', () => {
   assert.equal(homeDiscoveryV9Enabled({}), false);
   const src = new URL('src/', ROOT).pathname;
-  const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js', 'src/lib/homeDiscoveryFlow.js'];
+  const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js', 'src/lib/homeDiscoveryFlow.js', 'src/lib/homeDiscoveryConfirmation.js'];
   const readers = sourceFiles(src).filter((path) => !foundation.some((file) => path.endsWith(file)))
     .filter((path) => /homeDiscoveryDraft|homeDiscoveryDrafts|home_discovery_drafts|_home_discovery_draft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));

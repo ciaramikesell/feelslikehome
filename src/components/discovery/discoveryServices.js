@@ -11,6 +11,8 @@
 //   resolve(id, choice) resolve one conflict ('keep_current' | 'use_discovery')
 //   confirm(args)       the existing atomic confirmation (revision check and
 //                       idempotent confirmationId)
+//   confirmationStatus(id) read only: did the confirmation with this id take
+//                       effect? (recovery when a response is lost)
 //   completeOnboarding() after a successful confirmation, finish account
 //                       onboarding when it is unfinished
 //   saveHomeFirst()     Welcome → Save a home first: finish account onboarding
@@ -23,7 +25,7 @@
 
 import { createClient } from '@/lib/supabase/client';
 import {
-  confirmHomeDiscoveryDraft, loadConfirmedPriorities, loadPrivateDiscoveryContext, openHomeDiscoveryDraft, resolveHomeDiscoveryConflict,
+  confirmHomeDiscoveryDraft, homeDiscoveryConfirmationStatus, loadConfirmedPriorities, loadPrivateDiscoveryContext, openHomeDiscoveryDraft, resolveHomeDiscoveryConflict,
   reviewHomeDiscoveryConfirmation, updateHomeDiscoveryDraft,
 } from '@/lib/supabase/homeDiscoveryDrafts';
 import { completeOnboarding } from '@/lib/supabase/data';
@@ -66,6 +68,10 @@ export function createDiscoveryServices({ searchId, userId, onboardingProgress }
     },
     async confirm({ reviewedRevision, confirmationId }) {
       return confirmHomeDiscoveryDraft(supabase, searchId, userId, { reviewedRevision, confirmationId });
+    },
+    // Read only: did the confirmation with this id take effect?
+    async confirmationStatus(confirmationId) {
+      return homeDiscoveryConfirmationStatus(supabase, searchId, userId, confirmationId);
     },
     // Called only after confirmation succeeded; preferences are not touched.
     async completeOnboarding() {

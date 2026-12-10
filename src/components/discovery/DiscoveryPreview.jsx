@@ -26,7 +26,8 @@ import { defaultPriorities } from '@/lib/constants';
 //                    <html data-nd-preview-save-fails> is removed (the
 //                    browser tests set and clear it to simulate an outage);
 //                    <html data-nd-preview-confirm-fails> does the same for
-//                    confirmation
+//                    confirmation; data-nd-preview-confirm-response-lost and
+//                    data-nd-preview-status-fails simulate a lost response
 
 function returningConfirmed() {
   let p = defaultPriorities();
@@ -92,6 +93,10 @@ function fixture(state) {
 const savesFail = () => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-nd-preview-save-fails');
 // <html data-nd-preview-confirm-fails> makes confirmation fail (an outage).
 const confirmFails = () => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-nd-preview-confirm-fails');
+// <html data-nd-preview-confirm-response-lost> lets confirmation succeed but
+// loses its response (the write happens, the browser sees an error);
+// <html data-nd-preview-status-fails> makes the read-only status check fail.
+const flag = (name) => typeof document !== 'undefined' && document.documentElement.hasAttribute(name);
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -156,7 +161,14 @@ export default function DiscoveryPreview({ state = 'new' }) {
         status = 'confirmed';
         confirmation = confirmationId;
         record();
+        if (flag('data-nd-preview-confirm-response-lost')) throw new TypeError('preview: Failed to fetch (response lost)');
         return { outcome: 'confirmed', revision, changes: plan.changes };
+      },
+      async confirmationStatus(confirmationId) {
+        await wait(60);
+        if (flag('data-nd-preview-status-fails')) throw new TypeError('preview: Failed to fetch');
+        if (status === 'confirmed') return confirmation === confirmationId ? 'confirmed' : 'other';
+        return 'in_progress';
       },
       async completeOnboarding() {
         await wait(120);

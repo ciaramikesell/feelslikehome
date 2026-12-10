@@ -70,10 +70,10 @@ Every photograph is inspiration, never evidence: no image implies that a home ha
 |---|---|---|
 | Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Temporary, approved by the founder as the temporary Welcome image** (PR #215 review). The approved design shows a brick house in an arch; that photograph has not been delivered as a file, and this PR does not wait for it. No screenshot-extracted or unlicensed photograph is used. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
 | Home Profile hero | — | Not delivered (Work package C). |
-| Neighborhood settings (6) | Line icons on oat tiles | **Fallback.** Not delivered as files; the Figma photographs are screenshot exports. A delivered photo replaces an icon without code changes beyond the catalog entry. |
+| Neighborhood settings (6) | Line icons on oat tiles | **Temporary fallback, approved (PR #216 review); licensed photography is a prelaunch requirement.** Not delivered as files; the Figma photographs are screenshot exports. A delivered photo replaces an icon without code changes beyond the catalog entry. |
 | 33 property presets | 21 existing founder photos in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 12 needed | See `catalog.md` §3.5. The Figma shows photographs for all 33, but only as screenshot exports, which are too low-resolution to ship and carry no licensing record. |
 
-The 12 presets still needing photography: Windows overlooking the yard, Playroom, Mudroom (gated), Walk-in closet, Full basement, Single-floor living, ADA accessibility, A spacious open lawn, A waterfront setting, Original architectural details, Hardwood floors, Exposed brick or beams.
+**Prelaunch requirement (founder decision, PR #216 review):** licensed photography replaces every icon placeholder before V9 is activated. The 12 presets still needing photography: Windows overlooking the yard, Playroom, Mudroom (gated), Walk-in closet, Full basement, Single-floor living, ADA accessibility, A spacious open lawn, A waterfront setting, Original architectural details, Hardwood floors, Exposed brick or beams.
 
 ## 5. Checking it
 

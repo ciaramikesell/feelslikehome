@@ -18,11 +18,12 @@ import {
   setDiscoveryStep, setImportantDestinations, setNearbyAmenities, setNeighborhoodSettings, setSearchEssential, undoCollectionRemoval,
 } from '../src/lib/homeDiscoveryDraft.js';
 import { amenityForText } from '../src/lib/homeDiscoveryFlow.js';
+import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '../src/lib/homeDiscoveryConfirmation.js';
 
 register('./support/aliasHooks.mjs', import.meta.url);
 const { acceptInvitation, createInvitation, needsSharedSearchSetup, resolvePriorities, savePriorities } = await import('../src/lib/supabase/collaboration.js');
 const {
-  confirmHomeDiscoveryDraft, CONFLICTS_UNRESOLVED, loadPrivateDiscoveryContext, openHomeDiscoveryDraft, resolveHomeDiscoveryConflict,
+  confirmHomeDiscoveryDraft, CONFLICTS_UNRESOLVED, homeDiscoveryConfirmationStatus, loadPrivateDiscoveryContext, openHomeDiscoveryDraft, resolveHomeDiscoveryConflict,
   reviewHomeDiscoveryConfirmation, updateHomeDiscoveryDraft,
 } = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
 
@@ -187,4 +188,84 @@ dbTest('an already-onboarded co-buyer completes their own setup on the shared se
   assert.deepEqual(normalizePriorities(own).discoveryContext?.neighborhoodSettings, ['urban']);
   assert.deepEqual(storedPriorities(p.search, p.owner), ownerBefore, 'the owner is untouched');
   assert.equal((await loadPrivateDiscoveryContext(coBuyer, p.search, p.owner))?.importantDestinations?.length ?? 0, 0);
+});
+
+// The browser's services against the real database (as discoveryServices
+// builds them), with a network that can drop a response after the database
+// has committed, or be down for reads.
+function browserServices(client, search, user) {
+  const net = { loseNextConfirmResponse: false, down: false, calls: { review: 0, confirm: 0, status: 0 } };
+  const offline = () => { if (net.down) throw new TypeError('Failed to fetch'); };
+  net.services = {
+    async review() { net.calls.review += 1; offline(); return reviewHomeDiscoveryConfirmation(client, search, user); },
+    async confirm(args) {
+      net.calls.confirm += 1; offline();
+      const result = await confirmHomeDiscoveryDraft(client, search, user, args);
+      if (net.loseNextConfirmResponse) { net.loseNextConfirmResponse = false; net.down = true; throw new TypeError('Failed to fetch'); }
+      return result;
+    },
+    async confirmationStatus(id) { net.calls.status += 1; offline(); return homeDiscoveryConfirmationStatus(client, search, user, id); },
+  };
+  return net;
+}
+const confirmationRow = (search, user) => db.admin(`select status, revision, confirmation_id, confirmed_at from public.home_discovery_drafts where search_id = '${search}' and user_id = '${user}'`)[0];
+const priorityUpdatedAt = (search, user) => db.admin(`select updated_at from public.search_member_priorities where search_id = '${search}' and user_id = '${user}'`)[0]?.updated_at ?? null;
+
+dbTest('lost response: the database confirms, the response never arrives, and the retry recovers without a second write', async () => {
+  const p = await household();
+  const client = as(p.owner);
+  await openHomeDiscoveryDraft(client, p.search, p.owner);
+  await run(client, p.search, p.owner, [(d) => selectPreset(d, 'kitchen.walk-in-pantry'), (d) => setSearchEssential(d, 'budget', { value: '650000', firm: true })]);
+  const net = browserServices(client, p.search, p.owner);
+  const attempt = {};
+
+  // Attempt 1: the commit happens, then the connection drops (status reads fail too).
+  net.loseNextConfirmResponse = true;
+  const first = await runDiscoveryConfirmation({ services: net.services, flush: async () => true, attempt });
+  assert.equal(first.outcome, CONFIRMATION_OUTCOMES.UNKNOWN, 'not "nothing changed", not a false success');
+  const committed = confirmationRow(p.search, p.owner);
+  assert.equal(committed.status, 'confirmed');
+  assert.equal(committed.confirmation_id, attempt.id);
+  const confirmedDoc = storedPriorities(p.search, p.owner);
+  const confirmedStamp = priorityUpdatedAt(p.search, p.owner);
+  assert.ok(confirmedStamp, 'the preferences row has a write timestamp');
+  assert.equal(tiersOf(confirmedDoc, 'features')['Walk-in Pantry'], 'important');
+
+  // The connection is back. Reviewing the closed draft — what the browser did
+  // before this fix — is refused.
+  net.down = false;
+  await assert.rejects(reviewHomeDiscoveryConfirmation(client, p.search, p.owner));
+
+  // Attempt 2: the retry finds its own confirmation and stops there.
+  const before = { ...net.calls };
+  const retry = await runDiscoveryConfirmation({ services: net.services, flush: async () => { throw new Error('must not save a closed draft'); }, attempt });
+  assert.deepEqual(retry, { outcome: CONFIRMATION_OUTCOMES.CONFIRMED, recovered: true });
+  assert.equal(net.calls.review, before.review, 'no review');
+  assert.equal(net.calls.confirm, before.confirm, 'no second confirmation call');
+  assert.deepEqual(confirmationRow(p.search, p.owner), committed, 'the draft row is unchanged');
+  assert.deepEqual(storedPriorities(p.search, p.owner), confirmedDoc);
+  assert.equal(priorityUpdatedAt(p.search, p.owner), confirmedStamp, 'preferences were written once');
+});
+
+dbTest('a genuinely failed confirmation leaves everything as it was, and the retry confirms once', async () => {
+  const p = await household();
+  const client = as(p.owner);
+  await openHomeDiscoveryDraft(client, p.search, p.owner);
+  await run(client, p.search, p.owner, [(d) => selectPreset(d, 'outdoor.patio-deck')]);
+  const before = storedPriorities(p.search, p.owner);
+  const net = browserServices(client, p.search, p.owner);
+  const attempt = {};
+  // The request never reaches the database.
+  const realConfirm = net.services.confirm;
+  net.services.confirm = async () => { throw new TypeError('Failed to fetch'); };
+  const first = await runDiscoveryConfirmation({ services: net.services, flush: async () => true, attempt });
+  assert.equal(first.outcome, CONFIRMATION_OUTCOMES.FAILED);
+  assert.equal(confirmationRow(p.search, p.owner).status, 'in_progress');
+  assert.deepEqual(storedPriorities(p.search, p.owner), before);
+  const firstId = attempt.id;
+  net.services.confirm = realConfirm;
+  const retry = await runDiscoveryConfirmation({ services: net.services, flush: async () => true, attempt });
+  assert.equal(retry.outcome, CONFIRMATION_OUTCOMES.CONFIRMED);
+  assert.equal(attempt.id, firstId);
+  assert.equal(confirmationRow(p.search, p.owner).confirmation_id, firstId);
 });

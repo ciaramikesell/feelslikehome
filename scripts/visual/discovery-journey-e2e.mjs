@@ -9,7 +9,8 @@
 // Collection by keyboard, drag and drop, tap-to-move on a phone, removal and
 // undo, expansion kept between steps; the final review (Firm/Flexible, Edit
 // without losing levels, unsorted Fresh Picks → Important); confirmation
-// (once only, failure and retry, conflict resolution); co-buyer.
+// (once only, failure and retry, a lost response recovered, conflict
+// resolution); co-buyer.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
@@ -263,6 +264,41 @@ await check('failed confirmation: explained, nothing confirmed, retry succeeds',
   await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
   await page.getByRole('heading', { name: 'Your choices are confirmed.' }).waitFor();
   assert.equal(await confirmations(page), 1);
+});
+
+await check('lost response: confirmed in the database, answer lost; the retry shows success without confirming twice', async () => {
+  await page.goto(`${base}/dev/discovery?state=returning&step=6`);
+  await page.getByRole('button', { name: /Reveal my Home Profile/ }).waitFor();
+  // The write succeeds, the response is lost, and the follow-up check fails too.
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-nd-preview-confirm-response-lost', '');
+    document.documentElement.setAttribute('data-nd-preview-status-fails', '');
+  });
+  await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
+  await page.getByText(/We couldn’t hear back about your confirmation, so it may already be done/).waitFor();
+  assert.equal(await page.getByText(/Nothing has changed/).count(), 0, 'never claims nothing changed');
+  assert.equal(await confirmations(page), 1, 'the database confirmed once');
+  // The connection is back: Try again (Reveal) recognises the confirmation.
+  await page.evaluate(() => {
+    document.documentElement.removeAttribute('data-nd-preview-confirm-response-lost');
+    document.documentElement.removeAttribute('data-nd-preview-status-fails');
+  });
+  await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
+  await page.getByRole('heading', { name: 'Your choices are confirmed.' }).waitFor();
+  assert.equal(await confirmations(page), 1, 'no second confirmation');
+  await page.getByText(/Choosing a feature doesn’t mean a home has it/).waitFor();
+  // 24 features: unsorted Fresh Picks are counted as the Important they became.
+  assert.deepEqual(await page.locator('.nd-confirmed-stats li').allInnerTexts(), ['24 features', '5 Must Have', '12 Important', '7 Nice to Have']);
+});
+
+await check('lost response, checked at once: straight to the confirmed view', async () => {
+  await page.goto(`${base}/dev/discovery?state=returning&step=6`);
+  await page.getByRole('button', { name: /Reveal my Home Profile/ }).waitFor();
+  await page.evaluate(() => document.documentElement.setAttribute('data-nd-preview-confirm-response-lost', ''));
+  await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
+  await page.getByRole('heading', { name: 'Your choices are confirmed.' }).waitFor();
+  assert.equal(await confirmations(page), 1);
+  await page.evaluate(() => document.documentElement.removeAttribute('data-nd-preview-confirm-response-lost'));
 });
 
 await check('failed save before confirming: held on the review with a retry', async () => {

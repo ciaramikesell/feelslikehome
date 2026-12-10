@@ -18,8 +18,14 @@ import {
   neighborhoodSettingLabels, parseDestinationInput,
 } from '../src/lib/homeDiscoveryFlow.js';
 import { computeMatch } from '../src/lib/matching.js';
+import { register } from 'node:module';
+import * as confirmationFlow from '../src/lib/homeDiscoveryConfirmation.js';
 import { normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion } from '../src/lib/searchProfile.js';
+
+const { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } = confirmationFlow;
+register('./support/aliasHooks.mjs', import.meta.url);
+const drafts = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
 
 const ROOT = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
@@ -234,8 +240,8 @@ test('screens: approved copy, no Skip on the review, and the post-confirmation h
   assert.match(review, /Any Fresh Picks you leave unsorted become Important when you reveal your Home Profile\./);
   assert.match(review, /This choice is applied only when you confirm your Home Profile\./);
   assert.equal(DISCOVERY_COMPLETION.href, '/homes');
-  // One confirmation id per reviewed revision: retries are idempotent.
-  assert.match(flow, /if \(confirmation\.current\.revision !== reviewed\.reviewedRevision\) \{\s*confirmation\.current = \{ revision: reviewed\.reviewedRevision, id: newConfirmationId\(\) \};/);
+  // Confirmation goes through the shared, tested runDiscoveryConfirmation.
+  assert.match(flow, /runDiscoveryConfirmation\(\{ services, flush, attempt: confirmation\.current \}\)/);
   assert.match(flow, /const reveal = async \(\) => \{\s*if \(busy\) return;/, 'a second click while confirming does nothing');
 });
 
@@ -244,4 +250,125 @@ test('privacy: the co-buyer page passes only a name and an intent, never the own
   const client = page.slice(page.indexOf('<DiscoveryApp'));
   assert.ok(!/collaborator|commuteDestinations|priorities=/.test(client));
   assert.match(page, /invitedBy = collaborator\?\.displayName \|\| null;/);
+});
+
+/* ------------------- confirmation: lost responses and retries ------------------- */
+
+// A stand-in for the database behind discoveryServices, with the same rules:
+// one open draft, an idempotent confirmationId, review refused once closed.
+// `lose` makes the next confirm write and then lose its response; `down`
+// makes the follow-up status read fail too (the network is still out).
+function fakeDatabase({ conflicts = [] } = {}) {
+  const db = { status: 'in_progress', revision: 3, confirmationId: null, writes: 0, calls: { review: 0, confirm: 0, status: 0 }, lose: false, failBeforeWrite: false, down: false, conflicts };
+  const offline = () => { if (db.down) throw new TypeError('Failed to fetch'); };
+  db.services = {
+    async review() {
+      db.calls.review += 1;
+      if (db.status !== 'in_progress') throw Object.assign(new Error('There is no Discovery in progress'), { code: 'home_discovery_draft_conflict' });
+      return { reviewedRevision: db.revision, conflicts: db.conflicts, changes: [], confirmed: { budget: { value: '650000' } } };
+    },
+    async confirm({ reviewedRevision, confirmationId }) {
+      db.calls.confirm += 1;
+      if (db.failBeforeWrite) throw new TypeError('Failed to fetch');
+      if (db.status === 'confirmed') {
+        if (db.confirmationId === confirmationId) return { outcome: 'already_confirmed' };
+        throw Object.assign(new Error('closed'), { code: 'home_discovery_draft_conflict' });
+      }
+      if (db.conflicts.length) throw Object.assign(new Error('conflicts'), { code: 'home_discovery_conflicts_unresolved', conflicts: db.conflicts });
+      if (reviewedRevision !== db.revision) throw Object.assign(new Error('stale'), { code: 'home_discovery_draft_conflict' });
+      db.status = 'confirmed'; db.confirmationId = confirmationId; db.writes += 1;
+      if (db.lose) throw new TypeError('Failed to fetch');
+      return { outcome: 'confirmed' };
+    },
+    async confirmationStatus(confirmationId) {
+      db.calls.status += 1; offline();
+      if (db.status === 'confirmed') return db.confirmationId === confirmationId ? 'confirmed' : 'other';
+      return 'in_progress';
+    },
+  };
+  return db;
+}
+let ids = 0;
+const confirmOnce = (db, attempt, flush = async () => true) => runDiscoveryConfirmation({ services: db.services, flush, attempt, makeId: () => `id-${(ids += 1)}` });
+
+test('lost response: a confirmation that succeeded is recovered on retry, without reviewing or writing again', async () => {
+  const db = fakeDatabase();
+  const attempt = {};
+  // The write succeeds, the response is lost, and the network is still down.
+  db.lose = true;
+  db.down = true;
+  const first = await confirmOnce(db, attempt);
+  assert.equal(first.outcome, CONFIRMATION_OUTCOMES.UNKNOWN, 'neither success nor "nothing changed" is claimed');
+  assert.equal(db.writes, 1);
+  // The old path would now fail: the draft is closed, so review is refused.
+  db.down = false;
+  await assert.rejects(db.services.review(), (error) => error.code === 'home_discovery_draft_conflict');
+  const reviewsBefore = db.calls.review;
+  // The retry recognises its own confirmation.
+  let flushed = 0;
+  const retry = await confirmOnce(db, attempt, async () => { flushed += 1; return false; });
+  assert.deepEqual(retry, { outcome: CONFIRMATION_OUTCOMES.CONFIRMED, recovered: true });
+  assert.equal(db.writes, 1, 'no second write');
+  assert.equal(db.calls.review, reviewsBefore, 'no review of the closed draft');
+  assert.equal(flushed, 0, 'no save attempted against the closed draft');
+  assert.equal(db.calls.confirm, 1);
+});
+
+test('lost response: when the check can be made at once, the buyer goes straight to the confirmed view', async () => {
+  const db = fakeDatabase();
+  db.lose = true;
+  const result = await confirmOnce(db, {});
+  assert.deepEqual(result, { outcome: CONFIRMATION_OUTCOMES.CONFIRMED, recovered: true });
+  assert.equal(db.writes, 1);
+});
+
+test('a genuinely failed confirmation says nothing changed, and the retry confirms once with the same id', async () => {
+  const db = fakeDatabase();
+  const attempt = {};
+  db.failBeforeWrite = true;
+  assert.equal((await confirmOnce(db, attempt)).outcome, CONFIRMATION_OUTCOMES.FAILED);
+  assert.equal(db.writes, 0);
+  const firstId = attempt.id;
+  db.failBeforeWrite = false;
+  assert.equal((await confirmOnce(db, attempt)).outcome, CONFIRMATION_OUTCOMES.CONFIRMED);
+  assert.equal(attempt.id, firstId, 'same revision, same confirmationId');
+  assert.equal(db.writes, 1);
+});
+
+test('unresolved conflicts, a changed draft and a failed save are unchanged; a new revision gets a new id', async () => {
+  const conflicted = fakeDatabase({ conflicts: [{ id: 'essential:budget' }] });
+  const result = await confirmOnce(conflicted, {});
+  assert.equal(result.outcome, CONFIRMATION_OUTCOMES.CONFLICTS);
+  assert.equal(conflicted.calls.confirm, 0);
+  assert.equal(conflicted.writes, 0);
+
+  const stale = fakeDatabase();
+  const attempt = {};
+  stale.failBeforeWrite = true;
+  await confirmOnce(stale, attempt);
+  const firstId = attempt.id;
+  stale.failBeforeWrite = false;
+  stale.revision = 4; // the buyer changed the draft before retrying
+  assert.equal((await confirmOnce(stale, attempt)).outcome, CONFIRMATION_OUTCOMES.CONFIRMED);
+  assert.notEqual(attempt.id, firstId);
+
+  const closedElsewhere = fakeDatabase();
+  closedElsewhere.status = 'confirmed'; closedElsewhere.confirmationId = 'another-tab';
+  assert.equal((await confirmOnce(closedElsewhere, {})).outcome, CONFIRMATION_OUTCOMES.RELOADED);
+
+  const unsaved = fakeDatabase();
+  assert.equal((await confirmOnce(unsaved, {}, async () => false)).outcome, CONFIRMATION_OUTCOMES.BLOCKED);
+  assert.equal(unsaved.calls.review, 0);
+});
+
+test('post-confirmation copy: no claim that chosen features are verified or that unknowns count', () => {
+  const review = read('src/components/discovery/FinalReviewScreen.jsx');
+  const screen = review.slice(review.indexOf('export function ConfirmedScreen'));
+  assert.match(screen, /Choosing a feature doesn’t mean a home has it\. Until you or the listing confirm a feature, it stays Unknown, and Unknown never counts against a home\./);
+  assert.ok(!/every home|verified/.test(screen));
+});
+
+test('the confirmation flow uses the data layer’s error codes', () => {
+  assert.equal(confirmationFlow.DRAFT_CONFLICT, drafts.DRAFT_CONFLICT);
+  assert.equal(confirmationFlow.CONFLICTS_UNRESOLVED, drafts.CONFLICTS_UNRESOLVED);
 });

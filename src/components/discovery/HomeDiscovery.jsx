@@ -21,7 +21,7 @@ import {
   DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep,
   parseDiscoveryStep, previousDiscoveryStep,
 } from '@/lib/homeDiscoveryFlow';
-import { CONFLICTS_UNRESOLVED, DRAFT_CONFLICT } from '@/lib/supabase/homeDiscoveryDrafts';
+import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
 
 const PRIVATE_NOTE = 'Private draft · Active Match results stay unchanged until confirmation.';
 const LEVEL_TITLES = { must: 'Must Have', important: 'Important', nice: 'Nice to Have' };
@@ -51,10 +51,6 @@ function SaveBlocked({ direction, busy, onRetry }) {
     </div>
   );
 }
-
-const newConfirmationId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
-  ? crypto.randomUUID()
-  : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`);
 
 // Home Discovery: the Welcome and the six numbered steps on one route. The
 // step lives in the URL (?step=N) so Back/Forward and refresh behave; the
@@ -193,40 +189,39 @@ export default function HomeDiscovery({
   const confirmation = useRef({ revision: null, id: null });
   useEffect(() => { if (step !== 6) setReview({ phase: 'idle', conflicts: [], index: 0, message: null }); }, [step]);
 
-  const confirmNow = async () => {
-    const reviewed = await services.review();
-    if (reviewed.confirmed !== undefined) adopt(undefined, reviewed.confirmed);
-    if (reviewed.conflicts.length) {
-      setReview({ phase: 'conflicts', conflicts: reviewed.conflicts, index: 0, message: null });
-      return false;
-    }
-    // One confirmation id per reviewed revision: a retry after a lost
-    // response is recognised by the database and changes nothing twice.
-    if (confirmation.current.revision !== reviewed.reviewedRevision) {
-      confirmation.current = { revision: reviewed.reviewedRevision, id: newConfirmationId() };
-    }
-    await services.confirm({ reviewedRevision: reviewed.reviewedRevision, confirmationId: confirmation.current.id });
-    return true;
-  };
-
+  // Reveal my Home Profile: save, review, confirm, and recover a confirmation
+  // whose response was lost (runDiscoveryConfirmation). One attempt record per
+  // page, so a retry reuses its confirmationId.
   const reveal = async () => {
     if (busy) return;
     setBusy('confirm');
     setReview((current) => ({ ...current, phase: current.phase === 'error' ? 'idle' : current.phase, message: null }));
     try {
-      const saved = await flush();
-      if (!saved) { setBlocked({ target: REVEAL }); return; }
-      setBlocked(null);
-      const done = await confirmNow();
-      if (done) router.replace(hrefFor(DISCOVERY_CONFIRMED_PARAM));
-    } catch (error) {
-      if (error?.code === CONFLICTS_UNRESOLVED && error.conflicts?.length) {
-        setReview({ phase: 'conflicts', conflicts: error.conflicts, index: 0, message: null });
-      } else if (error?.code === DRAFT_CONFLICT) {
-        await reload().catch(() => {});
-        setReview({ phase: 'error', conflicts: [], index: 0, message: 'Your draft changed on another device or tab, so we’ve loaded the latest version. Check it, then reveal your Home Profile again.' });
-      } else {
-        setReview({ phase: 'error', conflicts: [], index: 0, message: 'We couldn’t confirm your choices. Nothing has changed: Match still uses your previous preferences. Check your connection and try again.' });
+      const result = await runDiscoveryConfirmation({ services, flush, attempt: confirmation.current });
+      if (result.confirmed !== undefined) adopt(undefined, result.confirmed);
+      switch (result.outcome) {
+        case CONFIRMATION_OUTCOMES.CONFIRMED:
+          setBlocked(null);
+          router.replace(hrefFor(DISCOVERY_CONFIRMED_PARAM));
+          break;
+        case CONFIRMATION_OUTCOMES.BLOCKED:
+          setBlocked({ target: REVEAL });
+          break;
+        case CONFIRMATION_OUTCOMES.CONFLICTS:
+          setBlocked(null);
+          setReview({ phase: 'conflicts', conflicts: result.conflicts, index: 0, message: null });
+          break;
+        case CONFIRMATION_OUTCOMES.RELOADED:
+          await reload().catch(() => {});
+          setReview({ phase: 'error', conflicts: [], index: 0, message: 'Your draft changed on another device or tab, so we’ve loaded the latest version. Check it, then reveal your Home Profile again.' });
+          break;
+        case CONFIRMATION_OUTCOMES.FAILED:
+          setReview({ phase: 'error', conflicts: [], index: 0, message: 'We couldn’t confirm your choices. Nothing has changed: Match still uses your previous preferences. Check your connection and try again.' });
+          break;
+        default:
+          // The answer never arrived and could not be checked: it may or may
+          // not have gone through, so neither is claimed.
+          setReview({ phase: 'error', conflicts: [], index: 0, message: 'We couldn’t hear back about your confirmation, so it may already be done. Check your connection and try again: your choices are only ever confirmed once.' });
       }
     } finally {
       setBusy(null);
@@ -302,9 +297,14 @@ export default function HomeDiscovery({
   }, [confirmedView, onboarding.done, finishOnboarding]);
 
   if (confirmedView) {
+    // Unsorted Fresh Picks were confirmed as Important, so they count there.
+    const unsorted = view?.find((bucket) => bucket.key === 'fresh_picks')?.items.length || 0;
     const summary = view ? [
       `${collectionSummary(view).total} features`,
-      ...view.filter((bucket) => bucket.key !== 'fresh_picks' && bucket.items.length).map((bucket) => `${bucket.items.length} ${bucket.title}`),
+      ...view.filter((bucket) => bucket.key !== 'fresh_picks')
+        .map((bucket) => [bucket, bucket.items.length + (bucket.key === 'important' ? unsorted : 0)])
+        .filter(([, count]) => count > 0)
+        .map(([bucket, count]) => `${count} ${bucket.title}`),
     ] : null;
     return (
       <NdRoot>

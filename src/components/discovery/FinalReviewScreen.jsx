@@ -138,7 +138,10 @@ export function ConfirmedScreen({ titleRef, summary, onboardingError, onRetryOnb
   return (
     <div className="nd-confirmed">
       <h1 className="nd-title" ref={titleRef} tabIndex={-1}>Your choices are confirmed.</h1>
-      <p className="nd-lead">Match now uses your search essentials and Home Collection for every home you save. Your important destinations stay private to you.</p>
+      <p className="nd-lead">These are now your preferences. Match compares them with what’s known about each home you save.</p>
+      <p className="nd-helper nd-confirmed-note">
+        Choosing a feature doesn’t mean a home has it. Until you or the listing confirm a feature, it stays Unknown, and Unknown never counts against a home. Your neighborhood settings and nearby places help describe what you’re looking for but don’t change your Match, and your important destinations stay private to you.
+      </p>
       {summary && (
         <ul className="nd-confirmed-stats" aria-label="What you confirmed">
           {summary.map((entry) => <li key={entry}>{entry}</li>)}
