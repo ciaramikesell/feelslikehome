@@ -51,7 +51,13 @@ Breakpoints: phone < 600px, tablet 600–959px, desktop ≥ 960px. Fields are tw
 | `ChoiceGroup` | Single choice as native radios styled as buttons: arrow keys, Tab and screen readers work as for any radio group. Nothing selected until chosen; ✓ on the selected face. Error and hint wiring. |
 | `FirmFlexibleControl` | Compact Firm / Flexible pills; visible pill 32px, touch target 44px. Appears only with a valid number. |
 | `NumericField` | Label, unit inside the field, inline error. |
-| `CollectionDisclosure`, `CollectionBucket`, `PriorityChip` | Compact "Home Collection · 24 features · 4 Fresh Picks" line that expands in place (no navigation, so scroll position is kept). Chips are toned by level. Read-only in this package; move controls arrive with the feature screens. |
+| `CollectionDisclosure`, `CollectionBucket`, `PriorityChip` | Compact "Home Collection · 24 features · 4 Fresh Picks" line that expands in place (no navigation, so scroll position is kept). Chips are toned by level. Read-only; kept for reference. The screens now use `HomeCollection`. |
+| `HomeCollection` | The interactive collection (Work package B): a compact disclosure or a full panel. Chips are buttons that open an in-place move menu (Move to … / Remove from collection / Cancel; Escape returns focus); drag and drop onto a level on desktop; removal with Undo; polite announcements; collapsible levels on phones, with expansion kept between steps. See [work-package-b.md](./work-package-b.md) §2. |
+| `SelectCard` | A selectable square photograph (or an icon tile when no photograph exists) with its label below; a native checkbox. `variant="wide"` puts the picture beside the label (Step 4 functionality on desktop). |
+| `ToggleChip` | A compact, wrapping chip (a checkbox): visible pill 32px, target 44px; the approved short wording below 600px, and the full wording kept as its accessible name. |
+| `AddInline` | "+ Add something that's missing": a text button that opens one field with Add and Cancel; Escape closes it and returns focus; errors keep it open. |
+| `.nd-cards` | Photo-card grid: two columns at 320px, three from 360px; `data-layout="settings"` is always three; `data-layout="wide"` is wide rows on desktop. |
+| `ConflictChoice`, `ConfirmedScreen` (in `FinalReviewScreen.jsx`) | The approved "Choose which change to keep" card (nothing preselected), and the post-confirmation screen. |
 | `NavFooter`, `SaveStatus` | Back · Skip for now · Continue; the private-draft note; a polite live save status with Try again. |
 | `.nd-save-blocked` (in `HomeDiscovery`) | The alert shown when a step change was held because the draft could not be saved: the buyer stays on the step, with Try again (save, then continue in the chosen direction). |
 | `Notice`, `LoadingFields` | Error / info / warm notices; skeleton while the draft opens. |
@@ -64,7 +70,7 @@ Every photograph is inspiration, never evidence: no image implies that a home ha
 |---|---|---|
 | Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Temporary, approved by the founder as the temporary Welcome image** (PR #215 review). The approved design shows a brick house in an arch; that photograph has not been delivered as a file, and this PR does not wait for it. No screenshot-extracted or unlicensed photograph is used. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
 | Home Profile hero | — | Not delivered (Work package C). |
-| Neighborhood settings (6) | — | Not delivered (Work package B). |
+| Neighborhood settings (6) | Line icons on oat tiles | **Fallback.** Not delivered as files; the Figma photographs are screenshot exports. A delivered photo replaces an icon without code changes beyond the catalog entry. |
 | 33 property presets | 21 existing founder photos in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 12 needed | See `catalog.md` §3.5. The Figma shows photographs for all 33, but only as screenshot exports, which are too low-resolution to ship and carry no licensing record. |
 
 The 12 presets still needing photography: Windows overlooking the yard, Playroom, Mudroom (gated), Walk-in closet, Full basement, Single-floor living, ADA accessibility, A spacious open lawn, A waterfront setting, Original architectural details, Hardwood floors, Exposed brick or beams.
@@ -75,6 +81,7 @@ The 12 presets still needing photography: Windows overlooking the yard, Playroom
 npx next dev -p 3000
 node scripts/visual/discovery-screens.mjs http://localhost:3000 docs/home-discovery-v9/screenshots
 node scripts/visual/discovery-e2e.mjs http://localhost:3000
+node scripts/visual/discovery-journey-e2e.mjs http://localhost:3000
 ```
 
 The screenshot script captures 320, 375, 390, 430, 768 and 1280px and fails on horizontal overflow or any target under 44px. Set `PLAYWRIGHT_CHROMIUM` to a local Chromium when the pinned Playwright's own build is not installed.

@@ -331,3 +331,41 @@ export function gatedPresets() {
 export function presetsNeedingSupport() {
   return HOME_DISCOVERY_PRESETS.filter((entry) => entry.needs.length > 0);
 }
+
+/* ------------------------------ Step 2: Neighborhood ----------------------------- */
+
+// The kinds of place a buyer could see themselves living (the approved Step 2
+// grid). Stored as unscored context (priorities.discoveryContext
+// .neighborhoodSettings), never as Match criteria: a buyer may pick several,
+// and scoring each one as its own requirement would count every home as
+// missing all but one of them. Nothing answers them on a home today, and no
+// setting is ever inferred. "Lakeside / waterfront" is context too, distinct
+// from the scored preset "A waterfront setting" (location:Waterfront) on
+// Step 5, so nothing is counted twice. Photography is not delivered yet: each
+// setting has an icon fallback (docs/home-discovery-v9/design-system.md §4).
+export const NEIGHBORHOOD_SETTINGS = Object.freeze([
+  Object.freeze({ key: 'small_town', label: 'Small town', icon: 'Store' }),
+  Object.freeze({ key: 'suburban', label: 'Suburban', icon: 'House' }),
+  Object.freeze({ key: 'urban', label: 'Urban', icon: 'Building2' }),
+  Object.freeze({ key: 'rural', label: 'Rural', icon: 'Tractor' }),
+  Object.freeze({ key: 'lakeside', label: 'Lakeside / waterfront', icon: 'Waves' }),
+]);
+export const neighborhoodSetting = (key) => NEIGHBORHOOD_SETTINGS.find((entry) => entry.key === key) || null;
+
+// What a buyer would love to have nearby: general categories, stored as
+// unscored context (priorities.discoveryContext.nearbyAmenities, spec §5
+// decision 11). `shortLabel` is the approved phone wording; both name the same
+// key. A buyer's own amenity is kept as typed under a `custom:` key.
+export const NEARBY_AMENITIES = Object.freeze([
+  Object.freeze({ key: 'dining_nightlife', label: 'Restaurants and nightlife', shortLabel: 'Dining & nightlife' }),
+  Object.freeze({ key: 'markets_events', label: 'Farmers markets and community events', shortLabel: 'Markets & events' }),
+  Object.freeze({ key: 'parks_trails', label: 'Parks and walking trails', shortLabel: 'Parks & trails' }),
+  Object.freeze({ key: 'water', label: 'Lakes, rivers and beaches', shortLabel: 'Lakes, rivers & beaches' }),
+  Object.freeze({ key: 'groceries_errands', label: 'Groceries and everyday errands', shortLabel: 'Groceries & errands' }),
+  Object.freeze({ key: 'libraries_culture', label: 'Libraries and cultural spaces', shortLabel: 'Libraries & culture' }),
+  Object.freeze({ key: 'public_transit', label: 'Public transportation', shortLabel: 'Public transit' }),
+  Object.freeze({ key: 'playgrounds_family', label: 'Playgrounds and family activities', shortLabel: 'Playgrounds & family' }),
+  Object.freeze({ key: 'dog_parks_pets', label: 'Dog parks and pet-friendly spaces', shortLabel: 'Dog parks & pet spaces' }),
+]);
+export const CUSTOM_AMENITY_PREFIX = 'custom:';
+export const nearbyAmenity = (key) => NEARBY_AMENITIES.find((entry) => entry.key === key) || null;

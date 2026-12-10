@@ -8,7 +8,7 @@ import DiscoveryPreview from '@/components/discovery/DiscoveryPreview';
 // previews, which run NODE_ENV=production) always answer 404, as for
 // /dev/onboarding (the middleware also refuses /dev/ in production).
 //
-//   /dev/discovery?state=new|returning|cobuyer|error[&step=1..6]
+//   /dev/discovery?state=new|returning|conflict|cobuyer|error|savefail[&step=1..6]
 export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false } };
 

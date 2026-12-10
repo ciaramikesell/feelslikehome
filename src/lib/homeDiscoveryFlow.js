@@ -14,7 +14,7 @@
 //   • Back from Step 1 returns to the Welcome; Back from the Final review
 //     returns to Step 5. Every numbered step can be left with Skip for now.
 
-import { HOME_DISCOVERY_STEPS } from './homeDiscoveryCatalog.js';
+import { CUSTOM_AMENITY_PREFIX, HOME_DISCOVERY_STEPS, NEARBY_AMENITIES, neighborhoodSetting } from './homeDiscoveryCatalog.js';
 import { SQFT_PER_ACRE } from './lotSize.js';
 
 export const DISCOVERY_PATH = '/discovery';
@@ -189,3 +189,99 @@ export function collectionSummary(view) {
   if (!total) return { total, fresh, text: '0 features · Your picks will appear here' };
   return { total, fresh, text: `${total} ${total === 1 ? 'feature' : 'features'}${fresh ? ` · ${fresh} Fresh ${fresh === 1 ? 'Pick' : 'Picks'}` : ''}` };
 }
+
+/* ------------------------------- Step 2 location ------------------------------- */
+
+const normalizeText = (text) => String(text ?? '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').toLowerCase();
+
+// Typed text for "Something else" / "Add my own" → the amenity to add. Text
+// that names an approved amenity (either wording) selects that one; anything
+// else is kept exactly as typed under a custom key. Never interpreted.
+export function amenityForText(text) {
+  const label = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!label) return { error: 'Type the kind of place you’d like nearby.' };
+  const norm = normalizeText(label);
+  const known = NEARBY_AMENITIES.find((entry) => normalizeText(entry.label) === norm || normalizeText(entry.shortLabel) === norm);
+  if (known) return { amenity: { key: known.key, label: known.label } };
+  return { amenity: { key: `${CUSTOM_AMENITY_PREFIX}${norm}`.slice(0, 60), label } };
+}
+export const isCustomAmenity = (entry) => String(entry?.key || '').startsWith(CUSTOM_AMENITY_PREFIX);
+
+// Maximum driving time choices for an important destination. Stored as the
+// buyer's own private context only: no driving-time check runs yet, so these
+// never affect Match and are never shown as verified.
+export const DESTINATION_MINUTES = Object.freeze([10, 15, 20, 30, 45, 60, 90]);
+export const MAX_DESTINATIONS = 10;
+
+// The destination editor's fields → a destination, or the errors to show.
+export function parseDestinationInput({ label, address, maxDriveMinutes } = {}) {
+  const name = String(label ?? '').replace(/\s+/g, ' ').trim();
+  const place = String(address ?? '').replace(/\s+/g, ' ').trim();
+  const errors = {};
+  if (!name) errors.label = 'Give this place a name, like Work or Family.';
+  else if (name.length > 80) errors.label = 'Keep the name under 80 characters.';
+  if (!place) errors.address = 'Enter an address or place.';
+  else if (place.length > 300) errors.address = 'Keep the address under 300 characters.';
+  const minutes = maxDriveMinutes === '' || maxDriveMinutes == null ? null : Number(maxDriveMinutes);
+  if (minutes !== null && !DESTINATION_MINUTES.includes(minutes)) errors.maxDriveMinutes = 'Choose a driving time.';
+  if (Object.keys(errors).length) return { errors };
+  return { destination: { label: name, address: place, maxDriveMinutes: minutes } };
+}
+
+export const destinationSummary = (destination) => (destination.maxDriveMinutes
+  ? `${destination.label} within ${destination.maxDriveMinutes} minutes`
+  : destination.label);
+
+export const neighborhoodSettingLabels = (keys = []) => keys.map((key) => neighborhoodSetting(key)?.label).filter(Boolean);
+
+/* ------------------------------- Step 6 review ------------------------------- */
+
+const ESSENTIAL_UNITS = Object.freeze({
+  bedsMin: ['bed', 'beds'], bathsMin: ['bath', 'baths'], garageSpacesMin: ['car', 'cars'],
+});
+
+// One essential as the Final review shows it: "$650,000" · "Firm", "3 beds" ·
+// "Flexible", or "Not set" with no firmness. `entry` is a searchEssentialsView
+// entry ({ field, value, firm }).
+export function essentialReview(entry) {
+  const spec = essentialField(entry.field);
+  if (!spec || entry.value === '' || entry.value == null) return { field: entry.field, label: spec?.label || entry.field, display: 'Not set', firmness: null };
+  const shown = formatEssentialValue(entry.field, entry.value);
+  let display;
+  if (spec.kind === 'money') display = `$${shown}`;
+  else if (spec.kind === 'area' || spec.kind === 'lot') display = `${shown} sq ft`;
+  else {
+    const [one, many] = ESSENTIAL_UNITS[entry.field] || ['', ''];
+    display = `${shown} ${Number(entry.value) === 1 ? one : many}`.trim();
+  }
+  return { field: entry.field, label: spec.label, display, firmness: entry.firm ? 'Firm' : 'Flexible' };
+}
+
+const LEVEL_LABELS = Object.freeze({ must: 'Must Have', important: 'Important', nice: 'Nice to Have', dontcare: 'Not selected' });
+const GARAGE_LABELS = Object.freeze({ attached: 'Attached garage', detached: 'Detached garage', any: 'Attached or detached garage' });
+
+// How one side of a confirmation conflict reads to the buyer ("$650,000 ·
+// Firm", "Must Have", "Not in your collection"). `value` is the conflict's
+// `current` or `discovery` (planHomeDiscoveryConfirmation).
+export function conflictValueText(conflict, value) {
+  if (conflict.type === 'essential') {
+    if (!value || value.value === '') return 'Not set';
+    const review = essentialReview({ field: conflict.key, value: value.value, firm: value.tier === 'must' });
+    return `${review.display} · ${review.firmness}`;
+  }
+  if (conflict.type === 'garage') return GARAGE_LABELS[value] || 'Garage';
+  if (!value || value === 'dontcare') return conflict.type === 'neighborhood' ? 'Not selected' : 'Not in your collection';
+  return LEVEL_LABELS[value] || value;
+}
+
+/* ------------------------------ after confirmation ------------------------------ */
+
+// Where a buyer goes once Discovery is confirmed. Work package C connects the
+// permanent Home Profile here; until then the confirmed screen leads to the
+// buyer's homes, where Match already uses the confirmed preferences.
+export const DISCOVERY_COMPLETION = Object.freeze({
+  href: '/homes',
+  label: 'Go to my homes',
+  saveHomeHref: '/homes?add=1',
+});
+export const DISCOVERY_CONFIRMED_PARAM = 'confirmed';

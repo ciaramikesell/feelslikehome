@@ -36,7 +36,7 @@
 
 import {
   HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SPEC_VERSION, HOME_DISCOVERY_STEPS, HOME_COLLECTION_BUCKETS,
-  HOME_COLLECTION_POLICY, homeDiscoveryPreset, homeDiscoveryPresetsForStep, presetIdentityKey,
+  HOME_COLLECTION_POLICY, NEIGHBORHOOD_SETTINGS, homeDiscoveryPreset, homeDiscoveryPresetsForStep, presetIdentityKey,
 } from './homeDiscoveryCatalog.js';
 import {
   BUY_WHAT_MATTERS_GROUPS, HOME_PREFERENCE_CRITERIA, LOCATION_SUGGESTED, RETIRED_PURCHASE_BUILT_IN_KEYS,
@@ -181,6 +181,14 @@ function conflictingKeys(key) {
 
 const NEIGHBORHOOD_LABELS = new Set(LOCATION_SUGGESTED.map((item) => item.label));
 
+// Whether an identity belongs in the property-feature collection: every
+// features / exterior criterion, plus any V9 preset identity in another
+// category (A waterfront setting is location:Waterfront). Those presets are
+// collection items, never neighborhood settings.
+const isPresetKey = (key) => PRESETS_BY_KEY.has(key);
+const isCollectionIdentity = (categoryKey, label) => COLLECTION_CATEGORIES.includes(categoryKey) || isPresetKey(keyOf(categoryKey, label));
+const NEIGHBORHOOD_SETTING_KEYS = NEIGHBORHOOD_SETTINGS.map((entry) => entry.key);
+
 function garageTypesFromPreference(preference) {
   return preference === 'attached' || preference === 'detached' ? [preference] : [...GARAGE_TYPES];
 }
@@ -210,7 +218,7 @@ function basisFrom(priorities) {
     value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || ESSENTIAL_ABSENT_TIER[field] || 'dontcare',
   }]));
   const neighborhood = Object.fromEntries(Object.entries(priorities.location?.tiers || {})
-    .filter(([label, tier]) => levelOf(tier) && !retiredKeyFor('location', label)));
+    .filter(([label, tier]) => levelOf(tier) && !retiredKeyFor('location', label) && !isPresetKey(keyOf('location', label))));
   return { essentials, neighborhood };
 }
 
@@ -250,7 +258,7 @@ export function createHomeDiscoveryDraft(confirmedRaw = null) {
   const { priorities, selections } = confirmedSelections(confirmedRaw);
   const draft = emptyDraft();
   draft.basis = basisFrom(priorities);
-  selections.filter((item) => COLLECTION_CATEGORIES.includes(item.categoryKey)).forEach((selection) => {
+  selections.filter((item) => isCollectionIdentity(item.categoryKey, item.label)).forEach((selection) => {
     draft.seq = nextSeq(draft);
     draft.collection[selection.key] = seededItem(selection, priorities, draft.seq);
   });
@@ -269,7 +277,7 @@ function emptyDraft() {
     removed: {},
     retiredReplacements: {},
     essentials: {},
-    location: { neighborhood: {}, neighborhoodNoPreference: false, amenitiesNoPreference: false },
+    location: { neighborhood: {}, neighborhoodNoPreference: false, settingsNoPreference: false, amenitiesNoPreference: false },
     basis: { essentials: {}, neighborhood: {} },
   };
 }
@@ -297,7 +305,7 @@ export function normalizeHomeDiscoveryDraft(raw) {
   if (raw.progress && validStep(step)) draft.progress.step = step;
   if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.map(currentStep).filter(validStep))].sort((a, b) => a - b);
   ANSWER_KEYS.forEach((key) => { if (typeof raw.answers?.[key] === 'string') draft.answers[key] = cleanText(raw.answers[key], 60); });
-  const validItem = (item) => item && typeof item === 'object' && COLLECTION_CATEGORIES.includes(item.categoryKey)
+  const validItem = (item) => item && typeof item === 'object' && isCollectionIdentity(item.categoryKey, item.label)
     && typeof item.label === 'string' && item.label && item.key === keyOf(item.categoryKey, item.label)
     && COLLECTION_BUCKET_KEYS.includes(item.bucket);
   const copyItem = (item) => ({
@@ -339,6 +347,8 @@ export function normalizeHomeDiscoveryDraft(raw) {
   Object.entries(raw.basis?.neighborhood || {}).forEach(([label, tier]) => { if (levelOf(tier)) draft.basis.neighborhood[label] = tier; });
   draft.location.neighborhoodNoPreference = raw.location?.neighborhoodNoPreference === true;
   draft.location.amenitiesNoPreference = raw.location?.amenitiesNoPreference === true;
+  draft.location.settingsNoPreference = raw.location?.settingsNoPreference === true;
+  if (raw.location && Object.hasOwn(raw.location, 'settings')) draft.location.settings = normalizeSettings(raw.location.settings);
   if (raw.location && Object.hasOwn(raw.location, 'searchAreas')) draft.location.searchAreas = normalizeSearchAreas(raw.location.searchAreas);
   if (raw.location && Object.hasOwn(raw.location, 'nearbyAmenities')) draft.location.nearbyAmenities = normalizeAmenities(raw.location.nearbyAmenities);
   if (raw.location && Object.hasOwn(raw.location, 'importantDestinations')) draft.location.importantDestinations = normalizeDestinations(raw.location.importantDestinations);
@@ -354,7 +364,7 @@ export function normalizeHomeDiscoveryDraft(raw) {
 export function rebaseHomeDiscoveryDraft(rawDraft, confirmedRaw) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const { priorities, selections } = confirmedSelections(confirmedRaw);
-  const current = new Map(selections.filter((item) => COLLECTION_CATEGORIES.includes(item.categoryKey)).map((item) => [item.key, item]));
+  const current = new Map(selections.filter((item) => isCollectionIdentity(item.categoryKey, item.label)).map((item) => [item.key, item]));
   Object.values(draft.collection).forEach((item) => {
     const confirmed = current.get(item.key);
     if (item.origin === 'confirmed' && !isCollectionItemChanged(item)) {
@@ -722,6 +732,7 @@ export function setNeighborhoodPreference(rawDraft, label, { selected, tier = nu
   if (!NEIGHBORHOOD_LABELS.has(label) && !confirmedLabels.has(label) && !draft.basis.neighborhood[label]) fail(DRAFT_ERRORS.INVALID_VALUE, `${label} is not a neighborhood setting`);
   const retired = retiredKeyFor('location', label);
   if (retired) failRetired(retired);
+  if (isPresetKey(keyOf('location', label))) fail(DRAFT_ERRORS.INVALID_VALUE, `${label} is a Home Collection feature, not a neighborhood setting`);
   if (typeof selected !== 'boolean') fail(DRAFT_ERRORS.INVALID_VALUE, 'selected is true or false');
   if (tier !== null && !PRIORITY_LEVELS.includes(tier)) fail(DRAFT_ERRORS.INVALID_BUCKET, `Unknown level ${tier}`);
   return {
@@ -750,7 +761,7 @@ export function setNeighborhoodNoPreference(rawDraft, on, confirmedRaw = null) {
 export function neighborhoodView(rawDraft, confirmedRaw) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const tiers = normalizePriorities(confirmedRaw || {}).location?.tiers || {};
-  const labels = [...new Set([...NEIGHBORHOOD_LABELS, ...Object.keys(tiers).filter((label) => levelOf(tiers[label]) && !retiredKeyFor('location', label))])];
+  const labels = [...new Set([...NEIGHBORHOOD_LABELS, ...Object.keys(tiers).filter((label) => levelOf(tiers[label]) && !retiredKeyFor('location', label) && !isPresetKey(keyOf('location', label)))])];
   const settings = labels.map((label) => {
     const entry = draft.location.neighborhood[label];
     const confirmedTier = levelOf(tiers[label]);
@@ -796,6 +807,50 @@ export function setAmenitiesNoPreference(rawDraft, on) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   if (!on) return { ...draft, location: { ...draft.location, amenitiesNoPreference: false } };
   return { ...draft, location: { ...draft.location, nearbyAmenities: [], amenitiesNoPreference: true } };
+}
+
+function normalizeSettings(raw) {
+  const chosen = new Set((Array.isArray(raw) ? raw : []).filter((key) => typeof key === 'string'));
+  return NEIGHBORHOOD_SETTING_KEYS.filter((key) => chosen.has(key));
+}
+
+// Step 2's neighborhood settings (Small town, Suburban, …): the kinds of place
+// the buyer could see themselves living. Unscored context, stored at
+// confirmation in discoveryContext.neighborhoodSettings; several may be
+// chosen. `keys` is the full list now chosen. Choosing any ends "No preference".
+export function setNeighborhoodSettings(rawDraft, keys) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const settings = normalizeSettings(keys);
+  return { ...draft, location: { ...draft.location, settings, settingsNoPreference: settings.length ? false : draft.location.settingsNoPreference } };
+}
+
+// "No preference" for neighborhood settings, exclusive with choosing any:
+// on clears the chosen settings (an explicit buyer action); off writes nothing.
+export function setNeighborhoodSettingsNoPreference(rawDraft, on) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  if (!on) return { ...draft, location: { ...draft.location, settingsNoPreference: false } };
+  return { ...draft, location: { ...draft.location, settings: [], settingsNoPreference: true } };
+}
+
+// What Step 2 and the Final review show: the draft's answer where the buyer
+// gave one, otherwise what they confirmed before (a returning buyer), plus
+// their own private destinations. `privateContext` is the participant's own
+// home_discovery_private_context ({ importantDestinations }), never anyone else's.
+export function discoveryLocationView(rawDraft, confirmedRaw, privateContext = null) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const context = normalizePriorities(confirmedRaw || {}).discoveryContext || {};
+  const settings = draft.location.settings !== undefined ? draft.location.settings : normalizeSettings(context.neighborhoodSettings);
+  const amenities = draft.location.nearbyAmenities !== undefined ? draft.location.nearbyAmenities : normalizeAmenities(context.nearbyAmenities);
+  const destinations = draft.location.importantDestinations !== undefined
+    ? draft.location.importantDestinations
+    : normalizeDestinations(privateContext?.importantDestinations);
+  return {
+    settings,
+    settingsNoPreference: draft.location.settingsNoPreference,
+    amenities,
+    amenitiesNoPreference: draft.location.amenitiesNoPreference,
+    destinations,
+  };
 }
 
 // Important destinations: names and addresses are private personal context.
@@ -969,6 +1024,10 @@ export function planHomeDiscoveryConfirmation(rawDraft, confirmedRaw) {
   if (draft.location.searchAreas !== undefined) {
     priorities = { ...priorities, searchAreas: draft.location.searchAreas };
     record({ type: 'location', key: 'searchAreas' });
+  }
+  if (draft.location.settings !== undefined) {
+    priorities = { ...priorities, discoveryContext: { ...(priorities.discoveryContext || {}), neighborhoodSettings: draft.location.settings } };
+    record({ type: 'location', key: 'neighborhoodSettings' });
   }
   if (draft.location.nearbyAmenities !== undefined) {
     priorities = { ...priorities, discoveryContext: { ...(priorities.discoveryContext || {}), nearbyAmenities: draft.location.nearbyAmenities } };
