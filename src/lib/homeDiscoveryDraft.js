@@ -1,0 +1,967 @@
+// Home Discovery V9.0 — the private Discovery draft and the Home Collection.
+//
+// Pure, React-free and storage-free. Every function takes a draft (and, where
+// needed, the participant's CONFIRMED priorities document) and returns a new
+// value; nothing here reads or writes the database, and nothing here changes
+// Match. Persistence is src/lib/supabase/homeDiscoveryDrafts.js; the draft is
+// stored in public.home_discovery_drafts, visible only to its participant.
+//
+// Dormant: nothing in the app imports this module while FLH_HOME_DISCOVERY_V9
+// is off (test/home-discovery-v9-catalog.test.js pins that).
+//
+// Rules (docs/home-discovery-v9/spec-v9.0.md §3, catalog HOME_COLLECTION_POLICY,
+// docs/home-discovery-v9/drafts-and-collection.md):
+//   • A newly selected feature enters Fresh Picks. The buyer may move any item
+//     to Must Have, Important or Nice to Have at any time; sorting is optional.
+//   • Priorities the buyer already confirmed appear already sorted, and
+//     Discovery never lowers, raises or removes them on its own: only what the
+//     buyer explicitly changed during Discovery is written at confirmation.
+//     Everything else in the confirmed document — including edits made in My
+//     Search while the draft was open — is kept.
+//   • At confirmation, Fresh Picks become Important; explicit levels are kept;
+//     an entered firm numeric limit is Must Have. Nothing is ever demoted
+//     except by an explicit buyer action (relaxFirmRequirement, a move, a
+//     removal, a deselection or "No preference").
+//   • Skipping a question, or never selecting a feature, writes nothing. A
+//     deselection or removal is "not selected" ('dontcare'), never a negative
+//     preference, and nothing is ever inferred from anything else.
+//   • If something the buyer changed in Discovery was also changed elsewhere
+//     after the draft started, confirmation is blocked until the buyer
+//     resolves it (resolveConfirmationConflict): nothing silently overwrites a
+//     competing edit.
+//   • Important destinations are private: they never enter the confirmed
+//     document (which co-buyers and Realtors can read) and never affect Match.
+//   • The draft never reaches Match before confirmation: Match reads only the
+//     confirmed document, which this module never mutates in place.
+
+import {
+  HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SPEC_VERSION, HOME_DISCOVERY_STEPS, HOME_COLLECTION_BUCKETS,
+  HOME_COLLECTION_POLICY, homeDiscoveryPreset, homeDiscoveryPresetsForStep, presetIdentityKey,
+} from './homeDiscoveryCatalog.js';
+import {
+  BUY_WHAT_MATTERS_GROUPS, HOME_PREFERENCE_CRITERIA, LOCATION_SUGGESTED, RETIRED_PURCHASE_BUILT_IN_KEYS,
+  criterionDisplayLabel, normalizePriorities,
+} from './constants.js';
+import { addCriterion, moveCriterion, priorityLevels, PRIORITY_LEVELS } from './searchProfile.js';
+import { normalizeSearchIntent, prioritiesForExplicitSave } from './searchIntent.js';
+import { normalizeSearchAreas } from './searchAreas.js';
+
+export const HOME_DISCOVERY_DRAFT_VERSION = 1;
+
+export const FRESH_PICKS = 'fresh_picks';
+export const COLLECTION_BUCKET_KEYS = Object.freeze(HOME_COLLECTION_BUCKETS.map((bucket) => bucket.key));
+// Where the buyer may move an item. Fresh Picks is only where a new pick lands.
+export const MOVABLE_BUCKETS = Object.freeze([...HOME_COLLECTION_POLICY.prioritizeDuringOnboarding]);
+// Property features only; neighborhood settings are kept separately (location).
+export const COLLECTION_CATEGORIES = Object.freeze(['features', 'exterior']);
+export const MAX_UNDO = 20;
+
+// The numerical search essentials on Screen 1, each on its existing storage in
+// the confirmed document ({ value, tier }) and scored exactly as today.
+export const SEARCH_ESSENTIALS = Object.freeze({
+  budget: Object.freeze({ key: 'budget', label: 'Budget', decimals: false }),
+  bedsMin: Object.freeze({ key: 'bedsMin', label: 'Bedrooms', decimals: false }),
+  bathsMin: Object.freeze({ key: 'bathsMin', label: 'Bathrooms', decimals: true }),
+  sqftTarget: Object.freeze({ key: 'sqftTarget', label: 'Square feet', decimals: false }),
+  lotSizeTarget: Object.freeze({ key: 'lotSizeTarget', label: 'Lot size', decimals: true }),
+});
+
+// Numbers Screen 1 might ask that no existing preference can hold. Recorded so
+// they are accounted for, and refused rather than stored under an invented
+// criterion. Garage capacity: the one garage criterion, exterior:Garage, is a
+// Yes / No "has a garage" (plus its Attached / Detached qualifier). Both
+// scorers read homes.garage_spaces only as presence (more than 0 spaces, or
+// 0 / "none" for no garage; garageReading in homeFactCriteria.js and the
+// co-buyer Compare scorer). There is no stored minimum and no count
+// comparison, so "at least N spaces" for N ≥ 2 cannot be scored without a new
+// criterion and a JS = SQL parity migration. "Any garage" is already the
+// Attached / Detached garage presets on Screen 4.
+export const UNSUPPORTED_ESSENTIALS = Object.freeze({
+  garageSpaces: Object.freeze({
+    key: 'garageSpaces',
+    label: 'Garage capacity',
+    reason: 'No existing preference stores a minimum number of garage spaces; exterior:Garage is presence only (garage spaces > 0) in both Match scorers.',
+  }),
+});
+
+// Retired purchase identities (silently ignored by both scorers) whose exact
+// current replacement the V9 catalog defines: same feature, new identity
+// ("a new identity is used instead", catalog.md §3.1). Nothing else is ever
+// treated as equivalent: features:Pantry is not a walk-in pantry,
+// features:Basement is not a full basement, homeFeel:Natural Light is not
+// large windows.
+export const RETIRED_CANONICAL_EQUIVALENTS = Object.freeze({
+  'features:Walk-In Closet': 'lifestyle.walk-in-closet',
+  'features:Hardwood Floors': 'architectural.hardwood-floors',
+});
+
+export const MAX_NEARBY_AMENITIES = 30;
+export const MAX_IMPORTANT_DESTINATIONS = 10;
+const ANSWER_KEYS = Object.freeze(['participation', 'realtorInvolvement']);
+
+export const DRAFT_ERRORS = Object.freeze({
+  UNKNOWN_PRESET: 'unknown_preset',
+  GATED: 'gated',
+  RETIRED_IDENTITY: 'retired_identity',
+  CONFLICTING_CHOICE: 'conflicting_choice',
+  NOT_IN_COLLECTION: 'not_in_collection',
+  INVALID_BUCKET: 'invalid_bucket',
+  INVALID_VALUE: 'invalid_value',
+  UNSUPPORTED_ESSENTIAL: 'unsupported_essential',
+  NOTHING_TO_UNDO: 'nothing_to_undo',
+  NOT_HOME_BUY: 'not_home_buy',
+  NO_SUCH_CONFLICT: 'no_such_conflict',
+});
+
+export class HomeDiscoveryDraftError extends Error {
+  constructor(code, message, details = null) {
+    super(message || code);
+    this.name = 'HomeDiscoveryDraftError';
+    this.code = code;
+    this.details = details;
+  }
+}
+const fail = (code, message, details) => { throw new HomeDiscoveryDraftError(code, message, details); };
+
+/* --------------------------------- helpers -------------------------------- */
+
+const keyOf = (categoryKey, label) => `${categoryKey}:${label}`;
+// Exact-meaning comparison only: case, curly quotes, repeated spaces and a
+// trailing full stop. Nothing semantic ("pantry" never matches "Walk-in pantry").
+export const normalizeLabel = (text) => String(text ?? '')
+  .replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').toLowerCase();
+const cleanText = (text, max) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const sameSet = (a = [], b = []) => a.length === b.length && a.every((value) => b.includes(value));
+const GARAGE_KEY = 'exterior:Garage';
+const GARAGE_TYPES = Object.freeze(['attached', 'detached']);
+const RETIRED_KEYS = new Set(RETIRED_PURCHASE_BUILT_IN_KEYS);
+// Retired identities compared without case or spacing: a variant of a retired
+// identity is never (re)introduced (catalog.md §1).
+const RETIRED_BY_NORMALIZED = new Map(RETIRED_PURCHASE_BUILT_IN_KEYS.map((key) => {
+  const [categoryKey, ...rest] = key.split(':');
+  return [`${categoryKey}:${normalizeLabel(rest.join(':'))}`, key];
+}));
+const retiredKeyFor = (categoryKey, label) => RETIRED_BY_NORMALIZED.get(`${categoryKey}:${normalizeLabel(label)}`) || null;
+
+const PRESETS_BY_KEY = HOME_DISCOVERY_PRESETS.reduce((map, preset) => {
+  const key = presetIdentityKey(preset);
+  map.set(key, [...(map.get(key) || []), preset]);
+  return map;
+}, new Map());
+
+// Canonical identities a typed custom feature is deduplicated against, in
+// priority order: the V9 presets (by V9 wording or stored label), then the
+// existing Home to Buy catalog and Home Preferences. Exact normalized match only.
+const CANONICAL_LOOKUP = (() => {
+  const lookup = new Map();
+  const add = (text, entry) => { const norm = normalizeLabel(text); if (norm && !lookup.has(norm)) lookup.set(norm, entry); };
+  HOME_DISCOVERY_PRESETS.forEach((preset) => {
+    add(preset.label, { preset });
+    if (!preset.qualifier) add(preset.identity.label, { preset });
+  });
+  [...BUY_WHAT_MATTERS_GROUPS.flatMap(([, items]) => items), ...Object.values(HOME_PREFERENCE_CRITERIA)]
+    .filter((entry) => COLLECTION_CATEGORIES.includes(entry.categoryKey))
+    .forEach((entry) => add(entry.label, { identity: { categoryKey: entry.categoryKey, label: entry.label, kind: entry.kind || 'check' } }));
+  // A retired label whose exact replacement exists selects the replacement.
+  Object.entries(RETIRED_CANONICAL_EQUIVALENTS).forEach(([retiredKey, presetId]) => add(retiredKey.split(':')[1], { preset: homeDiscoveryPreset(presetId) }));
+  return lookup;
+})();
+
+// Fenced and unfenced yards cannot both be wanted (same rule as My Search).
+const FENCED_KEYS = [HOME_PREFERENCE_CRITERIA.fencedYard, HOME_PREFERENCE_CRITERIA.privacyFence].map((c) => keyOf(c.categoryKey, c.label));
+const UNFENCED_KEY = keyOf(HOME_PREFERENCE_CRITERIA.unfencedYard.categoryKey, HOME_PREFERENCE_CRITERIA.unfencedYard.label);
+function conflictingKeys(key) {
+  if (key === UNFENCED_KEY) return FENCED_KEYS;
+  if (FENCED_KEYS.includes(key)) return [UNFENCED_KEY];
+  return [];
+}
+
+const NEIGHBORHOOD_LABELS = new Set(LOCATION_SUGGESTED.map((item) => item.label));
+
+function garageTypesFromPreference(preference) {
+  return preference === 'attached' || preference === 'detached' ? [preference] : [...GARAGE_TYPES];
+}
+function garagePreferenceFromTypes(types) {
+  return types.length === 1 ? types[0] : 'any';
+}
+
+function nextSeq(draft) {
+  return (draft.seq || 0) + 1;
+}
+
+const levelOf = (tier) => (PRIORITY_LEVELS.includes(tier) ? tier : null);
+
+function confirmedSelections(confirmedRaw) {
+  const priorities = normalizePriorities(confirmedRaw || {});
+  const all = priorityLevels(priorities).flatMap((level) => level.items);
+  const sourceOf = (categoryKey, label) => (priorities[categoryKey]?.customItems || []).find((entry) => entry.label === label)?.source;
+  const selections = all.filter((item) => !item.legacy)
+    .map((item) => ({ ...item, source: sourceOf(item.categoryKey, item.label) === 'custom' ? 'custom' : 'catalog' }));
+  return { priorities, selections, legacy: all.filter((item) => item.legacy) };
+}
+
+// What the confirmed document said when the draft started (or was last
+// brought up to date), for the fields Discovery edits outside the collection.
+function basisFrom(priorities) {
+  const essentials = Object.fromEntries(Object.keys(SEARCH_ESSENTIALS).map((field) => [field, {
+    value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || 'dontcare',
+  }]));
+  const neighborhood = Object.fromEntries(Object.entries(priorities.location?.tiers || {})
+    .filter(([label, tier]) => levelOf(tier) && !retiredKeyFor('location', label)));
+  return { essentials, neighborhood };
+}
+
+function seededItem(selection, priorities, seq) {
+  const item = {
+    key: selection.key,
+    categoryKey: selection.categoryKey,
+    label: selection.label,
+    kind: selection.kind || 'check',
+    source: selection.source,
+    presetIds: (PRESETS_BY_KEY.get(selection.key) || []).map((preset) => preset.id),
+    origin: 'confirmed',
+    baseTier: selection.tier,
+    bucket: selection.tier,
+    seq,
+  };
+  if (selection.key === GARAGE_KEY) {
+    item.garageTypes = garageTypesFromPreference(priorities.exterior?.garagePreference);
+    item.baseGarageTypes = [...item.garageTypes];
+  }
+  return item;
+}
+
+// True when the buyer changed this item during Discovery (or it is new).
+export function isCollectionItemChanged(item) {
+  if (item.origin !== 'confirmed') return true;
+  if (item.bucket !== item.baseTier) return true;
+  return item.key === GARAGE_KEY && !sameSet(item.garageTypes, item.baseGarageTypes);
+}
+
+/* ------------------------------ create / load ----------------------------- */
+
+// A new draft for a participant, seeded from their confirmed document so the
+// priorities they already set appear already sorted. A brand-new buyer (no
+// document) starts empty.
+export function createHomeDiscoveryDraft(confirmedRaw = null) {
+  const { priorities, selections } = confirmedSelections(confirmedRaw);
+  const draft = emptyDraft();
+  draft.basis = basisFrom(priorities);
+  selections.filter((item) => COLLECTION_CATEGORIES.includes(item.categoryKey)).forEach((selection) => {
+    draft.seq = nextSeq(draft);
+    draft.collection[selection.key] = seededItem(selection, priorities, draft.seq);
+  });
+  return normalizeHomeDiscoveryDraft(draft);
+}
+
+function emptyDraft() {
+  return {
+    version: HOME_DISCOVERY_DRAFT_VERSION,
+    specVersion: HOME_DISCOVERY_SPEC_VERSION,
+    experience: 'home_buy',
+    seq: 0,
+    progress: { step: HOME_DISCOVERY_STEPS[0].number, visited: [HOME_DISCOVERY_STEPS[0].number] },
+    answers: {},
+    collection: {},
+    removed: {},
+    retiredReplacements: {},
+    essentials: {},
+    location: { neighborhood: {}, neighborhoodNoPreference: false, amenitiesNoPreference: false },
+    basis: { essentials: {}, neighborhood: {} },
+  };
+}
+
+function normalizeEssentialEntry(field, entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const next = {};
+  if (typeof entry.value === 'string') { try { next.value = essentialValue(field, entry.value); } catch { /* dropped */ } }
+  if (entry.firm === true) next.firm = true;
+  else if (entry.relaxed === true) next.relaxed = true;
+  return Object.keys(next).length ? next : null;
+}
+
+// Defensive read of a stored draft: unknown keys, malformed entries and
+// out-of-range values are dropped, never interpreted. Returns a fresh object.
+export function normalizeHomeDiscoveryDraft(raw) {
+  const draft = emptyDraft();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return draft;
+  draft.seq = Number.isInteger(raw.seq) && raw.seq >= 0 ? raw.seq : 0;
+  const validStep = (step) => HOME_DISCOVERY_STEPS.some((entry) => entry.number === step);
+  if (raw.progress && validStep(raw.progress.step)) draft.progress.step = raw.progress.step;
+  if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.filter(validStep))].sort((a, b) => a - b);
+  ANSWER_KEYS.forEach((key) => { if (typeof raw.answers?.[key] === 'string') draft.answers[key] = cleanText(raw.answers[key], 60); });
+  const validItem = (item) => item && typeof item === 'object' && COLLECTION_CATEGORIES.includes(item.categoryKey)
+    && typeof item.label === 'string' && item.label && item.key === keyOf(item.categoryKey, item.label)
+    && COLLECTION_BUCKET_KEYS.includes(item.bucket);
+  const copyItem = (item) => ({
+    key: item.key, categoryKey: item.categoryKey, label: item.label, kind: item.kind === 'rating' ? 'rating' : 'check',
+    source: item.source === 'custom' ? 'custom' : 'catalog',
+    presetIds: Array.isArray(item.presetIds) ? item.presetIds.filter((id) => homeDiscoveryPreset(id)) : [],
+    origin: item.origin === 'confirmed' ? 'confirmed' : 'new',
+    baseTier: levelOf(item.baseTier),
+    bucket: item.bucket,
+    seq: Number.isInteger(item.seq) ? item.seq : 0,
+    ...(item.key === GARAGE_KEY ? {
+      garageTypes: (Array.isArray(item.garageTypes) ? item.garageTypes : []).filter((type) => GARAGE_TYPES.includes(type)),
+      baseGarageTypes: (Array.isArray(item.baseGarageTypes) ? item.baseGarageTypes : []).filter((type) => GARAGE_TYPES.includes(type)),
+    } : {}),
+  });
+  Object.values(raw.collection || {}).filter(validItem).forEach((item) => {
+    const copy = copyItem(item);
+    if (copy.origin === 'confirmed' && !copy.baseTier) return;
+    if (RETIRED_KEYS.has(copy.key)) return;
+    draft.collection[copy.key] = copy;
+  });
+  Object.values(raw.removed || {}).forEach((entry) => {
+    if (!validItem(entry?.item) || draft.collection[entry.item.key]) return;
+    draft.removed[entry.item.key] = { item: copyItem(entry.item), seq: Number.isInteger(entry.seq) ? entry.seq : 0 };
+  });
+  Object.entries(raw.retiredReplacements || {}).forEach(([retiredKey, presetId]) => {
+    if (RETIRED_CANONICAL_EQUIVALENTS[retiredKey] === presetId) draft.retiredReplacements[retiredKey] = presetId;
+  });
+  Object.keys(SEARCH_ESSENTIALS).forEach((field) => {
+    const entry = normalizeEssentialEntry(field, raw.essentials?.[field]);
+    if (entry) draft.essentials[field] = entry;
+    const base = raw.basis?.essentials?.[field];
+    if (base && typeof base.value === 'string' && typeof base.tier === 'string') draft.basis.essentials[field] = { value: base.value, tier: base.tier };
+  });
+  Object.entries(raw.location?.neighborhood || {}).forEach(([label, entry]) => {
+    if (!entry || typeof entry.selected !== 'boolean' || !label || retiredKeyFor('location', label)) return;
+    draft.location.neighborhood[label] = { selected: entry.selected, tier: entry.selected ? levelOf(entry.tier) : null };
+  });
+  Object.entries(raw.basis?.neighborhood || {}).forEach(([label, tier]) => { if (levelOf(tier)) draft.basis.neighborhood[label] = tier; });
+  draft.location.neighborhoodNoPreference = raw.location?.neighborhoodNoPreference === true;
+  draft.location.amenitiesNoPreference = raw.location?.amenitiesNoPreference === true;
+  if (raw.location && Object.hasOwn(raw.location, 'searchAreas')) draft.location.searchAreas = normalizeSearchAreas(raw.location.searchAreas);
+  if (raw.location && Object.hasOwn(raw.location, 'nearbyAmenities')) draft.location.nearbyAmenities = normalizeAmenities(raw.location.nearbyAmenities);
+  if (raw.location && Object.hasOwn(raw.location, 'importantDestinations')) draft.location.importantDestinations = normalizeDestinations(raw.location.importantDestinations);
+  return draft;
+}
+
+// Brings a resumed draft up to date with the confirmed document, for display:
+// whatever the buyer has not touched in Discovery follows the confirmed
+// document (an edit made in My Search meanwhile shows), and newly confirmed
+// priorities appear already sorted. The buyer's own Discovery changes are
+// never undone, and their basis is kept so a competing edit stays visible as a
+// conflict (planHomeDiscoveryConfirmation).
+export function rebaseHomeDiscoveryDraft(rawDraft, confirmedRaw) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const { priorities, selections } = confirmedSelections(confirmedRaw);
+  const current = new Map(selections.filter((item) => COLLECTION_CATEGORIES.includes(item.categoryKey)).map((item) => [item.key, item]));
+  Object.values(draft.collection).forEach((item) => {
+    const confirmed = current.get(item.key);
+    if (item.origin === 'confirmed' && !isCollectionItemChanged(item)) {
+      if (confirmed) draft.collection[item.key] = seededItem(confirmed, priorities, item.seq);
+      else delete draft.collection[item.key];
+      return;
+    }
+    if (item.origin === 'new' && confirmed && item.bucket === FRESH_PICKS) {
+      // An unsorted pick now confirmed elsewhere is simply that existing priority.
+      draft.collection[item.key] = { ...seededItem(confirmed, priorities, item.seq), presetIds: [...new Set([...item.presetIds, ...seededItem(confirmed, priorities, item.seq).presetIds])] };
+    }
+  });
+  current.forEach((confirmed, key) => {
+    // A removed confirmed priority stays removed (the buyer's change). A new
+    // pick removed here but since confirmed elsewhere is an existing priority.
+    if (draft.collection[key] || draft.removed[key]?.item.origin === 'confirmed') return;
+    delete draft.removed[key];
+    draft.seq = nextSeq(draft);
+    draft.collection[key] = seededItem(confirmed, priorities, draft.seq);
+  });
+  const basis = basisFrom(priorities);
+  Object.keys(SEARCH_ESSENTIALS).forEach((field) => {
+    if (!draft.essentials[field] || !draft.basis.essentials[field]) draft.basis.essentials[field] = basis.essentials[field];
+  });
+  const neighborhoodBasis = {};
+  new Set([...Object.keys(basis.neighborhood), ...Object.keys(draft.basis.neighborhood)]).forEach((label) => {
+    const tier = draft.location.neighborhood[label] ? draft.basis.neighborhood[label] : basis.neighborhood[label];
+    if (tier) neighborhoodBasis[label] = tier;
+  });
+  draft.basis.neighborhood = neighborhoodBasis;
+  return normalizeHomeDiscoveryDraft(draft);
+}
+
+/* ---------------------------- Home Collection ops ---------------------------- */
+
+function withItem(draft, item) {
+  const removed = { ...draft.removed };
+  delete removed[item.key];
+  return { ...draft, collection: { ...draft.collection, [item.key]: item }, removed };
+}
+
+function assertNoConflict(draft, key) {
+  const clash = conflictingKeys(key).find((other) => draft.collection[other]);
+  if (clash) fail(DRAFT_ERRORS.CONFLICTING_CHOICE, `${key} cannot be chosen alongside ${clash}`);
+}
+
+function failRetired(retiredKey) {
+  const presetId = RETIRED_CANONICAL_EQUIVALENTS[retiredKey] || null;
+  const label = retiredKey.slice(retiredKey.indexOf(':') + 1);
+  fail(DRAFT_ERRORS.RETIRED_IDENTITY,
+    presetId
+      ? `“${label}” is now “${homeDiscoveryPreset(presetId).label}”.`
+      : `“${label}” is no longer a criterion Match can use, so it can’t be added. Describe the feature in other words to keep it as your own.`,
+    { retiredKey, equivalentPresetId: presetId });
+}
+
+// Restores a removed item exactly as it was (same level, same garage types).
+function restoreRemoved(draft, key) {
+  const entry = draft.removed[key];
+  assertNoConflict(draft, key);
+  return withItem(draft, { ...entry.item });
+}
+
+// Adds an identity to the collection. Already present: unchanged. Removed
+// earlier in this draft: restored as it was (a priority the buyer already
+// confirmed returns at its level, never demoted to Fresh Picks).
+function addIdentity(rawDraft, identity, { presetId = null, source = 'catalog', garageType = null, bucket = FRESH_PICKS } = {}) {
+  let draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const key = keyOf(identity.categoryKey, identity.label);
+  const retired = retiredKeyFor(identity.categoryKey, identity.label);
+  if (retired) failRetired(retired);
+  let existing = draft.collection[key];
+  if (!existing && draft.removed[key]) {
+    draft = restoreRemoved(draft, key);
+    existing = draft.collection[key];
+    // Choosing one garage type after removing the garage restores its level
+    // with just the type now chosen, not the types it had before.
+    if (garageType) {
+      existing = { ...existing, garageTypes: [garageType] };
+      draft = withItem(draft, existing);
+    }
+  }
+  if (existing) {
+    const presetIds = presetId && !existing.presetIds.includes(presetId) ? [...existing.presetIds, presetId] : existing.presetIds;
+    const garageTypes = garageType && !existing.garageTypes?.includes(garageType) ? [...(existing.garageTypes || []), garageType] : existing.garageTypes;
+    if (presetIds === existing.presetIds && garageTypes === existing.garageTypes) return draft;
+    return withItem(draft, { ...existing, presetIds, ...(garageTypes ? { garageTypes } : {}) });
+  }
+  assertNoConflict(draft, key);
+  const seq = nextSeq(draft);
+  const item = {
+    key, categoryKey: identity.categoryKey, label: identity.label, kind: identity.kind || 'check', source,
+    presetIds: presetId ? [presetId] : [], origin: 'new', baseTier: null, bucket, seq,
+    ...(key === GARAGE_KEY ? { garageTypes: garageType ? [garageType] : [...GARAGE_TYPES], baseGarageTypes: [] } : {}),
+  };
+  return withItem({ ...draft, seq }, item);
+}
+
+export function selectPreset(rawDraft, presetId) {
+  const preset = homeDiscoveryPreset(presetId);
+  if (!preset) fail(DRAFT_ERRORS.UNKNOWN_PRESET, `Unknown preset ${presetId}`);
+  if (preset.availability.status !== 'available') fail(DRAFT_ERRORS.GATED, preset.availability.reason);
+  return addIdentity(rawDraft, { ...preset.identity, kind: 'check' }, { presetId, garageType: preset.qualifier?.value || null });
+}
+
+// Deselecting a preset on its screen. For the two garage presets this removes
+// only that garage type; the Garage criterion itself leaves the collection
+// (undoably) when neither type remains.
+export function deselectPreset(rawDraft, presetId) {
+  const preset = homeDiscoveryPreset(presetId);
+  if (!preset) fail(DRAFT_ERRORS.UNKNOWN_PRESET, `Unknown preset ${presetId}`);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const key = presetIdentityKey(preset);
+  const item = draft.collection[key];
+  if (!item) return draft;
+  if (key === GARAGE_KEY && preset.qualifier) {
+    const garageTypes = (item.garageTypes || []).filter((type) => type !== preset.qualifier.value);
+    if (garageTypes.length) return withItem(draft, { ...item, garageTypes });
+  }
+  return removeCollectionItem(draft, key);
+}
+
+// A buyer's own feature. Text that exactly names a catalog feature (or one
+// already in the collection) selects that one instead of a duplicate; text
+// naming a retired identity with an exact replacement selects the
+// replacement; anything else is kept exactly as typed, enters Fresh Picks,
+// and is never interpreted.
+export function addCustomFeature(rawDraft, typedText, { categoryKey = 'features' } = {}) {
+  if (!COLLECTION_CATEGORIES.includes(categoryKey)) fail(DRAFT_ERRORS.INVALID_VALUE, `Custom features belong to ${COLLECTION_CATEGORIES.join(' or ')}`);
+  const label = cleanText(typedText, 80);
+  if (!label) fail(DRAFT_ERRORS.INVALID_VALUE, 'A custom feature needs a name');
+  const norm = normalizeLabel(label);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const inDraft = [...Object.values(draft.collection), ...Object.values(draft.removed).map((entry) => entry.item)]
+    .find((item) => normalizeLabel(item.label) === norm);
+  if (inDraft) {
+    // The same garage both ways: re-adding "Garage" keeps whichever types it has.
+    if (!draft.collection[inDraft.key]) return restoreRemoved(draft, inDraft.key);
+    return draft;
+  }
+  const canonical = CANONICAL_LOOKUP.get(norm);
+  if (canonical?.preset) {
+    // "Garage"-style text names the criterion, not one type: both types.
+    if (canonical.preset.qualifier) return addIdentity(draft, { ...canonical.preset.identity, kind: 'check' });
+    return selectPreset(draft, canonical.preset.id);
+  }
+  if (canonical?.identity) return addIdentity(draft, canonical.identity);
+  return addIdentity(draft, { categoryKey, label, kind: 'check' }, { source: 'custom' });
+}
+
+export function moveCollectionItem(rawDraft, key, bucket) {
+  if (!MOVABLE_BUCKETS.includes(bucket)) fail(DRAFT_ERRORS.INVALID_BUCKET, `Items move to ${MOVABLE_BUCKETS.join(', ')}`);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const item = draft.collection[key];
+  if (!item) fail(DRAFT_ERRORS.NOT_IN_COLLECTION, `${key} is not in the collection`);
+  return item.bucket === bucket ? draft : withItem(draft, { ...item, bucket });
+}
+
+export function removeCollectionItem(rawDraft, key) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const item = draft.collection[key];
+  if (!item) return draft;
+  const seq = nextSeq(draft);
+  const collection = { ...draft.collection };
+  delete collection[key];
+  // New picks are forgotten once they fall off the undo window; a removed
+  // confirmed priority is remembered until confirmation (it is a change).
+  const removed = { ...draft.removed, [key]: { item, seq } };
+  const undoable = Object.values(removed).sort((a, b) => b.seq - a.seq);
+  undoable.slice(MAX_UNDO).forEach((entry) => { if (entry.item.origin !== 'confirmed') delete removed[entry.item.key]; });
+  return { ...draft, seq, collection, removed };
+}
+
+// Undoes the most recent removal, or the removal of `key`.
+export function undoCollectionRemoval(rawDraft, key = null) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const entries = Object.values(draft.removed).sort((a, b) => b.seq - a.seq);
+  const target = key ? draft.removed[key] : entries[0];
+  if (!target || (!key && entries.indexOf(target) >= MAX_UNDO)) fail(DRAFT_ERRORS.NOTHING_TO_UNDO, 'Nothing to undo');
+  return restoreRemoved(draft, target.item.key);
+}
+
+/* ----------------------------- retired criteria ------------------------------ */
+
+// The buyer's confirmed selections that Match now ignores (retired purchase
+// built-ins), each with its exact replacement where the catalog defines one.
+// Shown so the buyer can choose to move to the replacement; never automatic.
+export function retiredSelectionsView(rawDraft, confirmedRaw) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  return confirmedSelections(confirmedRaw).legacy.map((item) => {
+    const presetId = RETIRED_CANONICAL_EQUIVALENTS[item.key] || null;
+    return {
+      key: item.key, label: item.label, tier: item.tier,
+      equivalent: presetId ? { presetId, label: homeDiscoveryPreset(presetId).label, key: presetIdentityKey(homeDiscoveryPreset(presetId)) } : null,
+      replaced: Boolean(draft.retiredReplacements[item.key]),
+    };
+  });
+}
+
+// The buyer explicitly moves a retired selection to its exact replacement: the
+// replacement joins the collection at the retired selection's level (or keeps
+// its own level if already chosen), and at confirmation the retired identity
+// is set to not selected. Refused when there is no exact replacement.
+export function adoptCanonicalEquivalent(rawDraft, retiredKey, confirmedRaw) {
+  const presetId = RETIRED_CANONICAL_EQUIVALENTS[retiredKey];
+  if (!presetId) fail(DRAFT_ERRORS.RETIRED_IDENTITY, `${retiredKey} has no exact current equivalent`, { retiredKey, equivalentPresetId: null });
+  const retired = confirmedSelections(confirmedRaw).legacy.find((item) => item.key === retiredKey);
+  if (!retired) fail(DRAFT_ERRORS.INVALID_VALUE, `${retiredKey} is not one of your selections`);
+  const preset = homeDiscoveryPreset(presetId);
+  let draft = normalizeHomeDiscoveryDraft(rawDraft);
+  if (!draft.collection[presetIdentityKey(preset)]) {
+    draft = addIdentity(draft, { ...preset.identity, kind: 'check' }, { presetId, bucket: levelOf(retired.tier) || FRESH_PICKS });
+  }
+  return { ...draft, retiredReplacements: { ...draft.retiredReplacements, [retiredKey]: presetId } };
+}
+
+/* ------------------------------- collection view ------------------------------ */
+
+// Presentation only: the V9 wording for a preset identity, the app's existing
+// display label otherwise, and a buyer's own feature exactly as typed.
+function collectionDisplayLabel(item) {
+  if (item.source === 'custom') return item.label;
+  const presets = PRESETS_BY_KEY.get(item.key) || [];
+  if (presets.length === 1) return presets[0].label;
+  return criterionDisplayLabel(item.categoryKey, item.label);
+}
+
+// The collection as shown beneath every screen: the four buckets, in order,
+// items in the order they were picked.
+export function homeCollectionView(rawDraft) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const items = Object.values(draft.collection).sort((a, b) => a.seq - b.seq);
+  return HOME_COLLECTION_BUCKETS.map((bucket) => ({
+    ...bucket,
+    items: items.filter((item) => item.bucket === bucket.key).map((item) => ({
+      key: item.key, label: item.label, displayLabel: collectionDisplayLabel(item), categoryKey: item.categoryKey, source: item.source, presetIds: item.presetIds,
+      origin: item.origin, garagePreference: item.key === GARAGE_KEY ? garagePreferenceFromTypes(item.garageTypes) : null,
+    })),
+  }));
+}
+
+export function lastRemovedItem(rawDraft) {
+  const entry = Object.values(normalizeHomeDiscoveryDraft(rawDraft).removed).sort((a, b) => b.seq - a.seq)[0];
+  return entry ? { key: entry.item.key, label: entry.item.label } : null;
+}
+
+// What a question screen shows when the buyer (re)visits it: each preset with
+// whether it is selected and where it currently sits in the collection.
+export function presetSelectionsForStep(rawDraft, step) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  return homeDiscoveryPresetsForStep(step).map((preset) => {
+    const item = draft.collection[presetIdentityKey(preset)];
+    const selected = Boolean(item) && (!preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value));
+    return { id: preset.id, label: preset.label, section: preset.section, available: preset.availability.status === 'available', selected, bucket: selected ? item.bucket : null };
+  });
+}
+
+/* ------------------------------ progress / answers ----------------------------- */
+
+export function setDiscoveryStep(rawDraft, step) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  if (!HOME_DISCOVERY_STEPS.some((entry) => entry.number === step)) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown step ${step}`);
+  return { ...draft, progress: { step, visited: [...new Set([...draft.progress.visited, step])].sort((a, b) => a - b) } };
+}
+
+// Screen 1 participation / Realtor involvement answers. Presentation only:
+// they steer the flow, are never written to the confirmed document, and never
+// trigger an invitation or anything else.
+export function setDiscoveryAnswers(rawDraft, answers = {}) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const next = { ...draft.answers };
+  ANSWER_KEYS.forEach((key) => {
+    if (!Object.hasOwn(answers, key)) return;
+    if (answers[key] == null || answers[key] === '') delete next[key];
+    else next[key] = cleanText(answers[key], 60);
+  });
+  return { ...draft, answers: next };
+}
+
+/* ------------------------------- search essentials ------------------------------ */
+
+function essentialValue(field, value) {
+  const text = String(value ?? '').replace(/[,$\s]/g, '');
+  if (text === '') return '';
+  const pattern = SEARCH_ESSENTIALS[field].decimals ? /^\d+(\.\d+)?$/ : /^\d+$/;
+  if (!pattern.test(text) || Number(text) <= 0) fail(DRAFT_ERRORS.INVALID_VALUE, `${SEARCH_ESSENTIALS[field].label} must be a positive number`);
+  return String(Number(text));
+}
+
+function assertEssential(field) {
+  if (UNSUPPORTED_ESSENTIALS[field]) fail(DRAFT_ERRORS.UNSUPPORTED_ESSENTIAL, UNSUPPORTED_ESSENTIALS[field].reason, { field });
+  if (!SEARCH_ESSENTIALS[field]) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown search essential ${field}`);
+}
+
+// Screen 1 as streamlined: a number, and an optional "firm" mark. Records only
+// what the buyer answered. value '' clears the number. firm true makes an
+// entered number a Must Have at confirmation; firm false only takes back a
+// firm mark made in this draft. It never lowers a confirmed Must Have — that
+// takes the explicit relaxFirmRequirement.
+export function setSearchEssential(rawDraft, field, { value, firm } = {}) {
+  assertEssential(field);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const entry = { ...(draft.essentials[field] || {}) };
+  if (value !== undefined) entry.value = essentialValue(field, value);
+  if (firm !== undefined) {
+    if (typeof firm !== 'boolean') fail(DRAFT_ERRORS.INVALID_VALUE, 'firm is true or false');
+    if (firm) { entry.firm = true; delete entry.relaxed; } else delete entry.firm;
+  }
+  const essentials = { ...draft.essentials };
+  if (Object.keys(entry).length) essentials[field] = entry; else delete essentials[field];
+  return { ...draft, essentials };
+}
+
+// The buyer explicitly relaxes a firm requirement: a confirmed Must Have
+// becomes Important at confirmation. The only way Discovery lowers one.
+export function relaxFirmRequirement(rawDraft, field) {
+  assertEssential(field);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const entry = { ...(draft.essentials[field] || {}), relaxed: true };
+  delete entry.firm;
+  return { ...draft, essentials: { ...draft.essentials, [field]: entry } };
+}
+
+// The level an essential gets at confirmation. An entered firm number is a
+// Must Have; an explicit relaxation turns a Must Have into Important;
+// anything else keeps the level it already has.
+function essentialOutcome(entry, before) {
+  const value = entry.value !== undefined ? entry.value : before.value;
+  let tier = before.tier;
+  if (value !== '' && entry.firm === true) tier = HOME_COLLECTION_POLICY.firmNumericRequirement;
+  else if (entry.relaxed === true && before.tier === 'must') tier = HOME_COLLECTION_POLICY.unsortedAtConfirmation;
+  return { value, tier };
+}
+
+const essentialNow = (priorities, field) => ({ value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || 'dontcare' });
+
+// What Screen 1 shows: the buyer's draft answer, else their confirmed value,
+// and whether it will be a firm (Must Have) requirement.
+export function searchEssentialsView(rawDraft, confirmedRaw) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const priorities = normalizePriorities(confirmedRaw || {});
+  return Object.keys(SEARCH_ESSENTIALS).map((field) => {
+    const outcome = essentialOutcome(draft.essentials[field] || {}, essentialNow(priorities, field));
+    return { field, label: SEARCH_ESSENTIALS[field].label, value: outcome.value, firm: outcome.value !== '' && outcome.tier === 'must' };
+  });
+}
+
+/* -------------------------------- location (Screen 2) -------------------------------- */
+
+// Neighborhood settings are existing Location criteria, kept apart from the
+// movable property-feature collection. selected false is "not selected".
+// Selecting one ends "No preference".
+export function setNeighborhoodPreference(rawDraft, label, { selected, tier = null } = {}, confirmedRaw = null) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const confirmedLabels = new Set(Object.keys(normalizePriorities(confirmedRaw || {}).location?.tiers || {}));
+  if (!NEIGHBORHOOD_LABELS.has(label) && !confirmedLabels.has(label) && !draft.basis.neighborhood[label]) fail(DRAFT_ERRORS.INVALID_VALUE, `${label} is not a neighborhood setting`);
+  const retired = retiredKeyFor('location', label);
+  if (retired) failRetired(retired);
+  if (typeof selected !== 'boolean') fail(DRAFT_ERRORS.INVALID_VALUE, 'selected is true or false');
+  if (tier !== null && !PRIORITY_LEVELS.includes(tier)) fail(DRAFT_ERRORS.INVALID_BUCKET, `Unknown level ${tier}`);
+  return {
+    ...draft,
+    location: {
+      ...draft.location,
+      neighborhoodNoPreference: selected ? false : draft.location.neighborhoodNoPreference,
+      neighborhood: { ...draft.location.neighborhood, [label]: { selected, tier: selected ? tier : null } },
+    },
+  };
+}
+
+// "No preference" for neighborhood settings, exclusive with every setting (as
+// toggleWithNoPreference is elsewhere in FLH): choosing it deselects each
+// setting currently shown as selected — an explicit buyer action — and writes
+// no preference of its own. Choosing it again turns it off and restores nothing.
+export function setNeighborhoodNoPreference(rawDraft, on, confirmedRaw = null) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  if (!on) return { ...draft, location: { ...draft.location, neighborhoodNoPreference: false } };
+  const neighborhood = { ...draft.location.neighborhood };
+  neighborhoodView(draft, confirmedRaw).settings.filter((setting) => setting.selected)
+    .forEach((setting) => { neighborhood[setting.label] = { selected: false, tier: null }; });
+  return { ...draft, location: { ...draft.location, neighborhood, neighborhoodNoPreference: true } };
+}
+
+export function neighborhoodView(rawDraft, confirmedRaw) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const tiers = normalizePriorities(confirmedRaw || {}).location?.tiers || {};
+  const labels = [...new Set([...NEIGHBORHOOD_LABELS, ...Object.keys(tiers).filter((label) => levelOf(tiers[label]) && !retiredKeyFor('location', label))])];
+  const settings = labels.map((label) => {
+    const entry = draft.location.neighborhood[label];
+    const confirmedTier = levelOf(tiers[label]);
+    if (!entry) return { label, selected: Boolean(confirmedTier), tier: confirmedTier };
+    return { label, selected: entry.selected, tier: entry.selected ? entry.tier || confirmedTier || HOME_COLLECTION_POLICY.unsortedAtConfirmation : null };
+  });
+  return { noPreference: draft.location.neighborhoodNoPreference, settings };
+}
+
+export function setSearchAreas(rawDraft, areas) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  return { ...draft, location: { ...draft.location, searchAreas: normalizeSearchAreas(areas) } };
+}
+
+function normalizeAmenities(raw) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).map((entry) => ({ key: cleanText(entry?.key, 60), label: cleanText(entry?.label, 80) }))
+    .filter((entry) => entry.key && entry.label && !seen.has(entry.key) && seen.add(entry.key))
+    .slice(0, MAX_NEARBY_AMENITIES);
+}
+
+function normalizeDestinations(raw) {
+  return (Array.isArray(raw) ? raw : []).map((entry) => {
+    const minutes = entry?.maxDriveMinutes;
+    return {
+      label: cleanText(entry?.label, 80),
+      address: cleanText(entry?.address, 300),
+      maxDriveMinutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 240 ? minutes : null,
+    };
+  }).filter((entry) => entry.label && entry.address).slice(0, MAX_IMPORTANT_DESTINATIONS);
+}
+
+// Nearby amenities are general categories, stored as unscored context (spec §5
+// decision 11). Choosing any amenity ends "No preference".
+export function setNearbyAmenities(rawDraft, amenities) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const list = normalizeAmenities(amenities);
+  return { ...draft, location: { ...draft.location, nearbyAmenities: list, amenitiesNoPreference: list.length ? false : draft.location.amenitiesNoPreference } };
+}
+
+// "No preference" for nearby amenities, exclusive with choosing any.
+export function setAmenitiesNoPreference(rawDraft, on) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  if (!on) return { ...draft, location: { ...draft.location, amenitiesNoPreference: false } };
+  return { ...draft, location: { ...draft.location, nearbyAmenities: [], amenitiesNoPreference: true } };
+}
+
+// Important destinations: names and addresses are private personal context.
+// They stay in the private draft and, at confirmation, move only to the
+// participant's private context (public.participant_private_context), never
+// into the confirmed document. Nothing scores them: no driving-time provider
+// runs, and an unverified destination can never fail a home.
+export function setImportantDestinations(rawDraft, destinations) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  return { ...draft, location: { ...draft.location, importantDestinations: normalizeDestinations(destinations) } };
+}
+
+/* ---------------------------------- conflicts ---------------------------------- */
+
+// A conflict: something the buyer changed in Discovery that was ALSO changed
+// elsewhere (My Search, another device) after the draft started, where the
+// two disagree. UI-facing: what it was when Discovery started (`before`), what
+// it is now (`current`) and what Discovery would set (`discovery`).
+function conflictEntry(type, key, label, before, current, discovery) {
+  return { id: `${type}:${key}`, type, key, label, before, current, discovery };
+}
+
+// Resolves one conflict, by the buyer's explicit choice:
+//   keep_current   Discovery drops its change; the current value stands.
+//   use_discovery  the buyer has seen the competing edit and keeps their
+//                  Discovery choice (the basis moves to the current value, so
+//                  a FURTHER edit elsewhere would conflict again).
+// Either way the draft changes and its revision moves on, so the buyer
+// reviews again before confirming.
+export function resolveConfirmationConflict(rawDraft, conflictId, choice, confirmedRaw) {
+  if (!['keep_current', 'use_discovery'].includes(choice)) fail(DRAFT_ERRORS.INVALID_VALUE, 'choice is keep_current or use_discovery');
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const conflict = planHomeDiscoveryConfirmation(draft, confirmedRaw).conflicts.find((entry) => entry.id === conflictId);
+  if (!conflict) fail(DRAFT_ERRORS.NO_SUCH_CONFLICT, `No conflict ${conflictId}`);
+  const { priorities, selections } = confirmedSelections(confirmedRaw);
+  const now = selections.find((item) => item.key === conflict.key);
+
+  if (conflict.type === 'collection' || conflict.type === 'garage') {
+    const item = draft.collection[conflict.key] || draft.removed[conflict.key]?.item;
+    const removed = { ...draft.removed };
+    const collection = { ...draft.collection };
+    if (choice === 'keep_current') {
+      delete removed[conflict.key];
+      if (now) collection[conflict.key] = seededItem(now, priorities, item.seq);
+      else delete collection[conflict.key];
+      return { ...draft, collection, removed };
+    }
+    const acknowledged = {
+      ...item, origin: now ? 'confirmed' : item.origin, baseTier: now ? now.tier : item.baseTier,
+      ...(item.key === GARAGE_KEY ? { baseGarageTypes: garageTypesFromPreference(priorities.exterior?.garagePreference) } : {}),
+    };
+    if (draft.collection[conflict.key]) collection[conflict.key] = acknowledged;
+    else removed[conflict.key] = { ...draft.removed[conflict.key], item: acknowledged };
+    return { ...draft, collection, removed };
+  }
+  if (conflict.type === 'essential') {
+    const basis = { ...draft.basis, essentials: { ...draft.basis.essentials, [conflict.key]: essentialNow(priorities, conflict.key) } };
+    if (choice === 'use_discovery') return { ...draft, basis };
+    const essentials = { ...draft.essentials };
+    delete essentials[conflict.key];
+    return { ...draft, essentials, basis };
+  }
+  const label = conflict.key.slice('location:'.length);
+  const tier = levelOf(priorities.location?.tiers?.[label]);
+  const neighborhoodBasis = { ...draft.basis.neighborhood };
+  if (tier) neighborhoodBasis[label] = tier; else delete neighborhoodBasis[label];
+  const basis = { ...draft.basis, neighborhood: neighborhoodBasis };
+  if (choice === 'use_discovery') return { ...draft, basis };
+  const neighborhood = { ...draft.location.neighborhood };
+  delete neighborhood[label];
+  return { ...draft, basis, location: { ...draft.location, neighborhood } };
+}
+
+/* ---------------------------------- confirmation ---------------------------------- */
+
+// The confirmed document that results from confirming this draft on top of the
+// participant's CURRENT confirmed document. Deterministic and idempotent:
+// planning the same draft against its own result changes nothing, and no
+// identity is ever written twice. Returns:
+//   priorities      the document to confirm (prioritiesForExplicitSave shape)
+//   privateContext  { importantDestinations } for the participant's private
+//                   context, or null when Discovery did not touch them
+//   changes         what Discovery changes, for the final review
+//   conflicts       competing edits the buyer must resolve first; while any
+//                   remain, confirmation is refused (confirmHomeDiscoveryDraft)
+export function planHomeDiscoveryConfirmation(rawDraft, confirmedRaw) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  let priorities = normalizePriorities(confirmedRaw || {});
+  const intent = normalizeSearchIntent(priorities.searchType);
+  if (priorities.searchType && intent !== 'purchase') fail(DRAFT_ERRORS.NOT_HOME_BUY, 'Home Discovery applies to Home to Buy only');
+  if (!priorities.searchType) priorities = { ...priorities, searchType: 'purchase', onboardingSearchType: priorities.onboardingSearchType || 'home_buy' };
+  const currentGarageTypes = garageTypesFromPreference(priorities.exterior?.garagePreference);
+
+  const tierOf = (categoryKey, label) => levelOf(priorities[categoryKey]?.tiers?.[label]);
+  const changes = [];
+  const conflicts = [];
+  const record = (change) => changes.push(change);
+
+  Object.values(draft.collection).sort((a, b) => a.seq - b.seq).filter(isCollectionItemChanged).forEach((item) => {
+    const current = tierOf(item.categoryKey, item.label);
+    // An unsorted pick of something already confirmed keeps its level:
+    // Discovery never lowers or raises a priority on its own.
+    const tier = item.bucket === FRESH_PICKS ? current || HOME_COLLECTION_POLICY.unsortedAtConfirmation : item.bucket;
+    const label = collectionDisplayLabel(item);
+    if (item.origin === 'confirmed' && current !== item.baseTier && tier !== current) {
+      conflicts.push(conflictEntry('collection', item.key, label, item.baseTier, current, tier));
+    } else if (item.origin === 'new' && current && item.bucket !== FRESH_PICKS && tier !== current) {
+      conflicts.push(conflictEntry('collection', item.key, label, null, current, tier));
+    }
+    priorities = addCriterion(priorities, { categoryKey: item.categoryKey, label: item.label, kind: item.kind, ...(item.source === 'custom' ? { source: 'custom' } : {}) }, tier);
+    if (item.key === GARAGE_KEY && item.garageTypes?.length) {
+      const typesChanged = item.origin === 'new' || !sameSet(item.garageTypes, item.baseGarageTypes);
+      if (typesChanged) {
+        const competing = item.origin === 'confirmed' ? !sameSet(currentGarageTypes, item.baseGarageTypes) : Boolean(current);
+        if (competing && !sameSet(currentGarageTypes, item.garageTypes)) {
+          conflicts.push(conflictEntry('garage', item.key, 'Garage type', garagePreferenceFromTypes(item.baseGarageTypes || []), garagePreferenceFromTypes(currentGarageTypes), garagePreferenceFromTypes(item.garageTypes)));
+        }
+        priorities = { ...priorities, exterior: { ...priorities.exterior, garagePreference: garagePreferenceFromTypes(item.garageTypes) } };
+      }
+    }
+    record({ type: 'collection', key: item.key, label, from: current, to: tier });
+  });
+
+  Object.values(draft.removed).forEach(({ item }) => {
+    if (item.origin !== 'confirmed') return;
+    const current = tierOf(item.categoryKey, item.label);
+    if (!current) return;
+    const label = collectionDisplayLabel(item);
+    if (current !== item.baseTier) conflicts.push(conflictEntry('collection', item.key, label, item.baseTier, current, null));
+    priorities = moveCriterion(priorities, item.categoryKey, item.label, 'dontcare');
+    record({ type: 'collection', key: item.key, label, from: current, to: null });
+  });
+
+  // A retired selection the buyer explicitly moved to its exact replacement.
+  Object.keys(draft.retiredReplacements).forEach((retiredKey) => {
+    const presetKey = presetIdentityKey(homeDiscoveryPreset(draft.retiredReplacements[retiredKey]));
+    const [categoryKey, ...rest] = retiredKey.split(':');
+    const label = rest.join(':');
+    const current = tierOf(categoryKey, label);
+    if (!current || !draft.collection[presetKey]) return;
+    priorities = moveCriterion(priorities, categoryKey, label, 'dontcare');
+    record({ type: 'retired', key: retiredKey, label, from: current, to: null, replacedBy: presetKey });
+  });
+
+  Object.entries(draft.essentials).forEach(([field, entry]) => {
+    const before = essentialNow(priorities, field);
+    const outcome = essentialOutcome(entry, before);
+    const basis = draft.basis.essentials[field];
+    const label = SEARCH_ESSENTIALS[field].label;
+    if (basis && (basis.value !== before.value || basis.tier !== before.tier) && (outcome.value !== before.value || outcome.tier !== before.tier)) {
+      conflicts.push(conflictEntry('essential', field, label, basis, before, outcome));
+    }
+    if (outcome.value === before.value && outcome.tier === before.tier) return;
+    priorities = { ...priorities, [field]: { ...(priorities[field] || {}), value: outcome.value, tier: outcome.tier } };
+    record({ type: 'essential', key: field, label, from: before, to: outcome });
+  });
+
+  Object.entries(draft.location.neighborhood).forEach(([label, entry]) => {
+    const current = tierOf('location', label);
+    const target = entry.selected ? entry.tier || current || HOME_COLLECTION_POLICY.unsortedAtConfirmation : null;
+    const key = keyOf('location', label);
+    const basis = draft.basis.neighborhood[label] || null;
+    if (basis !== current && target !== current) conflicts.push(conflictEntry('neighborhood', key, criterionDisplayLabel('location', label), basis, current, target));
+    if (target === current) return;
+    priorities = target
+      ? addCriterion(priorities, { categoryKey: 'location', label, kind: 'check' }, target)
+      : moveCriterion(priorities, 'location', label, 'dontcare');
+    record({ type: 'neighborhood', key, label: criterionDisplayLabel('location', label), from: current, to: target });
+  });
+
+  if (draft.location.searchAreas !== undefined) {
+    priorities = { ...priorities, searchAreas: draft.location.searchAreas };
+    record({ type: 'location', key: 'searchAreas' });
+  }
+  if (draft.location.nearbyAmenities !== undefined) {
+    priorities = { ...priorities, discoveryContext: { ...(priorities.discoveryContext || {}), nearbyAmenities: draft.location.nearbyAmenities } };
+    record({ type: 'location', key: 'nearbyAmenities' });
+  }
+  const privateContext = draft.location.importantDestinations !== undefined
+    ? { importantDestinations: draft.location.importantDestinations }
+    : null;
+  if (privateContext) record({ type: 'private', key: 'importantDestinations' });
+
+  return { priorities: prioritiesForExplicitSave(priorities), privateContext, changes, conflicts };
+}

@@ -2,9 +2,10 @@
 //
 // Source of truth for the 33 buyer-facing presets in
 // docs/home-discovery-v9/spec-v9.0.md. Pure data plus read-only helpers:
-// nothing in the app imports this module yet, and nothing here writes a
-// priority, changes Match or changes onboarding. Activation comes in later
-// PRs, behind FLH_HOME_DISCOVERY_V9 (src/lib/featureFlags.js), which is off.
+// only the dormant Discovery foundations (homeDiscoveryDraft.js) import it,
+// and nothing here writes a priority, changes Match or changes onboarding.
+// Activation comes in later PRs, behind FLH_HOME_DISCOVERY_V9
+// (src/lib/featureFlags.js), which is off.
 //
 // Each preset records:
 //   • `label`       the V9 buyer-facing wording. It is presentation only: the
@@ -86,8 +87,8 @@ export const RELATIONSHIP_TYPES = Object.freeze(['alternative', 'overlaps', 'dis
 // Important or Nice to Have at any time (drag-and-drop with an accessible
 // alternative on desktop, tap-to-move on mobile). Nothing in it affects Match
 // until final confirmation, when anything still in Fresh Picks becomes
-// Important. Recorded here for the later Discovery writer; nothing reads it
-// yet. Tier keys are the existing ones (TIER_META).
+// Important. Read by the dormant Discovery foundations (homeDiscoveryDraft.js).
+// Tier keys are the existing ones (TIER_META).
 export const HOME_COLLECTION_BUCKETS = Object.freeze([
   Object.freeze({ key: 'fresh_picks', title: 'Fresh Picks', tier: null }),
   Object.freeze({ key: 'must', title: 'Must Have', tier: 'must' }),
