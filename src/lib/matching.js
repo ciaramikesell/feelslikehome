@@ -2,7 +2,7 @@ import { TIER_META, MULTISELECT_CATEGORIES, SINGLESELECT_CATEGORIES, getItemlist
 import { normalizeSearchIntent } from './searchIntent.js';
 import { EVIDENCE_STRENGTH, findingsFromFields } from './importDomain.js';
 import { lotSizeAcres } from './lotSize.js';
-import { garagePreferenceOf, garageSpacesCount, homeFactContext, resolveCriterionAnswer } from './homeFactCriteria.js';
+import { garageCapacityAnswer, garageCapacityReading, garagePreferenceOf, garageSpacesCount, homeFactContext, resolveCriterionAnswer } from './homeFactCriteria.js';
 
 export function parseNum(v) {
   if (v === '' || v === null || v === undefined) return null;
@@ -371,6 +371,35 @@ function answerDetail(key, yes, source, home, priorities) {
   return yes ? 'Yes' : 'No';
 }
 
+const TIER_RANK = Object.freeze({ nice: 1, important: 2, must: 3 });
+
+// The buyer's minimum garage spaces, when they have one: { min, tier } or null.
+export function garageCapacityRequirement(priorities) {
+  const requirement = priorities?.garageSpacesMin;
+  if (!requirement?.value || !TIER_RANK[requirement.tier]) return null;
+  const min = parseNum(requirement.value);
+  return min > 0 ? { min, tier: requirement.tier } : null;
+}
+
+// Garage presence is counted once. A minimum number of garage spaces already
+// requires a garage, so a Garage criterion with no type preference (Any) says
+// nothing more when the capacity requirement is at least as important: it is
+// not scored separately. A Garage criterion that matters MORE than the
+// capacity keeps its own line (a garage is essential, its size less so), and
+// an Attached / Detached Garage is a type requirement, scored as always. The
+// co-buyer Compare scorer applies the same rule.
+export function garageCriterionSubsumed(priorities, garageTier) {
+  const capacity = garageCapacityRequirement(priorities);
+  return Boolean(capacity) && garagePreferenceOf(priorities) === 'any' && TIER_RANK[capacity.tier] >= (TIER_RANK[garageTier] || 0);
+}
+
+function garageCapacityDetail(home, min, met) {
+  const reading = garageCapacityReading(home);
+  if (reading.spaces === 0) return `No garage (wanted ${min}+ spaces)`;
+  const spaces = `${reading.spaces}${reading.atLeast ? '+' : ''} garage ${reading.spaces === 1 && !reading.atLeast ? 'space' : 'spaces'}`;
+  return met ? spaces : `${spaces} of ${min} wanted`;
+}
+
 export function computeMatch(home, priorities, commuteEvaluation = null) {
   if (!priorities) return null;
   // See foldLegacyCheckAliases: a home fact recorded under a pre-taxonomy-unification
@@ -447,6 +476,18 @@ export function computeMatch(home, priorities, commuteEvaluation = null) {
       notEvaluated('baths', 'Minimum bathrooms', priorities.bathsMin.tier, true);
     }
   }
+  const garageCapacity = garageCapacityRequirement(priorities);
+  if (garageCapacity) {
+    // Known capacity at or above the minimum meets it; known below misses it
+    // (0 confirmed spaces scores 0); Unknown stays Unknown (homeFactCriteria.js).
+    const answer = garageCapacityAnswer(home, garageCapacity.min);
+    if (answer === undefined) notEvaluated('garageSpacesMin', 'Minimum garage spaces', garageCapacity.tier, true);
+    else {
+      const met = answer === true;
+      const { spaces } = garageCapacityReading(home);
+      push('garageSpacesMin', 'Minimum garage spaces', garageCapacity.tier, true, met ? 1 : spaces / garageCapacity.min, met, garageCapacityDetail(home, garageCapacity.min, met), true);
+    }
+  }
 
   MULTISELECT_CATEGORIES.forEach(({ key, title }) => {
     const pref = priorities[key];
@@ -473,6 +514,7 @@ export function computeMatch(home, priorities, commuteEvaluation = null) {
       const tier = effectiveTier(def.key, item.label, priorities, catState.tiers?.[item.label]);
       if (tier === 'dontcare') return;
       const ns = `${def.key}:${item.label}`;
+      if (ns === 'exterior:Garage' && garageCriterionSubsumed(priorities, tier)) return;
 
       // Thresholded destinations replace the old subjective Commute rating with
       // exactly one objective criterion. The caller supplies runtime-only route

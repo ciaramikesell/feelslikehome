@@ -107,13 +107,13 @@ Screen 1 stays streamlined: a number per essential and an optional firm mark. Th
 | Bathrooms | `bathsMin { value, tier }` (decimals) | Supported |
 | Square footage | `sqftTarget { value, tier }` | Supported |
 | Lot size | `lotSizeTarget { value, tier }` (decimals) | Supported |
-| Garage capacity | none | **Refused** (`unsupported_essential`) |
+| Garage spaces (minimum) | `garageSpacesMin { value, tier }`, absent until answered ([garage capacity](../garage-capacity-match.md)) | Supported |
 
 - **Firm with a number → Must Have.** Firm without a number writes nothing.
 - **Unanswered → nothing.** A skipped field keeps its existing value and level (for a new buyer, the default level).
 - **Flexible (not firm) → existing level.** A new number replaces the old one; the level is not changed. A new buyer's flexible budget therefore stays at the default Important, and a flexible bathroom count at the default Nice to Have. Nothing is inferred.
 - **Never silently demoted.** Unticking a firm mark only takes back a firm mark made in this draft. Lowering a confirmed Must Have takes the explicit `relaxFirmRequirement`, which makes it Important.
-- **Garage capacity is incompatible with existing semantics.** The only garage criterion, `exterior:Garage`, is presence only: both scorers read `garage_spaces` as "more than 0" (or 0 / "none" for no garage) plus the Attached / Detached qualifier. There is no stored minimum and no count comparison, so "at least 2 spaces" cannot be scored without a new criterion and a JS = SQL parity migration. `UNSUPPORTED_ESSENTIALS.garageSpaces` records this, and the draft refuses the value rather than storing it under an invented criterion. "Any garage" remains available as the Attached / Detached garage presets on Screen 4.
+- **Garage spaces.** Stored only once answered; a flexible number takes the default Nice to Have, like bathrooms and square footage. It is never inferred from the Garage presets or their type. Scoring, the counted-once rule with Garage, and its migration are in [garage-capacity-match.md](../garage-capacity-match.md).
 
 ### 3.2 Neighborhood, amenities and destinations (Screen 2)
 
@@ -231,7 +231,6 @@ commit;
 - Any UI: screens, the visual Home Collection, drag-and-drop or tap-to-move.
 - Wiring the flag, the Home Profile, or changes to onboarding routing.
 - The driving-time provider and nearby amenity data. Destinations and amenities are stored as context only.
-- A garage capacity (minimum spaces) criterion. It needs a new identity and a JS = SQL scorer parity migration (§3.1).
 - Payments, subscriptions, saved-home limits, entitlements or invitation restrictions ([subscription model](../product/subscription-model-v1.0.md) is documentation only).
 - Offering the 11 new identities or Guest bedroom in My Search, and new photography.
 - Un-gating Mudroom. That waits for Production verification of `2026-10-15-cobuyer-compare-mudroom-parity.sql`.

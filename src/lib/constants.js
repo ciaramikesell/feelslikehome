@@ -808,6 +808,14 @@ export function emptyHome() {
   };
 }
 
+// Minimum garage spaces (Home Discovery V9 Screen 1). Deliberately NOT in
+// defaultPriorities: a document without it has no garage capacity requirement,
+// so every existing document normalizes, saves and scores exactly as before.
+// When a buyer gives a number without marking it firm, it takes this level,
+// the same as the other secondary size essentials (bathrooms, square feet).
+export const GARAGE_SPACES_MIN_KEY = 'garageSpacesMin';
+export const GARAGE_SPACES_MIN_DEFAULT_TIER = 'nice';
+
 export function defaultPriorities() {
   return {
     searchType: '',
@@ -854,6 +862,13 @@ export function normalizePriorities(raw) {
     const isPlainObject = raw[key] && typeof raw[key] === 'object' && !Array.isArray(raw[key]);
     merged[key] = { ...base[key], ...(isPlainObject ? raw[key] : {}) };
   });
+  // Shaped only when stored (see GARAGE_SPACES_MIN_KEY); a malformed value is dropped.
+  if (Object.hasOwn(raw, GARAGE_SPACES_MIN_KEY)) {
+    const stored = raw[GARAGE_SPACES_MIN_KEY];
+    if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+      merged[GARAGE_SPACES_MIN_KEY] = { value: '', tier: GARAGE_SPACES_MIN_DEFAULT_TIER, ...stored };
+    } else delete merged[GARAGE_SPACES_MIN_KEY];
+  }
   // Extra guarantee for the two multiselect-shaped keys specifically: `.values`
   // must always be a real array by the time any component reads it, regardless
   // of what shape might be sitting in older/malformed stored priorities data.
