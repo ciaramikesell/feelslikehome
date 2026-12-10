@@ -334,7 +334,7 @@ test('confirm: firm requirements — only with a number; a Must Have is relaxed 
   throwsCode(() => setSearchEssential(draft, 'bedsMin', { value: '2.5' }), DRAFT_ERRORS.INVALID_VALUE);
   throwsCode(() => setSearchEssential(draft, 'homeLayout', { value: '1' }), DRAFT_ERRORS.INVALID_VALUE);
   assert.deepEqual(searchEssentialsView(draft, confirmed).map((entry) => [entry.field, entry.value, entry.firm]),
-    [['budget', '', false], ['bedsMin', '3', false], ['bathsMin', '', false], ['sqftTarget', '', false], ['lotSizeTarget', '', false]]);
+    [['budget', '', false], ['bedsMin', '3', false], ['bathsMin', '', false], ['sqftTarget', '', false], ['lotSizeTarget', '', false], ['garageSpacesMin', '', false]]);
 });
 
 test('confirm: idempotent — confirming the same draft again adds nothing and duplicates nothing', () => {
@@ -474,12 +474,11 @@ test('resume: a pick removed in Discovery but confirmed elsewhere since then sho
 
 /* ------------------------ refinements: essentials (A1, A2) ------------------------ */
 
-test('essentials: every Screen 1 number is accounted for — five on existing storage, garage capacity refused with the exact gap', () => {
-  assert.deepEqual(Object.keys(SEARCH_ESSENTIALS), ['budget', 'bedsMin', 'bathsMin', 'sqftTarget', 'lotSizeTarget']);
-  assert.deepEqual(Object.keys(UNSUPPORTED_ESSENTIALS), ['garageSpaces']);
-  assert.throws(() => setSearchEssential(createHomeDiscoveryDraft(null), 'garageSpaces', { value: '2', firm: true }),
-    (error) => error.code === DRAFT_ERRORS.UNSUPPORTED_ESSENTIAL && /presence only/.test(error.message) && error.details.field === 'garageSpaces');
-  assert.throws(() => relaxFirmRequirement(createHomeDiscoveryDraft(null), 'garageSpaces'), (error) => error.code === DRAFT_ERRORS.UNSUPPORTED_ESSENTIAL);
+test('essentials: every Screen 1 number is accounted for — all six, garage capacity included, on stored essentials', () => {
+  assert.deepEqual(Object.keys(SEARCH_ESSENTIALS), ['budget', 'bedsMin', 'bathsMin', 'sqftTarget', 'lotSizeTarget', 'garageSpacesMin']);
+  assert.deepEqual(Object.keys(UNSUPPORTED_ESSENTIALS), []);
+  throwsCode(() => setSearchEssential(createHomeDiscoveryDraft(null), 'garageSpaces', { value: '2' }), DRAFT_ERRORS.INVALID_VALUE);
+  throwsCode(() => setSearchEssential(createHomeDiscoveryDraft(null), 'garageSpacesMin', { value: '1.5' }), DRAFT_ERRORS.INVALID_VALUE);
   // Each supported number lands on its existing { value, tier } storage, which Match already scores.
   const draft = Object.keys(SEARCH_ESSENTIALS).reduce((d, field) => setSearchEssential(d, field, { value: '2', firm: true }), createHomeDiscoveryDraft(null));
   const { priorities } = planHomeDiscoveryConfirmation(draft, null);
@@ -490,7 +489,8 @@ test('essentials: every Screen 1 number is accounted for — five on existing st
 test('essentials: an entered firm limit is a Must Have; unanswered or flexible fields infer nothing', () => {
   const none = planHomeDiscoveryConfirmation(createHomeDiscoveryDraft(null), null).priorities;
   const defaults = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
-  Object.keys(SEARCH_ESSENTIALS).forEach((field) => assert.deepEqual(none[field], { value: '', tier: defaults[field].tier }, `${field}: skipped → untouched default`));
+  Object.keys(SEARCH_ESSENTIALS).filter((field) => field !== 'garageSpacesMin').forEach((field) => assert.deepEqual(none[field], { value: '', tier: defaults[field].tier }, `${field}: skipped → untouched default`));
+  assert.equal(Object.hasOwn(none, 'garageSpacesMin'), false, 'garage capacity skipped → no requirement at all');
   const draft = apply(createHomeDiscoveryDraft(null),
     (d) => setSearchEssential(d, 'budget', { value: '500000', firm: true }),
     (d) => setSearchEssential(d, 'bathsMin', { value: '2' }),

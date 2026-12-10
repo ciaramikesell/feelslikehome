@@ -40,7 +40,7 @@ import {
 } from './homeDiscoveryCatalog.js';
 import {
   BUY_WHAT_MATTERS_GROUPS, HOME_PREFERENCE_CRITERIA, LOCATION_SUGGESTED, RETIRED_PURCHASE_BUILT_IN_KEYS,
-  criterionDisplayLabel, normalizePriorities,
+  criterionDisplayLabel, GARAGE_SPACES_MIN_DEFAULT_TIER, normalizePriorities,
 } from './constants.js';
 import { addCriterion, moveCriterion, priorityLevels, PRIORITY_LEVELS } from './searchProfile.js';
 import { normalizeSearchIntent, prioritiesForExplicitSave } from './searchIntent.js';
@@ -64,25 +64,19 @@ export const SEARCH_ESSENTIALS = Object.freeze({
   bathsMin: Object.freeze({ key: 'bathsMin', label: 'Bathrooms', decimals: true }),
   sqftTarget: Object.freeze({ key: 'sqftTarget', label: 'Square feet', decimals: false }),
   lotSizeTarget: Object.freeze({ key: 'lotSizeTarget', label: 'Lot size', decimals: true }),
+  // Minimum garage spaces: optional, absent from every existing document until
+  // the buyer answers it; never inferred from a Garage selection or its type.
+  garageSpacesMin: Object.freeze({ key: 'garageSpacesMin', label: 'Garage spaces', decimals: false }),
 });
 
-// Numbers Screen 1 might ask that no existing preference can hold. Recorded so
-// they are accounted for, and refused rather than stored under an invented
-// criterion. Garage capacity: the one garage criterion, exterior:Garage, is a
-// Yes / No "has a garage" (plus its Attached / Detached qualifier). Both
-// scorers read homes.garage_spaces only as presence (more than 0 spaces, or
-// 0 / "none" for no garage; garageReading in homeFactCriteria.js and the
-// co-buyer Compare scorer). There is no stored minimum and no count
-// comparison, so "at least N spaces" for N ≥ 2 cannot be scored without a new
-// criterion and a JS = SQL parity migration. "Any garage" is already the
-// Attached / Detached garage presets on Screen 4.
-export const UNSUPPORTED_ESSENTIALS = Object.freeze({
-  garageSpaces: Object.freeze({
-    key: 'garageSpaces',
-    label: 'Garage capacity',
-    reason: 'No existing preference stores a minimum number of garage spaces; exterior:Garage is presence only (garage spaces > 0) in both Match scorers.',
-  }),
-});
+// The level an essential has when the confirmed document does not hold it
+// yet. Every other essential is always present (normalizePriorities).
+const ESSENTIAL_ABSENT_TIER = Object.freeze({ garageSpacesMin: GARAGE_SPACES_MIN_DEFAULT_TIER });
+
+// Numbers Screen 1 might ask that no existing preference can hold, refused
+// rather than stored under an invented criterion. None today: garage capacity
+// is supported by priorities.garageSpacesMin (docs/garage-capacity-match.md).
+export const UNSUPPORTED_ESSENTIALS = Object.freeze({});
 
 // Retired purchase identities (silently ignored by both scorers) whose exact
 // current replacement the V9 catalog defines: same feature, new identity
@@ -204,7 +198,7 @@ function confirmedSelections(confirmedRaw) {
 // brought up to date), for the fields Discovery edits outside the collection.
 function basisFrom(priorities) {
   const essentials = Object.fromEntries(Object.keys(SEARCH_ESSENTIALS).map((field) => [field, {
-    value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || 'dontcare',
+    value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || ESSENTIAL_ABSENT_TIER[field] || 'dontcare',
   }]));
   const neighborhood = Object.fromEntries(Object.entries(priorities.location?.tiers || {})
     .filter(([label, tier]) => levelOf(tier) && !retiredKeyFor('location', label)));
@@ -682,7 +676,7 @@ function essentialOutcome(entry, before) {
   return { value, tier };
 }
 
-const essentialNow = (priorities, field) => ({ value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || 'dontcare' });
+const essentialNow = (priorities, field) => ({ value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || ESSENTIAL_ABSENT_TIER[field] || 'dontcare' });
 
 // What Screen 1 shows: the buyer's draft answer, else their confirmed value,
 // and whether it will be a firm (Must Have) requirement.

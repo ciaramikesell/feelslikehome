@@ -22,6 +22,8 @@ const {
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 const MIGRATION = 'supabase/migrations/2026-11-16-home-facts-match-fulfillment.sql';
+// A later scorer (minimum garage spaces) is applied after this one in production order.
+const GARAGE_CAPACITY_SCORER = 'supabase/migrations/2026-12-10-garage-capacity-match.sql';
 const PREVIOUS = 'supabase/migrations/2026-11-02-home-facts-match-parity.sql';
 const PREFLIGHT = readFileSync(new URL('../supabase/home-facts-match-fulfillment-preflight.sql', import.meta.url), 'utf8').replace(/;\s*$/, '');
 
@@ -232,7 +234,7 @@ dbTest('HOA status saves through the shared-field autosave and the full-row save
 /* ---------------------------------- Production path ---------------------------------- */
 
 dbTest('production path: preflight on pre-migration data, the migration (twice), nothing rewritten, then rollback and forward again', async () => {
-  const legacy = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  const legacy = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => ![MIGRATION, GARAGE_CAPACITY_SCORER].includes(step.file)) });
   try {
     const owner = legacy.createUser({ email: 'owner.legacy.fulfil@example.com', firstName: 'Ciara', lastName: 'M' });
     const coBuyer = legacy.createUser({ email: 'cobuyer.legacy.fulfil@example.com', firstName: 'Andrew', lastName: 'M' });
