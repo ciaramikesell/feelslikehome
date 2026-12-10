@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import MySearchPanel from '@/components/MySearchPanel';
-import { onboardingV3Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryV9Enabled, onboardingV3Enabled } from '@/lib/featureFlags';
 import { normalizePriorities } from '@/lib/constants';
 import { resolveActiveSearch, resolvePriorities, getSearchParticipantIds, getCommuteDestinations, resolveCollaboratorSearchContext, getSearchPeople, listRealtorInvitations } from '@/lib/supabase/collaboration';
 
@@ -54,6 +54,7 @@ export default async function SearchPage({ searchParams }) {
         realtorInvitations={realtorInvitations}
         firstRun={params?.welcome === '1'}
         exploreEnabled={onboardingV3Enabled()}
+        homeProfileEnabled={homeDiscoveryV9Enabled()}
       />
     );
   });

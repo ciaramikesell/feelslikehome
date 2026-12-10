@@ -18,6 +18,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useReliableOptimisticState } from '@/lib/useReliableOptimisticState';
 import { savePriorities } from '@/lib/supabase/collaboration';
 import { exploreCategory, exploreProgress } from '@/lib/explorePriorities';
+import { normalizeSearchIntent } from '@/lib/searchIntent';
 
 // My Search is a personal search profile: an overview you can read at a glance,
 // with each part opening its own focused editor. "Onboarding teaches me how to
@@ -137,6 +138,24 @@ function CollaboratorSummary({ context }) {
   ) : <p className="hh-detail-context">{name} hasn&apos;t added priorities yet.</p>;
 }
 
+// Home Discovery V9 (behind the V9 release flag, off in Production): the way to
+// the permanent Home Profile for a Home to Buy search. Nothing else on My
+// Search changes, and with the flag off this renders nothing.
+function HomeProfileEntry() {
+  return (
+    <SectionCard href="/profile" className="flh-home-profile-entry" ariaLabel="My Home Profile. Your confirmed preferences, in one place">
+      <div className="flh-card-row">
+        <IconBadge icon={House} tone="sage" />
+        <div className="flh-card-heading">
+          <h2 className="flh-card-title">My Home Profile</h2>
+          <p className="flh-card-sub">Your confirmed preferences, in one place. Edit any part of it.</p>
+        </div>
+        <Chevron />
+      </div>
+    </SectionCard>
+  );
+}
+
 function SearchStatus({ count, firstRun }) {
   const copy = searchStatusCopy({ count, firstRun });
   return (
@@ -153,7 +172,7 @@ function SearchStatus({ count, firstRun }) {
   );
 }
 
-export default function MySearchPanel({ search, userId, isOwner, participantCount, memberUserId, initialPriorities, initialCommuteDestinations, collaboratorContext = null, people = null, realtorInvitations = [], firstRun = false, exploreEnabled = false }) {
+export default function MySearchPanel({ search, userId, isOwner, participantCount, memberUserId, initialPriorities, initialCommuteDestinations, collaboratorContext = null, people = null, realtorInvitations = [], firstRun = false, exploreEnabled = false, homeProfileEnabled = false }) {
   const persistPriorities = useCallback((next) => savePriorities(createClient(), search, userId, next), [search, userId]);
   const { state: priorities, patch, saveError, retry, isSaving } = useReliableOptimisticState(normalizePriorities(initialPriorities), persistPriorities);
   const [basicsOpen, setBasicsOpen] = useState(false);
@@ -161,11 +180,13 @@ export default function MySearchPanel({ search, userId, isOwner, participantCoun
   // they do on Rank Priorities.
   const levels = priorityLevelsWithGroups(priorities);
   const destinations = initialCommuteDestinations || [];
+  const showHomeProfile = homeProfileEnabled && normalizeSearchIntent(priorities.searchType) === 'purchase';
 
   return (
     <MobilePage className="flh-my-search">
       <PageHeading title="My Search" subtitle="The things that make a place feel like home" aside={<SaveStatus saving={isSaving} error={saveError} />} />
       {saveError && <p className="hh-save-error" role="alert">{saveError} <button type="button" onClick={retry}>Retry</button></p>}
+      {showHomeProfile && <HomeProfileEntry />}
       <div className="flh-my-search-grid">
         <div className="flh-my-search-primary">
           <WhatMattersMost levels={levels} />

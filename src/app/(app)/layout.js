@@ -6,7 +6,7 @@ import { resolveActiveSearch, getAccessibleSearches, needsSharedSearchSetup, res
 import { entersAsRealtor } from '@/lib/realtorEntry';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 import AppShell from '@/components/AppShell';
-import { onboardingV3Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryV9Enabled, onboardingV3Enabled } from '@/lib/featureFlags';
 
 export default async function AppGroupLayout({ children }) {
   return withAuthRecovery(async () => {
@@ -37,6 +37,8 @@ export default async function AppGroupLayout({ children }) {
     const appVersion = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || null;
     // Client-visible release flags (src/components/FeatureFlags.jsx). Off unless the environment turns them on.
     const features = { guidedPriorities: onboardingV3Enabled() };
+    // FLH_HOME_DISCOVERY_V9 (off in Production): the Home Profile entry for buyers.
+    const homeProfileEnabled = homeDiscoveryV9Enabled();
     const firstName = storedProfile?.first_name || null;
 
     if (isAccountRoute) {
@@ -74,7 +76,7 @@ export default async function AppGroupLayout({ children }) {
     ]);
 
     return (
-      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={features}>
+      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={features} homeProfileEnabled={homeProfileEnabled}>
         {children}
       </AppShell>
     );

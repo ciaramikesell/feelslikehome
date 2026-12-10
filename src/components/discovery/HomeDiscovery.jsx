@@ -18,7 +18,7 @@ import {
   addCustomFeature, homeCollectionView, moveCollectionItem, removeCollectionItem, setDiscoveryStep, undoCollectionRemoval,
 } from '@/lib/homeDiscoveryDraft';
 import {
-  DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep,
+  DISCOVERY_COMPLETION, DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep,
   parseDiscoveryStep, previousDiscoveryStep,
 } from '@/lib/homeDiscoveryFlow';
 import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
@@ -295,6 +295,13 @@ export default function HomeDiscovery({
     triedOnboarding.current = true;
     finishOnboarding();
   }, [confirmedView, onboarding.done, finishOnboarding]);
+  // Once account onboarding is finished, the reveal is the Home Profile itself.
+  const revealed = useRef(false);
+  useEffect(() => {
+    if (!confirmedView || !onboarding.done || revealed.current) return;
+    revealed.current = true;
+    leave(DISCOVERY_COMPLETION.href);
+  }, [confirmedView, onboarding.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (confirmedView) {
     // Unsorted Fresh Picks were confirmed as Important, so they count there.

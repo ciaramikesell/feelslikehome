@@ -60,11 +60,11 @@ function EssentialField({ spec, viewEntry, draftEntry, confirmedEntry, apply }) 
 // Step 1. Blank fields create no requirement; nothing is preselected; Firm
 // makes an entered number a Must Have at confirmation; Flexible keeps its
 // existing level. The two participation questions are presentation only.
-export default function SearchEssentialsScreen({ draft, confirmed, apply, isCoBuyer = false, invitedBy = null }) {
+// The six fields and their Firm / Flexible explanation, shared by Step 1 and
+// the Home Profile's essentials editor (src/components/profile/HomeProfile.jsx).
+export function SearchEssentialsFields({ draft, confirmed, apply }) {
   const view = useMemo(() => Object.fromEntries(searchEssentialsView(draft, confirmed).map((entry) => [entry.field, entry])), [draft, confirmed]);
   const confirmedDoc = useMemo(() => normalizePriorities(confirmed || {}), [confirmed]);
-  const answer = (key) => (value) => apply((current) => setDiscoveryAnswers(current, { [key]: value }));
-
   return (
     <>
       <div className="nd-fields">
@@ -80,6 +80,16 @@ export default function SearchEssentialsScreen({ draft, confirmed, apply, isCoBu
         ))}
       </div>
       <p className="nd-helper">Once you enter a number, choose Firm or Flexible. Firm means a home needs to meet it, so it becomes a Must Have. Flexible means you’d still consider a home that falls a little short.</p>
+    </>
+  );
+}
+
+export default function SearchEssentialsScreen({ draft, confirmed, apply, isCoBuyer = false, invitedBy = null }) {
+  const answer = (key) => (value) => apply((current) => setDiscoveryAnswers(current, { [key]: value }));
+
+  return (
+    <>
+      <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} />
 
       <div className="nd-pair">
         {isCoBuyer ? (

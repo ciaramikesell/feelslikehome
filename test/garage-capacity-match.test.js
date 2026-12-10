@@ -150,10 +150,11 @@ test('flag off: the feature flag stays off and nothing outside Discovery writes 
   walk(new URL('src/components', ROOT).pathname);
   // Only Discovery Step 1 (behind FLH_HOME_DISCOVERY_V9) sets it, through the
   // draft's setSearchEssential; the dev preview's returning-buyer fixture
-  // shows a confirmed value. Nothing writes it to confirmed preferences
-  // before Discovery confirmation.
+  // shows a confirmed value, as does the Home Profile preview's (work
+  // package C; its edits go through the same setSearchEssential). Nothing
+  // writes it to confirmed preferences outside those flag-gated paths.
   const readers = files.filter((file) => readFileSync(file, 'utf8').includes('garageSpacesMin')).map((file) => file.slice(file.indexOf('src/')));
-  assert.deepEqual(readers, ['src/components/discovery/DiscoveryPreview.jsx']);
+  assert.deepEqual(readers.sort(), ['src/components/discovery/DiscoveryPreview.jsx', 'src/components/profile/ProfilePreview.jsx']);
   assert.match(readFileSync(new URL('src/lib/homeDiscoveryFlow.js', ROOT), 'utf8'), /field: 'garageSpacesMin', label: 'Minimum garage capacity'/);
 });
 

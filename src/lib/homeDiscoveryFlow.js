@@ -276,12 +276,12 @@ export function conflictValueText(conflict, value) {
 
 /* ------------------------------ after confirmation ------------------------------ */
 
-// Where a buyer goes once Discovery is confirmed. Work package C connects the
-// permanent Home Profile here; until then the confirmed screen leads to the
-// buyer's homes, where Match already uses the confirmed preferences.
+// Where a buyer goes once Discovery is confirmed: the permanent Home Profile,
+// opened as its reveal (work package C; src/app/profile/page.js). The
+// confirmed screen only bridges to it while account onboarding is finished.
 export const DISCOVERY_COMPLETION = Object.freeze({
-  href: '/homes',
-  label: 'Go to my homes',
+  href: '/profile?reveal=1',
+  label: 'See my Home Profile',
   saveHomeHref: '/homes?add=1',
 });
 export const DISCOVERY_CONFIRMED_PARAM = 'confirmed';
