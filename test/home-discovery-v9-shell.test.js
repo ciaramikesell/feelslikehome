@@ -183,8 +183,15 @@ test('navigation: a step change waits for a successful save, and stays put when 
   // Back, Skip and Continue all go through goTo.
   assert.match(source, /onBack=\{\(\) => goTo\(previousDiscoveryStep\(step\)\)\}/);
   assert.match(source, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/);
-  assert.match(source, /onContinue=\{next && ready \? \(\) => goTo\(next\) : null\}/);
-  assert.equal((source.match(/router\.push\(/g) || []).length, 4, 'only goTo and the three Welcome choices (made before any draft change) navigate');
+  assert.match(source, /onContinue=\{ready \? \(isReview \? reveal : next \? \(\) => goTo\(next\) : null\) : null\}/);
+  assert.equal((source.match(/router\.push\(/g) || []).length, 5, 'only goTo, the Welcome choices (made before any draft change) and leaving after confirmation navigate');
+  // Confirming saves first too, inside the shared confirmation flow, and the
+  // confirmed screen opens only on a confirmed outcome.
+  const flow = read('src/lib/homeDiscoveryConfirmation.js');
+  assert.ok(flow.indexOf('await flush()') < flow.indexOf('services.review()'), 'saved before reviewing');
+  assert.ok(flow.indexOf('services.review()') < flow.indexOf('services.confirm('), 'reviewed before confirming');
+  assert.match(source, /case CONFIRMATION_OUTCOMES\.CONFIRMED:\s*setBlocked\(null\);\s*router\.replace\(hrefFor\(DISCOVERY_CONFIRMED_PARAM\)\);/);
+  assert.match(source, /case CONFIRMATION_OUTCOMES\.BLOCKED:\s*setBlocked\(\{ target: REVEAL \}\);/);
   // The hook reports failure rather than claiming success.
   const hook = read('src/components/discovery/useDiscoveryDraft.js');
   assert.match(hook, /catch \(error\) \{\s*pending\.current = \[\.\.\.operations, \.\.\.pending\.current\];\s*setSaveState\('error'\);[\s\S]*?return false;/);
@@ -231,16 +238,18 @@ test('flag: /discovery is a 404 before anything runs while FLH_HOME_DISCOVERY_V9
 
 test('flag: /onboarding sends Home to Buy to Discovery only when the flag is on', () => {
   const page = read('src/app/onboarding/page.js');
-  assert.match(page, /if \(homeDiscoveryV9Enabled\(\) && !sharedSetup && !isDiscoveryHandoff\(\(await searchParams\)\?\.from\)\) \{/);
+  assert.match(page, /if \(homeDiscoveryV9Enabled\(\) && !isDiscoveryHandoff\(\(await searchParams\)\?\.from\)\) \{\n {4}if \(!sharedSetup\) \{/);
   assert.match(page, /if \(!intent \|\| intent === 'purchase'\) redirect\('\/discovery'\);/);
+  // An already-onboarded co-buyer on a shared Home to Buy search (the owner's intent) too; renting keeps the setup.
+  assert.match(page, /\} else if \(role !== 'owner'\) \{[\s\S]*?const ownerIntent = normalizeSearchIntent\(collaborator\?\.priorities\?\.searchType\);\s*if \(!ownerIntent \|\| ownerIntent === 'purchase'\) redirect\('\/discovery'\);/);
   // Everything else in the live onboarding is as before.
   assert.match(page, /const targetVersion = onboardingV3Enabled\(\) \? 4 : CURRENT_ONBOARDING_VERSION;/);
-  assert.equal((page.match(/redirect\('\/discovery'\)/g) || []).length, 1);
+  assert.equal((page.match(/redirect\('\/discovery'\)/g) || []).length, 2);
 });
 
 test('isolation: only the flag-gated route and the dev preview reach the Discovery screens', () => {
   const src = new URL('src/', ROOT).pathname;
-  const own = (path) => /src\/components\/(discovery|neighborhood-desk)\//.test(path) || /src\/lib\/homeDiscovery(Flow|Draft|Catalog)\.js$/.test(path)
+  const own = (path) => /src\/components\/(discovery|neighborhood-desk)\//.test(path) || /src\/lib\/homeDiscovery(Flow|Draft|Catalog|Confirmation)\.js$/.test(path)
     || /src\/lib\/(featureFlags|supabase\/homeDiscoveryDrafts)\.js$/.test(path);
   const readers = sourceFiles(src).filter((path) => !own(path))
     .filter((path) => /components\/discovery\/|neighborhood-desk|homeDiscoveryFlow|homeDiscoveryDraft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))

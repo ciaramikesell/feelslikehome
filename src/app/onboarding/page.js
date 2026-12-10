@@ -60,12 +60,23 @@ export default async function OnboardingPage({ searchParams }) {
   const priorities = await resolvePriorities(supabase, search, user.id);
 
   // Home Discovery V9 (FLH_HOME_DISCOVERY_V9, off in Production): account
-  // onboarding for Home to Buy starts at the Discovery Welcome instead. A
-  // search already set to renting, shared-search setup, and anyone sent here
-  // from the Welcome (renters) continue in this onboarding exactly as before.
-  if (homeDiscoveryV9Enabled() && !sharedSetup && !isDiscoveryHandoff((await searchParams)?.from)) {
-    const intent = normalizeSearchIntent(normalizePriorities(priorities).searchType);
-    if (!intent || intent === 'purchase') redirect('/discovery');
+  // onboarding for Home to Buy starts at the Discovery Welcome instead, and so
+  // does a co-buyer's setup on a shared Home to Buy search. A search set to
+  // renting, and anyone sent here from Discovery (?from=discovery), continue
+  // in this onboarding exactly as before.
+  // Discovery itself sends renters back here with ?from=discovery.
+  if (homeDiscoveryV9Enabled() && !isDiscoveryHandoff((await searchParams)?.from)) {
+    if (!sharedSetup) {
+      const intent = normalizeSearchIntent(normalizePriorities(priorities).searchType);
+      if (!intent || intent === 'purchase') redirect('/discovery');
+    } else if (role !== 'owner') {
+      // An already-onboarded co-buyer setting up preferences on a shared Home
+      // to Buy search uses Discovery too; its intent is the owner's (their
+      // own document is still empty). A renting search keeps this setup.
+      const collaborator = await resolveCollaboratorSearchContext(supabase, search).catch(() => null);
+      const ownerIntent = normalizeSearchIntent(collaborator?.priorities?.searchType);
+      if (!ownerIntent || ownerIntent === 'purchase') redirect('/discovery');
+    }
   }
 
   // Mobile Priority Onboarding V3 (flow 4) only when FLH_ONBOARDING_V3 is on;

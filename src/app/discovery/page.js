@@ -38,10 +38,17 @@ export default async function DiscoveryPage() {
     const intent = normalizeSearchIntent(confirmed?.searchType);
     if (intent && intent !== 'purchase') redirect(onboardingComplete ? '/homes' : DISCOVERY_HANDOFF_PATH);
 
-    // Who a co-buyer is searching with (the name only).
-    const invitedBy = role === 'co_buyer'
-      ? (await resolveCollaboratorSearchContext(supabase, search).catch(() => null))?.displayName || null
-      : null;
+    // An invited co-buyer joins the owner's search: its intent (from the
+    // owner's document) decides whether this is Home to Buy. Only the name
+    // and that intent are used; nothing else of the owner's (preferences,
+    // private destinations) reaches this page or the browser.
+    let invitedBy = null;
+    if (role === 'co_buyer') {
+      const collaborator = await resolveCollaboratorSearchContext(supabase, search).catch(() => null);
+      invitedBy = collaborator?.displayName || null;
+      const ownerIntent = normalizeSearchIntent(collaborator?.priorities?.searchType);
+      if (ownerIntent && ownerIntent !== 'purchase') redirect(DISCOVERY_HANDOFF_PATH);
+    }
     // Save a home first finishes account onboarding the way the existing
     // quick start does, so its progress is prepared here (nothing is saved).
     const onboardingProgress = onboardingComplete ? null : (() => {

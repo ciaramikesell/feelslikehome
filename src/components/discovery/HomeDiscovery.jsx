@@ -3,17 +3,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  CollectionDisclosure, LoadingFields, Masthead, NavFooter, NdButton, NdRoot, Notice, QuestionShell, SaveStatus,
+  LoadingFields, Masthead, NavFooter, NdButton, NdRoot, Notice, QuestionShell, SaveStatus,
 } from '@/components/neighborhood-desk/NeighborhoodDesk';
+import HomeCollection from '@/components/neighborhood-desk/HomeCollection';
+import { AddInline } from '@/components/neighborhood-desk/Cards';
 import WelcomeScreen from '@/components/discovery/WelcomeScreen';
 import SearchEssentialsScreen from '@/components/discovery/SearchEssentialsScreen';
+import NeighborhoodScreen from '@/components/discovery/NeighborhoodScreen';
+import FeatureStepScreen, { customFeatureOutcome, draftErrorMessage } from '@/components/discovery/FeatureStepScreen';
+import FinalReviewScreen, { ConfirmedScreen, ConflictChoice } from '@/components/discovery/FinalReviewScreen';
 import { useDiscoveryDraft } from '@/components/discovery/useDiscoveryDraft';
-import { homeCollectionView, setDiscoveryStep } from '@/lib/homeDiscoveryDraft';
+import { DESKTOP_QUERY, useMediaQuery } from '@/components/discovery/useMediaQuery';
 import {
-  WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep, parseDiscoveryStep, previousDiscoveryStep,
+  addCustomFeature, homeCollectionView, moveCollectionItem, removeCollectionItem, setDiscoveryStep, undoCollectionRemoval,
+} from '@/lib/homeDiscoveryDraft';
+import {
+  DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep,
+  parseDiscoveryStep, previousDiscoveryStep,
 } from '@/lib/homeDiscoveryFlow';
+import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
 
 const PRIVATE_NOTE = 'Private draft · Active Match results stay unchanged until confirmation.';
+const LEVEL_TITLES = { must: 'Must Have', important: 'Important', nice: 'Nice to Have' };
+const REVEAL = 'reveal';
 
 // Approved titles and leads, per step.
 const STEP_COPY = {
@@ -25,25 +37,15 @@ const STEP_COPY = {
   6: { title: 'Your home is taking shape.', lead: 'Review what you’ve chosen. Change anything you like, or keep it just as it is.' },
 };
 
-// Steps 2–6 arrive in the next work package. Until then each opens in the
-// real shell, with its progress and navigation, and says so plainly.
-function UpcomingStep() {
-  return (
-    <div className="nd-pending">
-      <strong>This step is being built.</strong>
-      It opens here in the next release. Anything you’ve chosen so far is kept in your private draft.
-    </div>
-  );
-}
-
-// Shown when a step change was stopped because the draft could not be saved.
-// Try again saves and, once that succeeds, carries on to where the buyer was going.
+// Shown when a step change (or the confirmation) was stopped because the draft
+// could not be saved. Try again saves and, once that succeeds, carries on.
 function SaveBlocked({ direction, busy, onRetry }) {
+  const goal = { back: ' to save and go back', forward: ' to save and continue', reveal: ' to save and reveal your Home Profile' }[direction];
   return (
     <div className="nd-save-blocked" role="alert">
       <p>
         <strong>We couldn’t save your latest change, so you’re still on this step.</strong>
-        {' '}Your answers are still here. Check your connection, then try again{direction === 'back' ? ' to save and go back' : ' to save and continue'}.
+        {' '}Your answers are still here. Check your connection, then try again{goal}.
       </p>
       <NdButton variant="secondary" onClick={onRetry} busy={busy}>Try again</NdButton>
     </div>
@@ -64,18 +66,21 @@ export default function HomeDiscovery({
     // Keep any other query (the preview's fixture switches) across steps.
     const params = new URLSearchParams(searchParams?.toString() || '');
     params.delete('step');
+    params.delete(DISCOVERY_CONFIRMED_PARAM);
     return params.toString();
   }, [searchParams]);
+  const confirmedView = searchParams?.get(DISCOVERY_CONFIRMED_PARAM) === '1';
   const step = parseDiscoveryStep(searchParams?.get('step') ?? undefined);
   const isCoBuyer = role === 'co_buyer';
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const discovery = useDiscoveryDraft(services);
-  const { draft, status, apply, flush, open } = discovery;
+  const { draft, status, apply, flush, open, adopt, reload } = discovery;
   const titleRef = useRef(null);
   const [busy, setBusy] = useState(null);
   const [welcomeError, setWelcomeError] = useState(null);
 
   const hrefFor = useCallback((target) => {
-    const href = discoveryHref(target, basePath);
+    const href = target === DISCOVERY_CONFIRMED_PARAM ? `${basePath}?${DISCOVERY_CONFIRMED_PARAM}=1` : discoveryHref(target, basePath);
     if (!extra) return href;
     return `${href}${href.includes('?') ? '&' : '?'}${extra}`;
   }, [basePath, extra]);
@@ -83,14 +88,14 @@ export default function HomeDiscovery({
   // A numbered step needs the draft: open (or resume) it on arrival,
   // including after a refresh or a Forward into a step.
   useEffect(() => {
-    if (isDiscoveryStep(step) && status === 'idle') open().catch(() => {});
-  }, [step, status, open]);
+    if (!confirmedView && isDiscoveryStep(step) && status === 'idle') open().catch(() => {});
+  }, [confirmedView, step, status, open]);
 
   // Record where the buyer is, for resuming later.
   useEffect(() => {
-    if (!isDiscoveryStep(step) || !draft || draft.progress.step === step) return;
+    if (confirmedView || !isDiscoveryStep(step) || !draft || draft.progress.step === step) return;
     apply((current) => setDiscoveryStep(current, step));
-  }, [step, draft, apply]);
+  }, [confirmedView, step, draft, apply]);
 
   // On every screen change: to the top, and focus on the screen's title so
   // keyboard and screen-reader users start at the new question.
@@ -99,7 +104,7 @@ export default function HomeDiscovery({
     if (firstRender.current) { firstRender.current = false; return; }
     window.scrollTo({ top: 0 });
     titleRef.current?.focus({ preventScroll: true });
-  }, [step]);
+  }, [step, confirmedView]);
 
   // Moving between steps saves first. If the save fails the buyer stays on
   // this step with their answers in place, and is told how to retry; nothing
@@ -135,6 +140,114 @@ export default function HomeDiscovery({
     return () => window.removeEventListener('beforeunload', warn);
   }, [discovery.saveState]);
 
+  /* ----------------------------- Home Collection ----------------------------- */
+
+  const collectionMemory = useRef({});
+  const [undo, setUndo] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [collectionNotice, setCollectionNotice] = useState(null);
+  useEffect(() => { setUndo(null); setCollectionNotice(null); }, [step]);
+  const view = useMemo(() => (draft ? homeCollectionView(draft) : null), [draft]);
+  const labelOf = (key) => view?.flatMap((bucket) => bucket.items).find((item) => item.key === key)?.displayLabel || 'Feature';
+  const onMove = (key, bucket) => {
+    const label = labelOf(key);
+    apply((current) => moveCollectionItem(current, key, bucket));
+    setAnnouncement(`${label} moved to ${LEVEL_TITLES[bucket]}.`);
+  };
+  const onRemove = (key) => {
+    const label = labelOf(key);
+    apply((current) => removeCollectionItem(current, key));
+    setUndo({ key, label });
+    setAnnouncement(`${label} removed from your Home Collection. Undo is available.`);
+  };
+  const onUndo = () => {
+    if (!undo) return;
+    try {
+      apply((current) => undoCollectionRemoval(current, undo.key));
+      setAnnouncement(`${undo.label} is back in your Home Collection.`);
+    } catch (error) {
+      setCollectionNotice(draftErrorMessage(error));
+    }
+    setUndo(null);
+  };
+  const addFromReview = (text) => {
+    try {
+      const after = apply((current) => addCustomFeature(current, text));
+      const outcome = customFeatureOutcome(draft, after, text);
+      setCollectionNotice(null);
+      setAnnouncement(outcome.text);
+      return null;
+    } catch (error) {
+      return { error: draftErrorMessage(error) };
+    }
+  };
+
+  /* ---------------------------- Final review / confirm ---------------------------- */
+
+  // review: { phase: 'idle' | 'conflicts' | 'error', conflicts, index, message }
+  const [review, setReview] = useState({ phase: 'idle', conflicts: [], index: 0, message: null });
+  const confirmation = useRef({ revision: null, id: null });
+  useEffect(() => { if (step !== 6) setReview({ phase: 'idle', conflicts: [], index: 0, message: null }); }, [step]);
+
+  // Reveal my Home Profile: save, review, confirm, and recover a confirmation
+  // whose response was lost (runDiscoveryConfirmation). One attempt record per
+  // page, so a retry reuses its confirmationId.
+  const reveal = async () => {
+    if (busy) return;
+    setBusy('confirm');
+    setReview((current) => ({ ...current, phase: current.phase === 'error' ? 'idle' : current.phase, message: null }));
+    try {
+      const result = await runDiscoveryConfirmation({ services, flush, attempt: confirmation.current });
+      if (result.confirmed !== undefined) adopt(undefined, result.confirmed);
+      switch (result.outcome) {
+        case CONFIRMATION_OUTCOMES.CONFIRMED:
+          setBlocked(null);
+          router.replace(hrefFor(DISCOVERY_CONFIRMED_PARAM));
+          break;
+        case CONFIRMATION_OUTCOMES.BLOCKED:
+          setBlocked({ target: REVEAL });
+          break;
+        case CONFIRMATION_OUTCOMES.CONFLICTS:
+          setBlocked(null);
+          setReview({ phase: 'conflicts', conflicts: result.conflicts, index: 0, message: null });
+          break;
+        case CONFIRMATION_OUTCOMES.RELOADED:
+          await reload().catch(() => {});
+          setReview({ phase: 'error', conflicts: [], index: 0, message: 'Your draft changed on another device or tab, so we’ve loaded the latest version. Check it, then reveal your Home Profile again.' });
+          break;
+        case CONFIRMATION_OUTCOMES.FAILED:
+          setReview({ phase: 'error', conflicts: [], index: 0, message: 'We couldn’t confirm your choices. Nothing has changed: Match still uses your previous preferences. Check your connection and try again.' });
+          break;
+        default:
+          // The answer never arrived and could not be checked: it may or may
+          // not have gone through, so neither is claimed.
+          setReview({ phase: 'error', conflicts: [], index: 0, message: 'We couldn’t hear back about your confirmation, so it may already be done. Check your connection and try again: your choices are only ever confirmed once.' });
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const resolve = async (choice) => {
+    const conflict = review.conflicts[review.index];
+    if (!conflict || !choice || busy) return;
+    setBusy('resolve');
+    try {
+      const saved = await services.resolve(conflict.id, choice);
+      adopt(saved.draft);
+      const reviewed = await services.review();
+      adopt(saved.draft, reviewed.confirmed);
+      if (reviewed.conflicts.length) setReview({ phase: 'conflicts', conflicts: reviewed.conflicts, index: 0, message: null });
+      else setReview({ phase: 'idle', conflicts: [], index: 0, message: 'Your choice is saved. Reveal your Home Profile when you’re ready.' });
+    } catch {
+      setReview((current) => ({ ...current, message: 'We couldn’t save your choice. Check your connection and try again.' }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /* -------------------------------- Welcome -------------------------------- */
+
   const startDiscovery = async () => {
     setWelcomeError(null);
     setBusy('discover');
@@ -152,13 +265,63 @@ export default function HomeDiscovery({
     setBusy('save_first');
     try {
       if (!onboardingComplete) await services.saveHomeFirst();
-      services.leave ? services.leave(href) : (router.push(href), router.refresh());
+      // An already-onboarded co-buyer has no preferences of their own on this
+      // shared search yet, so its Homes would send them straight back here.
+      // The existing shared-search setup has the established "not now" exit.
+      const target = isCoBuyer && onboardingComplete ? DISCOVERY_HANDOFF_PATH : href;
+      services.leave ? services.leave(target) : (router.push(target), router.refresh());
     } catch {
       setWelcomeError('We couldn’t continue just now. Check your connection and try again.');
       setBusy(null);
     }
   };
-  const toRenterOnboarding = (href) => (services.leave ? services.leave(href) : router.push(href));
+  const leave = (href) => (services.leave ? services.leave(href) : (router.push(href), router.refresh()));
+
+  /* ------------------------- after confirmation ------------------------- */
+
+  const [onboarding, setOnboarding] = useState({ done: onboardingComplete, error: false, busy: false });
+  const finishOnboarding = useCallback(async () => {
+    setOnboarding((current) => ({ ...current, busy: true, error: false }));
+    try {
+      await services.completeOnboarding();
+      setOnboarding({ done: true, error: false, busy: false });
+    } catch {
+      setOnboarding({ done: false, error: true, busy: false });
+    }
+  }, [services]);
+  const triedOnboarding = useRef(false);
+  useEffect(() => {
+    if (!confirmedView || onboarding.done || triedOnboarding.current) return;
+    triedOnboarding.current = true;
+    finishOnboarding();
+  }, [confirmedView, onboarding.done, finishOnboarding]);
+
+  if (confirmedView) {
+    // Unsorted Fresh Picks were confirmed as Important, so they count there.
+    const unsorted = view?.find((bucket) => bucket.key === 'fresh_picks')?.items.length || 0;
+    const summary = view ? [
+      `${collectionSummary(view).total} features`,
+      ...view.filter((bucket) => bucket.key !== 'fresh_picks')
+        .map((bucket) => [bucket, bucket.items.length + (bucket.key === 'important' ? unsorted : 0)])
+        .filter(([, count]) => count > 0)
+        .map(([bucket, count]) => `${count} ${bucket.title}`),
+    ] : null;
+    return (
+      <NdRoot>
+        <Masthead />
+        <main className="nd-main">
+          <ConfirmedScreen
+            titleRef={titleRef}
+            summary={summary}
+            onboardingError={onboarding.error}
+            retrying={onboarding.busy}
+            onRetryOnboarding={finishOnboarding}
+            onContinue={leave}
+          />
+        </main>
+      </NdRoot>
+    );
+  }
 
   if (step === WELCOME) {
     return (
@@ -172,7 +335,7 @@ export default function HomeDiscovery({
             invitedBy={invitedBy}
             onDiscover={startDiscovery}
             onSaveFirst={saveFirst}
-            onRenter={toRenterOnboarding}
+            onRenter={(href) => (services.leave ? services.leave(href) : router.push(href))}
             busy={busy}
             error={welcomeError}
           />
@@ -185,7 +348,54 @@ export default function HomeDiscovery({
   const progress = discoveryProgress(step, draft?.progress.visited || []);
   const next = nextDiscoveryStep(step);
   const ready = status === 'ready' && draft;
-  const view = ready ? homeCollectionView(draft) : null;
+  const isReview = step === 6;
+  const summary = view ? collectionSummary(view) : null;
+  const inConflict = isReview && review.phase === 'conflicts' && review.conflicts.length > 0;
+  // Steps 1–2: the compact line everywhere. Steps 3–5: the full collection on
+  // desktop, the compact line on phones and tablets. Final review: always full.
+  const collectionVariant = isReview || (step >= 3 && isDesktop) ? 'panel' : 'disclosure';
+  const collection = ready && (
+    <HomeCollection
+      key={`collection-${step}`}
+      view={view}
+      summary={summary}
+      variant={collectionVariant}
+      compact={!isDesktop}
+      draggable={isDesktop}
+      onMove={onMove}
+      onRemove={onRemove}
+      onUndo={onUndo}
+      undo={undo}
+      announcement={announcement}
+      memory={collectionMemory}
+    >
+      {collectionNotice && <Notice tone="error" role="alert">{collectionNotice}</Notice>}
+      {isReview && <AddInline label="Add something that’s missing" fieldLabel="Describe a feature you’d love" placeholder="A covered spot for muddy boots…" onAdd={addFromReview} />}
+    </HomeCollection>
+  );
+  const blockedDirection = blocked && (blocked.target === REVEAL ? 'reveal' : blocked.target === WELCOME || blocked.target < step ? 'back' : 'forward');
+  const footer = (
+    <NavFooter
+      onBack={() => goTo(previousDiscoveryStep(step))}
+      onSkip={next ? () => goTo(next) : null}
+      onContinue={ready ? (isReview ? reveal : next ? () => goTo(next) : null) : null}
+      continueLabel={isReview ? 'Reveal my Home Profile' : 'Continue'}
+      busy={busy === 'continue' || busy === 'confirm'}
+      note={PRIVATE_NOTE}
+      status={(
+        <>
+          {blocked && (
+            <SaveBlocked
+              direction={blockedDirection}
+              busy={busy === 'continue' || busy === 'confirm'}
+              onRetry={() => (blocked.target === REVEAL ? reveal() : goTo(blocked.target))}
+            />
+          )}
+          <SaveStatus state={discovery.saveState} onRetry={blocked ? null : () => flush()} />
+        </>
+      )}
+    />
+  );
 
   return (
     <NdRoot>
@@ -196,27 +406,7 @@ export default function HomeDiscovery({
           title={copy.title}
           lead={copy.lead}
           titleRef={titleRef}
-          footer={(
-            <NavFooter
-              onBack={() => goTo(previousDiscoveryStep(step))}
-              onSkip={next ? () => goTo(next) : null}
-              onContinue={next && ready ? () => goTo(next) : null}
-              busy={busy === 'continue'}
-              note={PRIVATE_NOTE}
-              status={(
-                <>
-                  {blocked && (
-                    <SaveBlocked
-                      direction={blocked.target === WELCOME || blocked.target < step ? 'back' : 'forward'}
-                      busy={busy === 'continue'}
-                      onRetry={() => goTo(blocked.target)}
-                    />
-                  )}
-                  <SaveStatus state={discovery.saveState} onRetry={blocked ? null : () => flush()} />
-                </>
-              )}
-            />
-          )}
+          footer={inConflict ? null : footer}
         >
           {status === 'error' && (
             <>
@@ -228,8 +418,33 @@ export default function HomeDiscovery({
           {ready && step === 1 && (
             <SearchEssentialsScreen draft={draft} confirmed={discovery.confirmed} apply={apply} isCoBuyer={isCoBuyer} invitedBy={invitedBy} />
           )}
-          {ready && step > 1 && <UpcomingStep />}
-          {ready && <CollectionDisclosure view={view} summary={collectionSummary(view)} />}
+          {ready && step === 2 && (
+            <NeighborhoodScreen draft={draft} confirmed={discovery.confirmed} privateContext={discovery.privateContext} apply={apply} />
+          )}
+          {ready && step >= 3 && step <= 5 && <FeatureStepScreen step={step} draft={draft} apply={apply} wideFunctionality={isDesktop} />}
+          {ready && step <= 5 && collection}
+          {ready && isReview && inConflict && (
+            <>
+              <ConflictChoice
+                conflict={review.conflicts[review.index]}
+                index={review.index}
+                total={review.conflicts.length}
+                busy={busy === 'resolve'}
+                onKeep={resolve}
+                onBack={() => setReview({ phase: 'idle', conflicts: review.conflicts, index: 0, message: null })}
+              />
+              {review.message && <Notice tone="error" role="alert">{review.message}</Notice>}
+            </>
+          )}
+          {ready && isReview && !inConflict && (
+            <>
+              {review.message && <Notice tone={review.phase === 'error' ? 'error' : 'info'} role={review.phase === 'error' ? 'alert' : 'status'}>{review.message}</Notice>}
+              {review.conflicts.length > 0 && review.phase === 'idle' && (
+                <Notice tone="warm">{`${review.conflicts.length === 1 ? 'One change needs' : `${review.conflicts.length} changes need`} your choice before you can confirm. Reveal your Home Profile to choose.`}</Notice>
+              )}
+              <FinalReviewScreen draft={draft} confirmed={discovery.confirmed} privateContext={discovery.privateContext} onEdit={(target) => goTo(target)} collection={collection} />
+            </>
+          )}
         </QuestionShell>
       </main>
     </NdRoot>

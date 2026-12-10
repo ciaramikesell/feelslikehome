@@ -55,7 +55,7 @@ test('draft: a new buyer starts with an empty collection on Screen 1', () => {
   assert.deepEqual(buckets(draft), { fresh_picks: [], must: [], important: [], nice: [] });
   assert.equal(draft.progress.step, 1);
   assert.deepEqual(draft.essentials, {});
-  assert.deepEqual(draft.location, { neighborhood: {}, neighborhoodNoPreference: false, amenitiesNoPreference: false });
+  assert.deepEqual(draft.location, { neighborhood: {}, neighborhoodNoPreference: false, settingsNoPreference: false, amenitiesNoPreference: false });
 });
 
 test('draft: an existing buyer’s confirmed priorities appear already sorted (property features only)', () => {
@@ -464,7 +464,7 @@ function sourceFiles(dir) {
 test('flag: off by default, and only the flag-gated Discovery route (and its dev preview) reaches the foundations', () => {
   assert.equal(homeDiscoveryV9Enabled({}), false);
   const src = new URL('src/', ROOT).pathname;
-  const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js', 'src/lib/homeDiscoveryFlow.js'];
+  const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js', 'src/lib/homeDiscoveryFlow.js', 'src/lib/homeDiscoveryConfirmation.js'];
   const readers = sourceFiles(src).filter((path) => !foundation.some((file) => path.endsWith(file)))
     .filter((path) => /homeDiscoveryDraft|homeDiscoveryDrafts|home_discovery_drafts|_home_discovery_draft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
@@ -472,7 +472,8 @@ test('flag: off by default, and only the flag-gated Discovery route (and its dev
   // /discovery (a 404 while the flag is off) and /dev/discovery (development only).
   assert.deepEqual(readers.sort(), [
     'app/discovery/page.js', 'app/onboarding/page.js',
-    'components/discovery/DiscoveryPreview.jsx', 'components/discovery/HomeDiscovery.jsx', 'components/discovery/SearchEssentialsScreen.jsx',
+    'components/discovery/DiscoveryPreview.jsx', 'components/discovery/FeatureStepScreen.jsx', 'components/discovery/FinalReviewScreen.jsx',
+    'components/discovery/HomeDiscovery.jsx', 'components/discovery/NeighborhoodScreen.jsx', 'components/discovery/SearchEssentialsScreen.jsx',
     'components/discovery/discoveryServices.js', 'components/discovery/useDiscoveryDraft.js',
   ]);
   // Neither foundation module reads the flag or the environment itself.

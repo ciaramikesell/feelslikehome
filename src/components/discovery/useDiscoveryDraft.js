@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const SAVE_DELAY_MS = 600;
 
 export function useDiscoveryDraft(services) {
-  const [state, setState] = useState({ status: 'idle', draft: null, confirmed: null, error: null });
+  const [state, setState] = useState({ status: 'idle', draft: null, confirmed: null, privateContext: null, error: null });
   const [saveState, setSaveState] = useState('idle');
   const draftRef = useRef(null);
   const pending = useRef([]);
@@ -37,7 +37,7 @@ export function useDiscoveryDraft(services) {
     setState((current) => ({ ...current, status: 'loading', error: null }));
     opening.current = services.open().then((result) => {
       draftRef.current = result.draft;
-      setState({ status: 'ready', draft: result.draft, confirmed: result.confirmed ?? null, error: null });
+      setState({ status: 'ready', draft: result.draft, confirmed: result.confirmed ?? null, privateContext: result.privateContext ?? null, error: null });
       return result.draft;
     }).catch((error) => {
       setState((current) => ({ ...current, status: 'error', error }));
@@ -87,6 +87,24 @@ export function useDiscoveryDraft(services) {
     return next;
   }, [flush, show]);
 
+  // A draft the server already saved (a resolved conflict) replaces the one on
+  // screen. Called only when nothing is pending (after a successful flush).
+  // Pass no draft to update only the confirmed preferences.
+  const adopt = useCallback((draft, confirmed) => {
+    if (draft) show(draft);
+    if (confirmed !== undefined) setState((current) => ({ ...current, confirmed }));
+  }, [show]);
+
+  // Re-reads the stored draft (another device or tab changed it). Only when
+  // nothing is pending, so no unsaved change is ever dropped.
+  const reload = useCallback(async () => {
+    if (pending.current.length) return draftRef.current;
+    const result = await services.open();
+    draftRef.current = result.draft;
+    setState((current) => ({ ...current, status: 'ready', draft: result.draft, confirmed: result.confirmed ?? null, privateContext: result.privateContext ?? current.privateContext, error: null }));
+    return result.draft;
+  }, [services]);
+
   // Leaving the page, or the app going to the background, saves what is pending.
   useEffect(() => {
     const onHidden = () => { if (document.visibilityState === 'hidden') flush(); };
@@ -100,5 +118,5 @@ export function useDiscoveryDraft(services) {
     };
   }, [flush]);
 
-  return { ...state, saveState, open, apply, flush };
+  return { ...state, saveState, open, apply, flush, adopt, reload };
 }

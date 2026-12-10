@@ -221,6 +221,18 @@ export async function confirmHomeDiscoveryDraft(supabase, searchId, userId, { re
   }
 }
 
+// Whether a confirmation the browser sent took effect, read only (no write):
+// 'confirmed' when this participant's draft was closed by exactly this
+// confirmationId; 'in_progress' when the draft is still open (that attempt
+// did not take effect); 'other' or 'none' otherwise. Used to recover when a
+// confirmation succeeded but its response was lost.
+export async function homeDiscoveryConfirmationStatus(supabase, searchId, userId, confirmationId) {
+  const current = await loadHomeDiscoveryDraft(supabase, searchId, userId);
+  if (!current) return 'none';
+  if (current.status === 'confirmed') return confirmationId && current.confirmationId === confirmationId ? 'confirmed' : 'other';
+  return current.status === 'in_progress' ? 'in_progress' : 'other';
+}
+
 // Abandons the participant's draft. Their confirmed preferences are untouched.
 export async function discardHomeDiscoveryDraft(supabase, searchId, userId) {
   const { error } = await supabase.from('home_discovery_drafts').delete().eq('search_id', searchId).eq('user_id', userId);
