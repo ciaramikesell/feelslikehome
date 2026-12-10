@@ -36,6 +36,20 @@ function UpcomingStep() {
   );
 }
 
+// Shown when a step change was stopped because the draft could not be saved.
+// Try again saves and, once that succeeds, carries on to where the buyer was going.
+function SaveBlocked({ direction, busy, onRetry }) {
+  return (
+    <div className="nd-save-blocked" role="alert">
+      <p>
+        <strong>We couldn’t save your latest change, so you’re still on this step.</strong>
+        {' '}Your answers are still here. Check your connection, then try again{direction === 'back' ? ' to save and go back' : ' to save and continue'}.
+      </p>
+      <NdButton variant="secondary" onClick={onRetry} busy={busy}>Try again</NdButton>
+    </div>
+  );
+}
+
 // Home Discovery: the Welcome and the six numbered steps on one route. The
 // step lives in the URL (?step=N) so Back/Forward and refresh behave; the
 // draft is opened only once the buyer starts (or returns to) a step.
@@ -87,15 +101,39 @@ export default function HomeDiscovery({
     titleRef.current?.focus({ preventScroll: true });
   }, [step]);
 
+  // Moving between steps saves first. If the save fails the buyer stays on
+  // this step with their answers in place, and is told how to retry; nothing
+  // unsaved is left behind or hidden behind another screen.
+  const [blocked, setBlocked] = useState(null);
   const goTo = useCallback(async (target) => {
     setBusy('continue');
     try {
-      await flush();
+      const saved = await flush();
+      if (!saved) {
+        setBlocked({ target });
+        return false;
+      }
+      setBlocked(null);
       router.push(hrefFor(target));
+      return true;
     } finally {
       setBusy(null);
     }
   }, [flush, router, hrefFor]);
+
+  // Once everything is saved (a background retry, say), the warning is moot;
+  // and it belongs to the step it was raised on.
+  useEffect(() => { if (discovery.saveState === 'saved') setBlocked(null); }, [discovery.saveState]);
+  useEffect(() => { setBlocked(null); }, [step]);
+
+  // While a change is unsaved after a failure, closing or reloading the tab
+  // asks first.
+  useEffect(() => {
+    if (discovery.saveState !== 'error') return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [discovery.saveState]);
 
   const startDiscovery = async () => {
     setWelcomeError(null);
@@ -165,7 +203,18 @@ export default function HomeDiscovery({
               onContinue={next && ready ? () => goTo(next) : null}
               busy={busy === 'continue'}
               note={PRIVATE_NOTE}
-              status={<SaveStatus state={discovery.saveState} onRetry={() => flush()} />}
+              status={(
+                <>
+                  {blocked && (
+                    <SaveBlocked
+                      direction={blocked.target === WELCOME || blocked.target < step ? 'back' : 'forward'}
+                      busy={busy === 'continue'}
+                      onRetry={() => goTo(blocked.target)}
+                    />
+                  )}
+                  <SaveStatus state={discovery.saveState} onRetry={blocked ? null : () => flush()} />
+                </>
+              )}
             />
           )}
         >

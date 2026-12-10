@@ -678,14 +678,23 @@ export function relaxFirmRequirement(rawDraft, field) {
   return { ...draft, essentials: { ...draft.essentials, [field]: entry } };
 }
 
+// A flexible number entered where the buyer had no value and no level yet.
+// Lot size defaults to "not selected", so without this a flexible lot size
+// would be stored but never scored. It starts at Nice to Have instead.
+// Approved by the founder (PR #215). Other fields already default to a
+// scored level, so they need no entry here.
+const ESSENTIAL_FLEXIBLE_NEW_TIER = Object.freeze({ lotSizeTarget: 'nice' });
+
 // The level an essential gets at confirmation. An entered firm number is a
-// Must Have; an explicit relaxation turns a Must Have into Important;
+// Must Have; an explicit relaxation turns a Must Have into Important; a
+// flexible lot size with no earlier value or level becomes Nice to Have;
 // anything else keeps the level it already has.
-function essentialOutcome(entry, before) {
+function essentialOutcome(field, entry, before) {
   const value = entry.value !== undefined ? entry.value : before.value;
   let tier = before.tier;
   if (value !== '' && entry.firm === true) tier = HOME_COLLECTION_POLICY.firmNumericRequirement;
   else if (entry.relaxed === true && before.tier === 'must') tier = HOME_COLLECTION_POLICY.unsortedAtConfirmation;
+  else if (value !== '' && before.value === '' && before.tier === 'dontcare' && ESSENTIAL_FLEXIBLE_NEW_TIER[field]) tier = ESSENTIAL_FLEXIBLE_NEW_TIER[field];
   return { value, tier };
 }
 
@@ -697,7 +706,7 @@ export function searchEssentialsView(rawDraft, confirmedRaw) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const priorities = normalizePriorities(confirmedRaw || {});
   return Object.keys(SEARCH_ESSENTIALS).map((field) => {
-    const outcome = essentialOutcome(draft.essentials[field] || {}, essentialNow(priorities, field));
+    const outcome = essentialOutcome(field, draft.essentials[field] || {}, essentialNow(priorities, field));
     return { field, label: SEARCH_ESSENTIALS[field].label, value: outcome.value, firm: outcome.value !== '' && outcome.tier === 'must' };
   });
 }
@@ -933,7 +942,7 @@ export function planHomeDiscoveryConfirmation(rawDraft, confirmedRaw) {
 
   Object.entries(draft.essentials).forEach(([field, entry]) => {
     const before = essentialNow(priorities, field);
-    const outcome = essentialOutcome(entry, before);
+    const outcome = essentialOutcome(field, entry, before);
     const basis = draft.basis.essentials[field];
     const label = SEARCH_ESSENTIALS[field].label;
     if (basis && (basis.value !== before.value || basis.tier !== before.tier) && (outcome.value !== before.value || outcome.tier !== before.tier)) {

@@ -137,6 +137,65 @@ test('essentials: blank creates nothing; Firm is a Must Have; Flexible keeps the
   assert.deepEqual(planHomeDiscoveryConfirmation(relaxFirmRequirement(createHomeDiscoveryDraft(confirmed), 'budget'), confirmed).priorities.budget, { value: '600000', tier: 'important' });
 });
 
+test('essentials: lot size — Firm is a Must Have, Flexible is Nice to Have for a new buyer, blank is nothing', () => {
+  const sqft = (n) => parseEssentialInput('lotSizeTarget', String(n)).value;
+  const lot = (draft, confirmed = null) => planHomeDiscoveryConfirmation(draft, confirmed).priorities.lotSizeTarget;
+  const fresh = createHomeDiscoveryDraft(null);
+  // Blank: no requirement, unscored.
+  assert.deepEqual(lot(fresh), { value: '', tier: 'dontcare' });
+  assert.deepEqual(lot(setSearchEssential(fresh, 'lotSizeTarget', { value: '' })), { value: '', tier: 'dontcare' });
+  // Entered and left Flexible (unchosen or chosen): Nice to Have.
+  const entered = setSearchEssential(fresh, 'lotSizeTarget', { value: sqft(8000) });
+  assert.equal(lot(entered).tier, 'nice');
+  assert.equal(lot(relaxFirmRequirement(entered, 'lotSizeTarget')).tier, 'nice');
+  assert.equal(lot(setSearchEssential(entered, 'lotSizeTarget', { firm: false })).tier, 'nice');
+  // Firm: Must Have.
+  assert.equal(lot(setSearchEssential(entered, 'lotSizeTarget', { firm: true })).tier, 'must');
+  // Step 1 shows it as not firm.
+  assert.equal(searchEssentialsView(entered, null).find((e) => e.field === 'lotSizeTarget').firm, false);
+  // Only lot size changes: other flexible numbers keep their default level.
+  const beds = planHomeDiscoveryConfirmation(setSearchEssential(fresh, 'bedsMin', { value: '3' }), null).priorities.bedsMin;
+  assert.deepEqual(beds, { value: '3', tier: normalizePriorities({ searchType: 'purchase' }).bedsMin.tier });
+
+  // Returning buyers keep levels they set, including "not selected" on a lot size they entered.
+  const base = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
+  for (const tier of ['important', 'nice', 'dontcare']) {
+    const confirmed = { ...base, lotSizeTarget: { value: '0.25', tier } };
+    const changed = lot(setSearchEssential(createHomeDiscoveryDraft(confirmed), 'lotSizeTarget', { value: sqft(9000) }), confirmed);
+    assert.equal(changed.tier, tier, `existing ${tier} kept`);
+  }
+  // A level set without a value is kept too.
+  const levelOnly = { ...base, lotSizeTarget: { value: '', tier: 'important' } };
+  assert.equal(lot(setSearchEssential(createHomeDiscoveryDraft(levelOnly), 'lotSizeTarget', { value: sqft(9000) }), levelOnly).tier, 'important');
+  // A confirmed Must Have is never silently demoted: a new number keeps it; only an explicit Flexible makes it Important.
+  const must = { ...base, lotSizeTarget: { value: '0.25', tier: 'must' } };
+  const mustDraft = setSearchEssential(createHomeDiscoveryDraft(must), 'lotSizeTarget', { value: sqft(9000) });
+  assert.equal(lot(mustDraft, must).tier, 'must');
+  assert.equal(lot(createHomeDiscoveryDraft(must), must).tier, 'must', 'untouched stays Must Have');
+  assert.equal(lot(relaxFirmRequirement(mustDraft, 'lotSizeTarget'), must).tier, 'important');
+});
+
+test('navigation: a step change waits for a successful save, and stays put when it fails', () => {
+  const source = read('src/components/discovery/HomeDiscovery.jsx');
+  const goTo = source.slice(source.indexOf('const goTo = useCallback'), source.indexOf('}, [flush, router, hrefFor]);'));
+  assert.match(goTo, /const saved = await flush\(\);\s*if \(!saved\) \{\s*setBlocked\(\{ target \}\);\s*return false;/, 'no navigation after a failed save');
+  assert.ok(goTo.indexOf('if (!saved)') < goTo.indexOf('router.push'), 'the save result is checked before moving');
+  // Back, Skip and Continue all go through goTo.
+  assert.match(source, /onBack=\{\(\) => goTo\(previousDiscoveryStep\(step\)\)\}/);
+  assert.match(source, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/);
+  assert.match(source, /onContinue=\{next && ready \? \(\) => goTo\(next\) : null\}/);
+  assert.equal((source.match(/router\.push\(/g) || []).length, 4, 'only goTo and the three Welcome choices (made before any draft change) navigate');
+  // The hook reports failure rather than claiming success.
+  const hook = read('src/components/discovery/useDiscoveryDraft.js');
+  assert.match(hook, /catch \(error\) \{\s*pending\.current = \[\.\.\.operations, \.\.\.pending\.current\];\s*setSaveState\('error'\);[\s\S]*?return false;/);
+  assert.ok(hook.indexOf("setSaveState(pending.current.length ? 'pending' : 'saved')") > hook.indexOf('await services.update('), '"Saved" only after the save resolves');
+});
+
+test('essentials: the Firm / Flexible helper explains both in plain words', () => {
+  const screen = read('src/components/discovery/SearchEssentialsScreen.jsx');
+  assert.match(screen, /Firm means a home needs to meet it, so it becomes a Must Have\. Flexible means you’d still consider a home that falls a little short\./);
+});
+
 test('participation answers are presentation only: never written to preferences, never an invitation', () => {
   const draft = setDiscoveryAnswers(createHomeDiscoveryDraft(null), { participation: 'with_co_buyer', realtorInvolvement: 'working_with_one' });
   const { priorities, changes } = planHomeDiscoveryConfirmation(draft, null);
@@ -221,8 +280,9 @@ test('design system: every Neighborhood Desk rule is scoped; nothing global chan
   assert.ok(!read('src/app/globals.css').includes('Bricolage'));
 });
 
-test('photography: the Welcome photo is an existing approved FLH image, documented as a stand-in', () => {
+test('photography: the Welcome photo is the existing FLH cottage image, approved as temporary', () => {
   const welcome = read('src/components/discovery/WelcomeScreen.jsx');
   assert.match(welcome, /src: '\/images\/Warm Cottage\.png'/);
   assert.match(read('docs/home-discovery-v9/design-system.md'), /Warm Cottage\.png/);
+  assert.match(read('docs/home-discovery-v9/design-system.md'), /approved by the founder as the temporary Welcome image/);
 });

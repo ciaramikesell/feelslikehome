@@ -30,12 +30,15 @@ No drafts exist in Production (nothing called the save function before this pack
 
 ## 3. Private-draft integration
 
-The screens add no state model or persistence. `useDiscoveryDraft` applies the existing pure draft operations at once on screen and saves them about 600 ms later with `updateHomeDiscoveryDraft`. That function re-reads the stored draft, re-applies the operations and uses the existing revision compare-and-swap, so another device's change is never overwritten. Pending changes are saved before every navigation, when the page is hidden, and on `pagehide`. A failed save keeps the change and offers *Try again*. Nothing writes `search_member_priorities`, so Match is unchanged until confirmation (Work package B).
+The screens add no state model or persistence. `useDiscoveryDraft` applies the existing pure draft operations at once on screen and saves them about 600 ms later with `updateHomeDiscoveryDraft`. That function re-reads the stored draft, re-applies the operations and uses the existing revision compare-and-swap, so another device's change is never overwritten. Pending changes are saved before every navigation, when the page is hidden, and on `pagehide`. A failed save keeps the change and offers *Try again*; "Saved" shows only after the save succeeds.
+
+**When a save fails, the buyer stays put.** Back, Skip for now and Continue each save first (`goTo`). If `flush()` reports failure, the step does not change: the answers stay on screen, and an alert says the change wasn't saved, that they are still on this step, and offers *Try again*, which saves and then carries on in the direction they chose. If a later save succeeds (another edit, or the status line's *Try again*), the alert clears and navigation works as usual. While a change is unsaved after a failure, closing or reloading the tab asks first. Browser Back/Forward between steps keeps the same page, so pending changes stay in memory and the failure status stays visible. The preview's `state=savefail` fixture simulates an outage for review and for the browser tests. Nothing writes `search_member_priorities`, so Match is unchanged until confirmation (Work package B).
 
 Step 1 uses only `setSearchEssential`, `relaxFirmRequirement`, `setDiscoveryAnswers` and `setDiscoveryStep`:
 
 - Blank fields create nothing, and no answer is preselected for a new buyer.
-- Firm / Flexible appears only once a number is valid. Firm becomes a Must Have at confirmation. Flexible keeps the existing level, and a confirmed Must Have becomes Important only when the buyer chooses Flexible.
+- Firm / Flexible appears only once a number is valid. Firm becomes a Must Have at confirmation. Flexible keeps the existing level, and a confirmed Must Have becomes Important only when the buyer chooses Flexible. The one addition: a new buyer's Flexible lot size (no earlier lot size or level) becomes Nice to Have, so it counts in Match ([drafts-and-collection.md §3.1](drafts-and-collection.md)).
+- The helper copy reads: "Once you enter a number, choose Firm or Flexible. Firm means a home needs to meet it, so it becomes a Must Have. Flexible means you’d still consider a home that falls a little short."
 - Invalid input (`2.5` bedrooms, `650k`) is explained and never saved.
 - Lot size is typed in square feet (the approved default) and stored in acres, the unit Match's lot-size target already reads (`SQFT_PER_ACRE`).
 - Garage capacity uses `garageSpacesMin` (PR #214).
@@ -45,18 +48,18 @@ Step 1 uses only `setSearchEssential`, `relaxFirmRequirement`, `setDiscoveryAnsw
 
 | File | What |
 |---|---|
-| `test/home-discovery-v9-shell.test.js` | Navigation, progress, Welcome routing, essentials parsing and lot-size conversion, Firm/Flexible display, blank/firm/flexible outcomes, garage capacity, participation answers, flag gating of both pages, isolation of the screens, and CSS scoping |
-| `test/home-discovery-v9-shell-db.test.js` (real Postgres) | Step 1 through the real persistence for a new, returning and invited co-buyer; nothing confirmed before confirmation; seven-step draft restoration |
+| `test/home-discovery-v9-shell.test.js` | Navigation, progress, Welcome routing, essentials parsing and lot-size conversion, Firm/Flexible display, blank/firm/flexible outcomes, the lot-size rule (new, returning, Must Have never demoted), garage capacity, participation answers, the save-before-navigate pin, the helper copy, flag gating of both pages, isolation of the screens, and CSS scoping |
+| `test/home-discovery-v9-shell-db.test.js` (real Postgres) | Step 1 through the real persistence for a new, returning and invited co-buyer; lot size Firm/Flexible/blank for new buyers and kept levels for returning buyers, through confirmation; nothing confirmed before confirmation; seven-step draft restoration |
 | `test/home-discovery-v9-catalog.test.js`, `-drafts.test.js`, `garage-capacity-match.test.js` | Updated for six steps; the dormancy pins now allow exactly the flag-gated route, its preview and the onboarding redirect |
-| `scripts/visual/discovery-e2e.mjs` (browser) | Keyboard and touch, Back/Forward, validation, Firm/Flexible, renter handoff, co-buyer, draft restoration, draft failure, 320px touch |
+| `scripts/visual/discovery-e2e.mjs` (browser) | Keyboard and touch, Back/Forward, validation, Firm/Flexible, renter handoff, co-buyer, draft restoration, draft failure, failed saves (Back/Skip/Continue held, retry while failing, recovery then navigation, background recovery, leave prompt), 320px touch |
 | `scripts/visual/discovery-screens.mjs` (browser) | Screenshots at 320/375/390/430/768/1280; fails on overflow or any target under 44px |
 
 ## 5. Discrepancies and decisions
 
-**Founder decisions** (product behaviour, not engineering):
+**Founder decisions, resolved in review:**
 
-1. **Flexible lot size has no Match effect for a new buyer.** The essentials rule (PR #213) keeps a Flexible number at its existing level. Lot size's default level is *not selected* (`dontcare`), so a new buyer's Flexible lot size is stored but not scored. Budget, bedrooms, bathrooms, square footage and garage capacity are scored by default; lot size is not. This package keeps the approved rule. Should a Flexible lot size count (as Nice to Have, say)? That would be a rule change to approve separately.
-2. **Welcome photograph.** The approved brick-house image is not in the repository. The existing FLH welcome photo stands in (§design-system 4). Please supply the original file, with its licence.
+1. **Flexible lot size counts as Nice to Have for a new buyer** (approved). Firm stays Must Have, blank creates nothing, returning buyers keep their levels, and a confirmed Must Have is never silently demoted. Implemented in `essentialOutcome` (`ESSENTIAL_FLEXIBLE_NEW_TIER`), with pure and real-Postgres tests.
+2. **Welcome photograph** (approved). The existing FLH cottage photo stays as the temporary Welcome image (§design-system 4); this PR does not wait for the original Figma photograph. No screenshot-extracted or unlicensed photograph is used. When the original arrives with its licence, it replaces `WELCOME_PHOTO` in one place.
 
 **Routine engineering decisions taken:**
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import HomeDiscovery from '@/components/discovery/HomeDiscovery';
 import { createHomeDiscoveryDraft, moveCollectionItem, normalizeHomeDiscoveryDraft, selectPreset } from '@/lib/homeDiscoveryDraft';
 import { addCriterion } from '@/lib/searchProfile';
@@ -16,6 +16,9 @@ import { defaultPriorities } from '@/lib/constants';
 //                    (already sorted) plus a few Fresh Picks in the draft
 //   state=cobuyer    an invited co-buyer with an empty document of their own
 //   state=error      the draft cannot be opened
+//   state=savefail   a new buyer whose saves fail until
+//                    <html data-nd-preview-save-fails> is removed (the
+//                    browser tests set and clear it to simulate an outage)
 
 function returningConfirmed() {
   let p = defaultPriorities();
@@ -48,13 +51,18 @@ function fixture(state) {
     return { confirmed, draft: normalizeHomeDiscoveryDraft(draft), role: 'owner', initialChoice: 'home_buy', onboardingComplete: true };
   }
   if (state === 'cobuyer') return { confirmed: null, draft: createHomeDiscoveryDraft(null), role: 'co_buyer', invitedBy: 'Jordan', onboardingComplete: false };
-  return { confirmed: null, draft: createHomeDiscoveryDraft(null), role: 'owner', onboardingComplete: false, fail: state === 'error' };
+  return { confirmed: null, draft: createHomeDiscoveryDraft(null), role: 'owner', onboardingComplete: false, fail: state === 'error', saveFails: state === 'savefail' };
 }
+
+const savesFail = () => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-nd-preview-save-fails');
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export default function DiscoveryPreview({ state = 'new' }) {
   const data = useMemo(() => fixture(state), [state]);
+  useEffect(() => {
+    if (data.saveFails) document.documentElement.setAttribute('data-nd-preview-save-fails', '');
+  }, [data]);
   const services = useMemo(() => {
     let stored = data.draft;
     let revision = 1;
@@ -66,6 +74,7 @@ export default function DiscoveryPreview({ state = 'new' }) {
       },
       async update(operation) {
         await wait(80);
+        if (savesFail()) throw new Error('preview: save failed');
         stored = normalizeHomeDiscoveryDraft(operation(stored));
         revision += 1;
         return { draft: stored, revision };

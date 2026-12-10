@@ -79,7 +79,7 @@ export default function SearchEssentialsScreen({ draft, confirmed, apply, isCoBu
           />
         ))}
       </div>
-      <p className="nd-helper">Firm or Flexible appears after you enter a valid value. Firm requirements become Must Haves.</p>
+      <p className="nd-helper">Once you enter a number, choose Firm or Flexible. Firm means a home needs to meet it, so it becomes a Must Have. Flexible means you’d still consider a home that falls a little short.</p>
 
       <div className="nd-pair">
         {isCoBuyer ? (

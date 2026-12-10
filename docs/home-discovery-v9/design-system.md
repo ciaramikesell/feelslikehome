@@ -53,6 +53,7 @@ Breakpoints: phone < 600px, tablet 600–959px, desktop ≥ 960px. Fields are tw
 | `NumericField` | Label, unit inside the field, inline error. |
 | `CollectionDisclosure`, `CollectionBucket`, `PriorityChip` | Compact "Home Collection · 24 features · 4 Fresh Picks" line that expands in place (no navigation, so scroll position is kept). Chips are toned by level. Read-only in this package; move controls arrive with the feature screens. |
 | `NavFooter`, `SaveStatus` | Back · Skip for now · Continue; the private-draft note; a polite live save status with Try again. |
+| `.nd-save-blocked` (in `HomeDiscovery`) | The alert shown when a step change was held because the draft could not be saved: the buyer stays on the step, with Try again (save, then continue in the chosen direction). |
 | `Notice`, `LoadingFields` | Error / info / warm notices; skeleton while the draft opens. |
 
 ## 4. Photography
@@ -61,7 +62,7 @@ Every photograph is inspiration, never evidence: no image implies that a home ha
 
 | Use | Asset | Status |
 |---|---|---|
-| Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Stand-in.** The approved design shows a brick house in an arch; that photograph has not been delivered as a file. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
+| Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Temporary, approved by the founder as the temporary Welcome image** (PR #215 review). The approved design shows a brick house in an arch; that photograph has not been delivered as a file, and this PR does not wait for it. No screenshot-extracted or unlicensed photograph is used. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
 | Home Profile hero | — | Not delivered (Work package C). |
 | Neighborhood settings (6) | — | Not delivered (Work package B). |
 | 33 property presets | 21 existing founder photos in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 12 needed | See `catalog.md` §3.5. The Figma shows photographs for all 33, but only as screenshot exports, which are too low-resolution to ship and carry no licensing record. |

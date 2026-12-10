@@ -21,6 +21,7 @@ const SHOTS = [
   ['welcome-cobuyer', 'state=cobuyer'],
   ['essentials-cobuyer', 'state=cobuyer&step=1'],
   ['step5-returning', 'state=returning&step=5'],
+  ['essentials-savefail', 'state=savefail&step=1'],
 ];
 
 // PLAYWRIGHT_CHROMIUM: a local Chromium when the pinned Playwright's own build is not installed.
@@ -39,6 +40,13 @@ for (const [label, width, height] of WIDTHS) {
       // Show the collection expanded too.
       await page.click('.nd-collection-toggle');
       await page.waitForTimeout(400);
+    }
+    if (name === 'essentials-savefail') {
+      // A change that cannot be saved, then Continue: the buyer stays, with a retry.
+      await page.fill('#essential-budget', '650000');
+      await page.waitForSelector('.nd-save-status[data-state=error]');
+      await page.getByRole('button', { name: /^Continue/ }).click();
+      await page.waitForSelector('.nd-save-blocked');
     }
     const audit = await page.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth;

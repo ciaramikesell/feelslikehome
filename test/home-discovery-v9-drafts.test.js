@@ -510,7 +510,7 @@ test('essentials: every Screen 1 number is accounted for — all six, garage cap
   assert.equal(priorities.garageSpaces, undefined, 'no invented criterion');
 });
 
-test('essentials: an entered firm limit is a Must Have; unanswered or flexible fields infer nothing', () => {
+test('essentials: an entered firm limit is a Must Have; unanswered fields infer nothing; flexible keeps the level (new lot size: Nice to Have)', () => {
   const none = planHomeDiscoveryConfirmation(createHomeDiscoveryDraft(null), null).priorities;
   const defaults = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
   Object.keys(SEARCH_ESSENTIALS).filter((field) => field !== 'garageSpacesMin').forEach((field) => assert.deepEqual(none[field], { value: '', tier: defaults[field].tier }, `${field}: skipped → untouched default`));
@@ -522,7 +522,8 @@ test('essentials: an entered firm limit is a Must Have; unanswered or flexible f
   const { priorities } = planHomeDiscoveryConfirmation(draft, null);
   assert.deepEqual(priorities.budget, { value: '500000', tier: 'must' });
   assert.deepEqual(priorities.bathsMin, { value: '2', tier: defaults.bathsMin.tier }, 'a flexible number keeps its existing level; no importance question is asked');
-  assert.deepEqual(priorities.lotSizeTarget, { value: '0.5', tier: defaults.lotSizeTarget.tier });
+  assert.equal(defaults.lotSizeTarget.tier, 'dontcare', 'lot size is not selected by default');
+  assert.deepEqual(priorities.lotSizeTarget, { value: '0.5', tier: 'nice' }, 'a new buyer’s flexible lot size counts as Nice to Have (founder decision, PR #215)');
   // An existing buyer: a new number never lowers a level they set.
   const confirmed = existingBuyer();
   const changed = planHomeDiscoveryConfirmation(setSearchEssential(createHomeDiscoveryDraft(confirmed), 'bedsMin', { value: '4' }), confirmed).priorities;

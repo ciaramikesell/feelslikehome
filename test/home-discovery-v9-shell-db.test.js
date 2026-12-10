@@ -79,8 +79,48 @@ dbTest('new buyer: Step 1 saves to the private draft only, resumes elsewhere, an
   assert.deepEqual(confirmed.bedsMin, { value: '3', tier: 'important' });
   assert.deepEqual(confirmed.garageSpacesMin, { value: '2', tier: 'must' }, 'garage capacity persists');
   assert.ok(Math.abs(Number(confirmed.lotSizeTarget.value) * 43560 - 8000) < 0.5, 'lot size stored in acres');
+  assert.equal(confirmed.lotSizeTarget.tier, 'nice', 'a flexible lot size counts as Nice to Have');
   assert.equal(confirmed.bathsMin.value, '');
   assert.ok(!JSON.stringify(stored(p.search, p.id)).includes('on_my_own'), 'participation answers stay out of preferences');
+});
+
+const confirmThrough = async (client, p) => {
+  const review = await reviewHomeDiscoveryConfirmation(client, p.search, p.id);
+  assert.deepEqual(review.conflicts, []);
+  const result = await confirmHomeDiscoveryDraft(client, p.search, p.id, { reviewedRevision: review.reviewedRevision, confirmationId: crypto.randomUUID() });
+  assert.equal(result.outcome, 'confirmed');
+  return normalizePriorities(stored(p.search, p.id));
+};
+
+dbTest('lot size: Firm → Must Have, Flexible → Nice to Have, blank → nothing, for new buyers', async () => {
+  const cases = [
+    ['firm', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '10,000'), firm: true })], 'must'],
+    ['flexible', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '10,000') }), (d) => relaxFirmRequirement(d, 'lotSizeTarget')], 'nice'],
+    ['blank', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: '' }), (d) => setSearchEssential(d, 'budget', { value: '500000' })], 'dontcare'],
+  ];
+  for (const [name, ops, tier] of cases) {
+    const p = buyer(`lot-${name}`);
+    const client = as(p.id);
+    await openHomeDiscoveryDraft(client, p.search, p.id);
+    await updateHomeDiscoveryDraft(client, p.search, p.id, runAll(ops));
+    const confirmed = await confirmThrough(client, p);
+    assert.equal(confirmed.lotSizeTarget.tier, tier, name);
+    if (name === 'blank') assert.equal(confirmed.lotSizeTarget.value, '', 'blank stores no requirement');
+  }
+});
+
+dbTest('lot size: a returning buyer keeps their level, and a confirmed Must Have is never silently demoted', async () => {
+  const base = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
+  for (const tier of ['must', 'important', 'dontcare']) {
+    const p = buyer(`lot-returning-${tier}`);
+    const client = as(p.id);
+    await savePriorities(client, { id: p.search }, p.id, { ...base, lotSizeTarget: { value: '0.25', tier } });
+    await openHomeDiscoveryDraft(client, p.search, p.id);
+    await updateHomeDiscoveryDraft(client, p.search, p.id, (d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '12,000') }));
+    const confirmed = await confirmThrough(client, p);
+    assert.equal(confirmed.lotSizeTarget.tier, tier, `existing ${tier} kept`);
+    assert.ok(Math.abs(Number(confirmed.lotSizeTarget.value) * 43560 - 12000) < 0.5, 'the new number is saved');
+  }
 });
 
 dbTest('returning buyer: confirmed values are shown, and nothing changes until confirmation', async () => {
