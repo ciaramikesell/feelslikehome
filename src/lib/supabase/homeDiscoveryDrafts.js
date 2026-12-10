@@ -1,8 +1,8 @@
 // Home Discovery V9.0 — persistence for private Discovery drafts.
 //
-// Dormant: nothing in the app imports this module while FLH_HOME_DISCOVERY_V9
-// is off. The future Discovery page reads the flag on the server and only then
-// renders the client that calls these functions.
+// Reached only through /discovery, which reads FLH_HOME_DISCOVERY_V9 on the
+// server (a 404 while it is off) and only then renders the client that calls
+// these functions (src/components/discovery/discoveryServices.js).
 //
 // Storage: public.home_discovery_drafts (supabase/migrations/
 // 2026-12-09-home-discovery-drafts.sql), one row per (search, participant),

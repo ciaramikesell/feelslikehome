@@ -6,8 +6,8 @@
 // Match. Persistence is src/lib/supabase/homeDiscoveryDrafts.js; the draft is
 // stored in public.home_discovery_drafts, visible only to its participant.
 //
-// Dormant: nothing in the app imports this module while FLH_HOME_DISCOVERY_V9
-// is off (test/home-discovery-v9-catalog.test.js pins that).
+// Reached only through the flag-gated /discovery route (FLH_HOME_DISCOVERY_V9,
+// off in Production) and its development preview; the tests pin that.
 //
 // Rules (docs/home-discovery-v9/spec-v9.0.md §3, catalog HOME_COLLECTION_POLICY,
 // docs/home-discovery-v9/drafts-and-collection.md):
@@ -46,7 +46,16 @@ import { addCriterion, moveCriterion, priorityLevels, PRIORITY_LEVELS } from './
 import { normalizeSearchIntent, prioritiesForExplicitSave } from './searchIntent.js';
 import { normalizeSearchAreas } from './searchAreas.js';
 
-export const HOME_DISCOVERY_DRAFT_VERSION = 1;
+// Version 2: six numbered screens (spec revision 2). Version 1 drafts used
+// the earlier seven-screen numbering; their progress is mapped when read.
+export const HOME_DISCOVERY_DRAFT_VERSION = 2;
+
+// Draft version -> { old screen number: current screen number }. Version 1's
+// Screen 5 (Outdoor) and Screen 6 (Architectural) are both today's Step 5;
+// its Screen 7 (Final review) is today's Step 6. Screens 1–4 are unchanged.
+export const LEGACY_STEP_NUMBERS = Object.freeze({
+  1: Object.freeze({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6 }),
+});
 
 export const FRESH_PICKS = 'fresh_picks';
 export const COLLECTION_BUCKET_KEYS = Object.freeze(HOME_COLLECTION_BUCKETS.map((bucket) => bucket.key));
@@ -281,8 +290,12 @@ export function normalizeHomeDiscoveryDraft(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return draft;
   draft.seq = Number.isInteger(raw.seq) && raw.seq >= 0 ? raw.seq : 0;
   const validStep = (step) => HOME_DISCOVERY_STEPS.some((entry) => entry.number === step);
-  if (raw.progress && validStep(raw.progress.step)) draft.progress.step = raw.progress.step;
-  if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.filter(validStep))].sort((a, b) => a - b);
+  // A draft saved under an earlier numbering resumes on the same screen.
+  const legacy = LEGACY_STEP_NUMBERS[raw.version];
+  const currentStep = (step) => (legacy ? (Number.isInteger(step) ? legacy[step] ?? null : null) : step);
+  const step = currentStep(raw.progress?.step);
+  if (raw.progress && validStep(step)) draft.progress.step = step;
+  if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.map(currentStep).filter(validStep))].sort((a, b) => a - b);
   ANSWER_KEYS.forEach((key) => { if (typeof raw.answers?.[key] === 'string') draft.answers[key] = cleanText(raw.answers[key], 60); });
   const validItem = (item) => item && typeof item === 'object' && COLLECTION_CATEGORIES.includes(item.categoryKey)
     && typeof item.label === 'string' && item.label && item.key === keyOf(item.categoryKey, item.label)

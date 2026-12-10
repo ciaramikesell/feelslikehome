@@ -139,7 +139,7 @@ test('compatibility: existing documents gain no key, save unchanged and score ex
   }
 });
 
-test('flag off: the feature flag stays off and nothing in the app writes a garage capacity minimum', () => {
+test('flag off: the feature flag stays off and nothing outside Discovery writes a garage capacity minimum', () => {
   assert.equal(homeDiscoveryV9Enabled({}), false);
   const files = [];
   const walk = (dir) => readdirSync(dir).forEach((name) => {
@@ -148,7 +148,13 @@ test('flag off: the feature flag stays off and nothing in the app writes a garag
   });
   walk(new URL('src/app', ROOT).pathname);
   walk(new URL('src/components', ROOT).pathname);
-  assert.deepEqual(files.filter((file) => readFileSync(file, 'utf8').includes('garageSpacesMin')), []);
+  // Only Discovery Step 1 (behind FLH_HOME_DISCOVERY_V9) sets it, through the
+  // draft's setSearchEssential; the dev preview's returning-buyer fixture
+  // shows a confirmed value. Nothing writes it to confirmed preferences
+  // before Discovery confirmation.
+  const readers = files.filter((file) => readFileSync(file, 'utf8').includes('garageSpacesMin')).map((file) => file.slice(file.indexOf('src/')));
+  assert.deepEqual(readers, ['src/components/discovery/DiscoveryPreview.jsx']);
+  assert.match(readFileSync(new URL('src/lib/homeDiscoveryFlow.js', ROOT), 'utf8'), /field: 'garageSpacesMin', label: 'Minimum garage capacity'/);
 });
 
 /* ------------------------------- Home Discovery essential ------------------------------- */

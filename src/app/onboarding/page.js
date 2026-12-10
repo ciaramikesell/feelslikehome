@@ -5,7 +5,9 @@ import { normalizePriorities } from '@/lib/constants';
 import { getCommuteDestinations, getSearchPeopleRows, needsSharedSearchSetup, resolveCollaboratorSearchContext, resolveOnboardingSearch, resolvePriorities } from '@/lib/supabase/collaboration';
 import { emptyPeople, peopleFromRows } from '@/lib/onboardingPeople';
 import { CURRENT_ONBOARDING_VERSION, beginOnboarding, onboardingStepsFor } from '@/lib/onboardingFlow';
-import { onboardingV3Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryV9Enabled, onboardingV3Enabled } from '@/lib/featureFlags';
+import { isDiscoveryHandoff } from '@/lib/homeDiscoveryFlow';
+import { normalizeSearchIntent } from '@/lib/searchIntent';
 import Onboarding from '@/components/onboarding/Onboarding';
 
 // Places That Matter (Step 2) are this person's own commute destinations on
@@ -37,7 +39,7 @@ async function initialPeopleFor(supabase, progress, search, role) {
   }
 }
 
-export default async function OnboardingPage() {
+export default async function OnboardingPage({ searchParams }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/auth/sign-in');
@@ -56,6 +58,15 @@ export default async function OnboardingPage() {
   const sharedSetup = Boolean(profile?.onboarding_complete);
   if (sharedSetup && !(await needsSharedSearchSetup(supabase, user.id, search, role === 'owner'))) redirect('/homes');
   const priorities = await resolvePriorities(supabase, search, user.id);
+
+  // Home Discovery V9 (FLH_HOME_DISCOVERY_V9, off in Production): account
+  // onboarding for Home to Buy starts at the Discovery Welcome instead. A
+  // search already set to renting, shared-search setup, and anyone sent here
+  // from the Welcome (renters) continue in this onboarding exactly as before.
+  if (homeDiscoveryV9Enabled() && !sharedSetup && !isDiscoveryHandoff((await searchParams)?.from)) {
+    const intent = normalizeSearchIntent(normalizePriorities(priorities).searchType);
+    if (!intent || intent === 'purchase') redirect('/discovery');
+  }
 
   // Mobile Priority Onboarding V3 (flow 4) only when FLH_ONBOARDING_V3 is on;
   // otherwise exactly the live flow. Completed accounts never reach this point.

@@ -1,6 +1,6 @@
 # Home Discovery V9.0 — canonical catalog
 
-The approved 33 presets ([spec](./spec-v9.0.md) §4) and the scoring identity each one maps to. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` keeps that file, this document and the live app consistent.
+The approved 33 presets ([spec](./spec-v9.0.md) §4), on Steps 3–5 of the six-step sequence (spec revision 2: Outdoor and Architectural share Step 5) and the scoring identity each one maps to. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` keeps that file, this document and the live app consistent.
 
 This PR is a catalog and a dormant flag only:
 
@@ -36,7 +36,7 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 
 ## 2. Matrix
 
-| Screen | Section | Preset | Identity | Status | Evidence | Image | Relationships |
+| Step | Section | Preset | Identity | Status | Evidence | Image | Relationships |
 |---|---|---|---|---|---|---|---|
 | 3 | Kitchen | Countertop seating | `features:Countertop Seating` | existing_custom | Buyer | photo `countertop-seating` | overlaps Peninsula / island |
 | 3 | Kitchen | Peninsula / island | `features:Kitchen Island` | catalog | Buyer | photo `kitchen-island` | overlaps Countertop seating |
@@ -65,12 +65,12 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 | 5 | Outdoor | Space for gardening | `exterior:Garden Space` | catalog | Buyer | photo `garden` | — |
 | 5 | Outdoor | Patio or deck | `exterior:Patio / deck` | catalog | Buyer · Listing text | photo `deck-patio` | — |
 | 5 | Outdoor | Swimming pool | `exterior:Pool` | catalog | Buyer · Listing text | photo `pool` | — |
-| 6 | Architectural | Original architectural details | `features:Original Architectural Details` | new | Buyer | needed (icon Library) | not retired `homeFeel:Character / Charm` |
-| 6 | Architectural | High ceilings | `features:High Ceilings` | catalog | Buyer | photo `high-ceilings` | not retired `homeFeel:Openness / Ceiling Height` |
-| 6 | Architectural | Large windows | `features:Large Windows` | existing_custom | Buyer | photo `large-windows` | not retired `homeFeel:Natural Light` |
-| 6 | Architectural | Hardwood floors | `features:Hardwood Flooring` | new | Buyer | needed (icon Layers) | not retired `features:Hardwood Floors` |
-| 6 | Architectural | Fireplace | `features:Fireplace` | catalog | Buyer · Listing text | photo `fireplace` | — |
-| 6 | Architectural | Exposed brick or beams | `features:Exposed Brick or Beams` | new | Buyer | needed (icon Warehouse) | — |
+| 5 | Architectural | Original architectural details | `features:Original Architectural Details` | new | Buyer | needed (icon Library) | not retired `homeFeel:Character / Charm` |
+| 5 | Architectural | High ceilings | `features:High Ceilings` | catalog | Buyer | photo `high-ceilings` | not retired `homeFeel:Openness / Ceiling Height` |
+| 5 | Architectural | Large windows | `features:Large Windows` | existing_custom | Buyer | photo `large-windows` | not retired `homeFeel:Natural Light` |
+| 5 | Architectural | Hardwood floors | `features:Hardwood Flooring` | new | Buyer | needed (icon Layers) | not retired `features:Hardwood Floors` |
+| 5 | Architectural | Fireplace | `features:Fireplace` | catalog | Buyer · Listing text | photo `fireplace` | — |
+| 5 | Architectural | Exposed brick or beams | `features:Exposed Brick or Beams` | new | Buyer | needed (icon Warehouse) | — |
 
 **Totals:**
 
@@ -119,7 +119,7 @@ A Home Fact that answers Match is a scoring change. It needs a preflight and a J
 
 ## 4. Home Collection
 
-`HOME_COLLECTION_BUCKETS` and `HOME_COLLECTION_POLICY` record the approved behaviour. The dormant Discovery foundations read them: private drafts, the collection operations and confirmation ([drafts-and-collection.md](./drafts-and-collection.md)). No page, layout, route or component reads those foundations yet.
+`HOME_COLLECTION_BUCKETS` and `HOME_COLLECTION_POLICY` record the approved behaviour. The dormant Discovery foundations read them: private drafts, the collection operations and confirmation ([drafts-and-collection.md](./drafts-and-collection.md)). Only the flag-gated Discovery route reaches them ([work-package-a.md](./work-package-a.md)).
 
 - **Buckets:** Fresh Picks (no tier yet), Must Have, Important and Nice to Have. These are the existing Match tiers `must`, `important` and `nice`.
 - **Storage:** a private draft, visible to the buyer only.
@@ -131,5 +131,5 @@ A Home Fact that answers Match is a scoring change. It needs a preflight and a J
 
 `FLH_HOME_DISCOVERY_V9` uses the same off-by-default rules as the other server flags: only `on`, `true` or `1` turn it on.
 
-- It is **dormant**. No page, layout or component reads it, and the tests pin that.
-- Leave it unset in every environment until the PR that first wires it in says otherwise.
+- Work package A wires it: on, `/discovery` opens and Home to Buy onboarding starts there; off, `/discovery` is a 404 and nothing changes ([work-package-a.md](./work-package-a.md)).
+- Keep it off in Production.

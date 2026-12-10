@@ -1,0 +1,79 @@
+# The Neighborhood Desk — Home Discovery V9 design system
+
+The approved visual direction for Home Discovery V9: an independent interiors magazine meets a neighborhood bookstore. These are the implementation notes for the reusable components; the attached Figma is the visual source of truth.
+
+**Status:** Work package A (design system, Discovery shell, Welcome and Step 1). Released behind `FLH_HOME_DISCOVERY_V9`, which stays **off** in Production.
+
+## 1. Where it lives
+
+| Path | What |
+|---|---|
+| `src/components/neighborhood-desk/neighborhood-desk.css` | Tokens and every style. All selectors start at `.nd` / `.nd-*`; tokens are custom properties on `.nd`, never `:root`. `test/home-discovery-v9-shell.test.js` enforces this. |
+| `src/components/neighborhood-desk/NeighborhoodDesk.jsx` | The components (below). No product rules: values in, choices out. |
+| `src/components/discovery/` | The Discovery screens and the draft hook. |
+| `src/lib/homeDiscoveryFlow.js` | Pure navigation and Step 1 presentation rules (step URLs, progress, Welcome routing, number parsing, Firm/Flexible display). |
+| `src/app/discovery/page.js` | The route. A 404 while the flag is off, before anything else runs. |
+| `src/app/dev/discovery/page.js` | Development-only preview with fixtures and an in-memory draft (404 in production builds). |
+
+`globals.css` is not changed. The two typefaces are requested only by `<NdRoot>`, so no existing screen loads them.
+
+## 2. Tokens
+
+| Token | Value | Use |
+|---|---|---|
+| `--nd-cream` | `#FAF5EA` | Canvas |
+| `--nd-forest` | `#183F33` | Ink, primary action, current progress |
+| `--nd-powder` | `#D7E7F3` | Selection, Fresh Picks |
+| `--nd-honey` | `#F0C681` | Accent; `--nd-honey-soft` `#F7E7C8` for Nice to Have |
+| `--nd-tomato` | `#AD392C` | The wordmark's period only |
+| `--nd-ink-soft` / `--nd-ink-muted` | `#4F5E56` / `#5C6861` | Leads, helper text (at least 4.5:1 on cream, powder, surfaces and fields) |
+| `--nd-paper` | `#FFFDF8` | Field and choice faces |
+| `--nd-surface` / `--nd-surface-strong` | `#F1ECE0` / `#E8E2D3` | Quiet buttons, notes, skeletons |
+| `--nd-line` / `--nd-line-strong` | `#DDD6C6` / `#B9B2A2` | Rules / control borders |
+| `--nd-sage` / `--nd-oat` | `#DEE7DE` / `#ECE8DE` | Must Have / Important chips |
+| `--nd-error` | `#A3352A` | Field errors |
+
+Type: **Bricolage Grotesque** (700/600) for the wordmark, titles and section headings; **Figtree** for everything else. Titles scale with the viewport (`clamp(26px, 6.4vw, 40px)`; the Welcome headline up to 60px). Field text never drops below 16px on phones (iOS focus zoom), via the app's existing `--flh-field-font-floor`.
+
+Shape: 4px corners (6px for grouped surfaces), 1px borders, no shadows, no gradients, no decorative icons. The Welcome photograph uses the arched top on desktop only.
+
+Breakpoints: phone < 600px, tablet 600–959px, desktop ≥ 960px. Fields are two columns on phones and three from 720px.
+
+## 3. Components
+
+| Component | Notes |
+|---|---|
+| `NdRoot` | Scoped root: tokens, canvas, fonts. |
+| `Wordmark`, `Masthead` | "Feels Like Home." with the tomato period; context label on the right; safe-area top inset. |
+| `DiscoveryProgress` | Step label, "Step N of 6", six segments (done / current / upcoming). An ordered list with `aria-current="step"`. |
+| `QuestionShell` | Progress, focusable `h1` (focus moves here on every screen change), lead, content, footer. |
+| `NdButton` (`primary`, `secondary`, `quiet`), `TextButton` | 44px minimum; busy state with a spinner (static under reduced motion). |
+| `ChoiceGroup` | Single choice as native radios styled as buttons: arrow keys, Tab and screen readers work as for any radio group. Nothing selected until chosen; ✓ on the selected face. Error and hint wiring. |
+| `FirmFlexibleControl` | Compact Firm / Flexible pills; visible pill 32px, touch target 44px. Appears only with a valid number. |
+| `NumericField` | Label, unit inside the field, inline error. |
+| `CollectionDisclosure`, `CollectionBucket`, `PriorityChip` | Compact "Home Collection · 24 features · 4 Fresh Picks" line that expands in place (no navigation, so scroll position is kept). Chips are toned by level. Read-only in this package; move controls arrive with the feature screens. |
+| `NavFooter`, `SaveStatus` | Back · Skip for now · Continue; the private-draft note; a polite live save status with Try again. |
+| `Notice`, `LoadingFields` | Error / info / warm notices; skeleton while the draft opens. |
+
+## 4. Photography
+
+Every photograph is inspiration, never evidence: no image implies that a home has a feature, or that accessibility or functionality is verified.
+
+| Use | Asset | Status |
+|---|---|---|
+| Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Stand-in.** The approved design shows a brick house in an arch; that photograph has not been delivered as a file. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
+| Home Profile hero | — | Not delivered (Work package C). |
+| Neighborhood settings (6) | — | Not delivered (Work package B). |
+| 33 property presets | 21 existing founder photos in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 12 needed | See `catalog.md` §3.5. The Figma shows photographs for all 33, but only as screenshot exports, which are too low-resolution to ship and carry no licensing record. |
+
+The 12 presets still needing photography: Windows overlooking the yard, Playroom, Mudroom (gated), Walk-in closet, Full basement, Single-floor living, ADA accessibility, A spacious open lawn, A waterfront setting, Original architectural details, Hardwood floors, Exposed brick or beams.
+
+## 5. Checking it
+
+```bash
+npx next dev -p 3000
+node scripts/visual/discovery-screens.mjs http://localhost:3000 docs/home-discovery-v9/screenshots
+node scripts/visual/discovery-e2e.mjs http://localhost:3000
+```
+
+The screenshot script captures 320, 375, 390, 430, 768 and 1280px and fails on horizontal overflow or any target under 44px. Set `PLAYWRIGHT_CHROMIUM` to a local Chromium when the pinned Playwright's own build is not installed.

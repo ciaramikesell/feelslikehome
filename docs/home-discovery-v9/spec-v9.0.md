@@ -2,31 +2,34 @@
 
 **Status:** Founder-approved. The design is frozen.
 **Applies to:** Home to Buy only. Renter onboarding (Home to Rent, Apartment to Rent) is unchanged.
-**Release flag:** `FLH_HOME_DISCOVERY_V9`. It is off by default and dormant: nothing reads it yet (`src/lib/featureFlags.js`).
+**Release flag:** `FLH_HOME_DISCOVERY_V9`. It is off by default (`src/lib/featureFlags.js`); with it off, `/discovery` is a 404 and onboarding is unchanged. Work package A: [work-package-a.md](./work-package-a.md); design system: [design-system.md](./design-system.md).
 **Canonical catalog:** `src/lib/homeDiscoveryCatalog.js`. The matrix, identities and follow-up support are in [`catalog.md`](./catalog.md).
 **Engineering audit:** Phase 0, held outside the repository. Its recommended first PR is this one.
 
 Changes to this document need a new version number and founder approval.
 
-**Revision note.** Before first merge (PR #212), the founder reconciled V9.0 with the latest Home Discovery design direction. The changes are: one unified onboarding of seven question screens; participation, Realtor involvement and essentials combined on one screen; the Home Collection with Fresh Picks; optional prioritizing throughout; and a final review that confirms rather than re-ranks. The 33 presets, the scoring identities and every safeguard are unchanged.
+**Revision 2 (six steps).** The founder revised the seven-step sequence to six numbered steps, with a Welcome before them, for the approved *Neighborhood Desk* designs. The former Outdoor features and Architectural details screens are combined as Step 5, *Character & outdoor living*. The 33 presets, their identities, the scoring rules, the data model and every safeguard are unchanged. Drafts saved under the seven-screen numbering resume on the same screen (`LEGACY_STEP_NUMBERS`, `src/lib/homeDiscoveryDraft.js`). The data model keeps `HOME_DISCOVERY_SPEC_VERSION` `9.0`.
+
+**Revision note (revision 1).** Before first merge (PR #212), the founder reconciled V9.0 with the latest Home Discovery design direction. The changes are: one unified onboarding of seven question screens; participation, Realtor involvement and essentials combined on one screen; the Home Collection with Fresh Picks; optional prioritizing throughout; and a final review that confirms rather than re-ranks. The 33 presets, the scoring identities and every safeguard are unchanged.
 
 ## 1. Purpose
 
 Home Discovery is the guided way a buyer tells FLH what makes a home feel like home. It ends in a **Home Profile**: one personalized, permanently editable place for everything that shapes that buyer's Match.
 
-## 2. One unified onboarding: seven question screens, then the Home Profile
+## 2. One unified onboarding: six question screens, then the Home Profile
 
 Home Discovery is the single Home to Buy onboarding. When it is released it replaces the current Home to Buy flows; it does not run alongside them.
 
-1. **Search basics.** Search participation, Realtor involvement and search essentials, on one screen.
-2. **Neighborhood.** Neighborhood settings, nearby amenities and important destinations.
-3. **Kitchen and lifestyle spaces.**
-4. **Additional property features and functionality.**
-5. **Outdoor features.**
-6. **Architectural details.**
-7. **Final review.** Confirm the choices already made and organize anything still unsorted. Nothing has to be ranked again.
+**Welcome** (outside the numbered progress). What the buyer is looking for — *Buy a home*, *Rent a home* or *Rent an apartment* — then *Discover my preferences* or *Save a home first*. Renters continue in the existing renter onboarding, unchanged. *Save a home first* lets a buyer save a property before Discovery (§5.8) and come back to Discovery at any time. An invited co-buyer joins the owner's Home to Buy search, so the kind of search is not asked again.
 
-After confirmation the buyer arrives at the **Home Profile**: personalized and permanently editable. It is the destination, not an eighth question screen.
+1. **Search essentials.** Maximum budget, minimum bedrooms, bathrooms, square footage, lot size and garage capacity, each optionally Firm or Flexible; then co-buyer participation and Realtor involvement.
+2. **Neighborhood.** Neighborhood settings, nearby amenities and important destinations.
+3. **Kitchen & lifestyle.** Kitchen and lifestyle spaces, custom feature entry, the Home Collection.
+4. **Extra features & functionality.** Additional property features and functionality, custom feature entry, the Home Collection.
+5. **Character & outdoor living.** Outdoor spaces and architectural details (combined in revision 2), custom feature entry, the Home Collection.
+6. **Final review.** Confirm the choices already made and organize anything still unsorted. Nothing has to be ranked again.
+
+After confirmation the buyer arrives at the **Home Profile**: personalized and permanently editable. It is the destination, not a seventh question screen.
 
 ## 3. The Home Collection and importance rules
 
@@ -37,13 +40,13 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
   - Desktop supports drag-and-drop, with an accessible alternative that needs no dragging: a keyboard-operable move action.
   - Mobile supports tap-to-move.
 - **At final confirmation**, anything still in Fresh Picks becomes **Important**. Features the buyer sorted keep the level they chose.
-- **Firm numerical requirements** (Screen 1) are **Must Have**.
+- **Firm numerical requirements** (Step 1) are **Must Have**.
 - **Existing priorities are preserved.** Priorities a buyer already assigned by hand appear already sorted. Discovery never lowers, raises or removes them on its own.
 - **Private draft.** The Home Collection is a private draft. It is visible only to the buyer, not to a co-buyer or Realtor. It **never affects Match before confirmation**: Match reads only confirmed priorities.
 
 ## 4. Approved presets (33)
 
-### Screen 3 — Kitchen
+### Step 3 — Kitchen
 - Countertop seating
 - Peninsula / island
 - Walk-in pantry
@@ -51,7 +54,7 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Eat-in kitchen or nook
 - Designated dining room
 
-### Screen 3 — Lifestyle spaces
+### Step 3 — Lifestyle spaces
 - Guest bedroom
 - Home office
 - Playroom
@@ -59,7 +62,7 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Private primary bathroom
 - Walk-in closet
 
-### Screen 4 — Additional features
+### Step 4 — Additional features
 - Full basement
 - Finished basement
 - Walkout basement
@@ -67,12 +70,12 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Detached garage
 - Workshop
 
-### Screen 4 — Functionality
+### Step 4 — Functionality
 - Single-floor living
 - Main floor bedroom
 - ADA accessibility
 
-### Screen 5 — Outdoor features
+### Step 5 — Outdoor features
 - A spacious open lawn
 - Fenced yard
 - A waterfront setting
@@ -80,7 +83,7 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Patio or deck
 - Swimming pool
 
-### Screen 6 — Architectural features
+### Step 5 — Architectural features
 - Original architectural details
 - High ceilings
 - Large windows
@@ -88,7 +91,7 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Fireplace
 - Exposed brick or beams
 
-**Total:** 33 buyer-facing presets. Twelve are on Screen 3, nine on Screen 4, six on Screen 5 and six on Screen 6.
+**Total:** 33 buyer-facing presets. Twelve are on Step 3, nine on Step 4 and twelve on Step 5 (six outdoor, six architectural).
 
 **Mudroom** stays gated: it is not offered until the 2026-10-15 Mudroom scoring parity migration is verified in Production.
 

@@ -52,20 +52,25 @@ test('catalog: exactly the 33 approved presets, in the approved sections and ord
   assert.deepEqual(HOME_DISCOVERY_PRESETS.map((entry) => entry.section), Object.entries(APPROVED).flatMap(([section, labels]) => labels.map(() => section)));
 });
 
-test('catalog: one onboarding of seven question screens, then the Home Profile (presets only on Screens 3–6)', () => {
-  assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.number), [1, 2, 3, 4, 5, 6, 7]);
+test('catalog: one onboarding of six question screens, then the Home Profile (presets only on Steps 3–5)', () => {
+  assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.number), [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.key), [
-    'search_basics', 'neighborhood', 'kitchen_lifestyle', 'additional_features', 'outdoor', 'architectural', 'final_review',
+    'search_essentials', 'neighborhood', 'kitchen_lifestyle', 'extra_features', 'character_outdoor', 'final_review',
   ]);
-  // Participation, Realtor involvement and essentials share Screen 1; the Home
-  // Profile is the destination, not a question screen.
-  assert.match(HOME_DISCOVERY_STEPS[0].title, /participation.*Realtor.*essentials/i);
+  // The approved progress labels (revision 2 designs).
+  assert.deepEqual(HOME_DISCOVERY_STEPS.map((step) => step.label), [
+    'Search essentials', 'Neighborhood', 'Kitchen & lifestyle', 'Extra features & functionality', 'Character & outdoor living', 'Final review',
+  ]);
+  // Essentials, co-buyer participation and Realtor involvement share Step 1;
+  // the Home Profile is the destination, not a question screen.
+  assert.match(HOME_DISCOVERY_STEPS[0].title, /essentials.*co-buyer.*Realtor/i);
   assert.equal(HOME_PROFILE_DESTINATION.key, 'home_profile');
   assert.ok(!HOME_DISCOVERY_STEPS.some((step) => step.key === HOME_PROFILE_DESTINATION.key));
-  const expected = { kitchen: 3, lifestyle: 3, additional: 4, functionality: 4, outdoor: 5, architectural: 6 };
+  // Revision 2 combined Outdoor and Architectural details on Step 5.
+  const expected = { kitchen: 3, lifestyle: 3, additional: 4, functionality: 4, outdoor: 5, architectural: 5 };
   for (const entry of HOME_DISCOVERY_PRESETS) assert.equal(entry.step, expected[entry.section], entry.id);
-  assert.deepEqual([3, 4, 5, 6].map((step) => homeDiscoveryPresetsForStep(step).length), [12, 9, 6, 6]);
-  for (const step of [1, 2, 7]) assert.equal(homeDiscoveryPresetsForStep(step).length, 0);
+  assert.deepEqual([3, 4, 5].map((step) => homeDiscoveryPresetsForStep(step).length), [12, 9, 12]);
+  for (const step of [1, 2, 6]) assert.equal(homeDiscoveryPresetsForStep(step).length, 0);
 });
 
 test('Home Collection: Fresh Picks plus the three existing tiers; a private draft that never affects Match before confirmation', () => {
@@ -288,14 +293,15 @@ function sourceFiles(dir) {
   });
 }
 
-test('dormant: no application code reads the V9 catalog or flag yet', () => {
+test('flag-gated: only the Discovery route, its dev preview and the onboarding redirect read the V9 catalog or flag', () => {
   const src = new URL('src/', ROOT).pathname;
-  // The draft / Home Collection foundations (dormant themselves: no page,
-  // layout, route or component imports them; home-discovery-v9-drafts.test.js).
-  const foundations = ['homeDiscoveryCatalog.js', 'featureFlags.js', 'lib/homeDiscoveryDraft.js', 'lib/supabase/homeDiscoveryDrafts.js'];
-  const readers = sourceFiles(src).filter((path) => !foundations.some((file) => path.endsWith(file)))
-    .filter((path) => /homeDiscoveryCatalog|homeDiscoveryV9Enabled|FLH_HOME_DISCOVERY_V9/.test(readFileSync(path, 'utf8')));
-  assert.deepEqual(readers, []);
+  // The foundations themselves, and the Discovery screens (reachable only
+  // through the flag-gated route; home-discovery-v9-shell.test.js).
+  const foundations = ['homeDiscoveryCatalog.js', 'featureFlags.js', 'lib/homeDiscoveryDraft.js', 'lib/supabase/homeDiscoveryDrafts.js', 'lib/homeDiscoveryFlow.js'];
+  const readers = sourceFiles(src).filter((path) => !foundations.some((file) => path.endsWith(file)) && !path.includes('/components/discovery/'))
+    .filter((path) => /homeDiscoveryCatalog|homeDiscoveryV9Enabled|FLH_HOME_DISCOVERY_V9/.test(readFileSync(path, 'utf8')))
+    .map((path) => path.slice(src.length));
+  assert.deepEqual(readers.sort(), ['app/discovery/page.js', 'app/onboarding/page.js']);
   // Live onboarding and Match are untouched: the live flow version and the
   // (app) feature map are exactly as before.
   assert.match(read('src/lib/onboardingFlow.js'), /export const CURRENT_ONBOARDING_VERSION = 1;/);
@@ -310,7 +316,7 @@ test('docs: the versioned spec and the catalog document list every preset and it
   const doc = read('docs/home-discovery-v9/catalog.md');
   assert.match(spec, /Version 9\.0/);
   // The reconciled experience (revision before first merge).
-  assert.match(spec, /One unified onboarding: seven question screens, then the Home Profile/);
+  assert.match(spec, /One unified onboarding: six question screens, then the Home Profile/);
   for (const phrase of ['Home Collection', 'Fresh Picks', 'never affects Match before confirmation', 'tap-to-move',
     'accessible alternative', 'becomes **Important**', 'Nothing has to be ranked again', 'Mudroom** stays gated']) {
     assert.ok(spec.includes(phrase), `spec is missing: ${phrase}`);
