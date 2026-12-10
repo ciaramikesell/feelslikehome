@@ -25,10 +25,12 @@ export function onboardingV3Enabled(env = process.env) {
   return isFlagOn(env.FLH_ONBOARDING_V3);
 }
 
-//   FLH_HOME_DISCOVERY_V9=on  Home Discovery V9.0 (docs/home-discovery-v9/).
-//                        Dormant: nothing reads this flag yet, so turning it on
-//                        changes nothing until later PRs wire it in. Leave it
-//                        unset (off) in every environment until then.
+//   FLH_HOME_DISCOVERY_V9=on  Home Discovery V9 (docs/home-discovery-v9/).
+//                        On: /discovery (Welcome and the six steps) opens, and
+//                        account onboarding for Home to Buy starts there. Off:
+//                        /discovery is a 404 and onboarding is unchanged.
+//                        Keep it off in Production; Preview only, and only
+//                        once a work package says so.
 export function homeDiscoveryV9Enabled(env = process.env) {
   return isFlagOn(env.FLH_HOME_DISCOVERY_V9);
 }

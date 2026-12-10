@@ -54,16 +54,22 @@ export function homeDiscoveryAppliesTo(experienceKey) {
   return HOME_DISCOVERY_EXPERIENCES.includes(experienceKey);
 }
 
-// One unified Home Discovery onboarding (spec §2): seven question screens,
-// then the permanent Home Profile, which is not a question screen.
+// One unified Home Discovery onboarding (spec §2, revision 2): six numbered
+// question screens, then the permanent Home Profile, which is not a question
+// screen. The Welcome (what the buyer is looking for, and Discover my
+// preferences / Save a home first) comes before them, outside the numbered
+// progress. Revision 2 combined the former Outdoor features and Architectural
+// details screens into Step 5; the catalog, its identities and the scoring
+// rules are unchanged. `label` is the short name the progress indicator shows.
+// Drafts saved under the earlier seven-screen numbering are mapped onto these
+// numbers when they are read (homeDiscoveryDraft.js, LEGACY_STEP_NUMBERS).
 export const HOME_DISCOVERY_STEPS = Object.freeze([
-  Object.freeze({ number: 1, key: 'search_basics', title: 'Search participation, Realtor involvement and search essentials' }),
-  Object.freeze({ number: 2, key: 'neighborhood', title: 'Neighborhood settings, nearby amenities and important destinations' }),
-  Object.freeze({ number: 3, key: 'kitchen_lifestyle', title: 'Kitchen and lifestyle spaces' }),
-  Object.freeze({ number: 4, key: 'additional_features', title: 'Additional property features and functionality' }),
-  Object.freeze({ number: 5, key: 'outdoor', title: 'Outdoor features' }),
-  Object.freeze({ number: 6, key: 'architectural', title: 'Architectural details' }),
-  Object.freeze({ number: 7, key: 'final_review', title: 'Final review: confirm choices and organize what remains' }),
+  Object.freeze({ number: 1, key: 'search_essentials', label: 'Search essentials', title: 'Search essentials, co-buyer participation and Realtor involvement' }),
+  Object.freeze({ number: 2, key: 'neighborhood', label: 'Neighborhood', title: 'Neighborhood settings, nearby amenities and important destinations' }),
+  Object.freeze({ number: 3, key: 'kitchen_lifestyle', label: 'Kitchen & lifestyle', title: 'Kitchen and lifestyle spaces' }),
+  Object.freeze({ number: 4, key: 'extra_features', label: 'Extra features & functionality', title: 'Additional property features and functionality' }),
+  Object.freeze({ number: 5, key: 'character_outdoor', label: 'Character & outdoor living', title: 'Outdoor spaces and architectural details' }),
+  Object.freeze({ number: 6, key: 'final_review', label: 'Final review', title: 'Final review: confirm choices and organize what remains' }),
 ]);
 export const HOME_PROFILE_DESTINATION = Object.freeze({ key: 'home_profile', title: 'Personalized, permanently editable Home Profile' });
 
@@ -73,7 +79,7 @@ export const HOME_DISCOVERY_SECTIONS = Object.freeze([
   Object.freeze({ key: 'additional', step: 4, title: 'Additional features' }),
   Object.freeze({ key: 'functionality', step: 4, title: 'Functionality' }),
   Object.freeze({ key: 'outdoor', step: 5, title: 'Outdoor features' }),
-  Object.freeze({ key: 'architectural', step: 6, title: 'Architectural features' }),
+  Object.freeze({ key: 'architectural', step: 5, title: 'Architectural features' }),
 ]);
 
 export const IDENTITY_STATUS = Object.freeze({
@@ -272,7 +278,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     listingText: 'pool', image: photo('pool'),
   }),
 
-  // Screen 6 — Architectural features
+  // Screen 5 — Architectural features (with Outdoor features since revision 2)
   preset('architectural', 'original-details', 'Original architectural details', identity('features', 'Original Architectural Details'), {
     status: NEW, image: needed('Library'),
     relationships: [rel('distinct_from', 'homeFeel:Character / Charm', 'Retired tour rating; not reused.')],

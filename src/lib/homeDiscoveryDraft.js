@@ -6,8 +6,8 @@
 // Match. Persistence is src/lib/supabase/homeDiscoveryDrafts.js; the draft is
 // stored in public.home_discovery_drafts, visible only to its participant.
 //
-// Dormant: nothing in the app imports this module while FLH_HOME_DISCOVERY_V9
-// is off (test/home-discovery-v9-catalog.test.js pins that).
+// Reached only through the flag-gated /discovery route (FLH_HOME_DISCOVERY_V9,
+// off in Production) and its development preview; the tests pin that.
 //
 // Rules (docs/home-discovery-v9/spec-v9.0.md §3, catalog HOME_COLLECTION_POLICY,
 // docs/home-discovery-v9/drafts-and-collection.md):
@@ -46,7 +46,16 @@ import { addCriterion, moveCriterion, priorityLevels, PRIORITY_LEVELS } from './
 import { normalizeSearchIntent, prioritiesForExplicitSave } from './searchIntent.js';
 import { normalizeSearchAreas } from './searchAreas.js';
 
-export const HOME_DISCOVERY_DRAFT_VERSION = 1;
+// Version 2: six numbered screens (spec revision 2). Version 1 drafts used
+// the earlier seven-screen numbering; their progress is mapped when read.
+export const HOME_DISCOVERY_DRAFT_VERSION = 2;
+
+// Draft version -> { old screen number: current screen number }. Version 1's
+// Screen 5 (Outdoor) and Screen 6 (Architectural) are both today's Step 5;
+// its Screen 7 (Final review) is today's Step 6. Screens 1–4 are unchanged.
+export const LEGACY_STEP_NUMBERS = Object.freeze({
+  1: Object.freeze({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6 }),
+});
 
 export const FRESH_PICKS = 'fresh_picks';
 export const COLLECTION_BUCKET_KEYS = Object.freeze(HOME_COLLECTION_BUCKETS.map((bucket) => bucket.key));
@@ -281,8 +290,12 @@ export function normalizeHomeDiscoveryDraft(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return draft;
   draft.seq = Number.isInteger(raw.seq) && raw.seq >= 0 ? raw.seq : 0;
   const validStep = (step) => HOME_DISCOVERY_STEPS.some((entry) => entry.number === step);
-  if (raw.progress && validStep(raw.progress.step)) draft.progress.step = raw.progress.step;
-  if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.filter(validStep))].sort((a, b) => a - b);
+  // A draft saved under an earlier numbering resumes on the same screen.
+  const legacy = LEGACY_STEP_NUMBERS[raw.version];
+  const currentStep = (step) => (legacy ? (Number.isInteger(step) ? legacy[step] ?? null : null) : step);
+  const step = currentStep(raw.progress?.step);
+  if (raw.progress && validStep(step)) draft.progress.step = step;
+  if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.map(currentStep).filter(validStep))].sort((a, b) => a - b);
   ANSWER_KEYS.forEach((key) => { if (typeof raw.answers?.[key] === 'string') draft.answers[key] = cleanText(raw.answers[key], 60); });
   const validItem = (item) => item && typeof item === 'object' && COLLECTION_CATEGORIES.includes(item.categoryKey)
     && typeof item.label === 'string' && item.label && item.key === keyOf(item.categoryKey, item.label)
@@ -665,14 +678,23 @@ export function relaxFirmRequirement(rawDraft, field) {
   return { ...draft, essentials: { ...draft.essentials, [field]: entry } };
 }
 
+// A flexible number entered where the buyer had no value and no level yet.
+// Lot size defaults to "not selected", so without this a flexible lot size
+// would be stored but never scored. It starts at Nice to Have instead.
+// Approved by the founder (PR #215). Other fields already default to a
+// scored level, so they need no entry here.
+const ESSENTIAL_FLEXIBLE_NEW_TIER = Object.freeze({ lotSizeTarget: 'nice' });
+
 // The level an essential gets at confirmation. An entered firm number is a
-// Must Have; an explicit relaxation turns a Must Have into Important;
+// Must Have; an explicit relaxation turns a Must Have into Important; a
+// flexible lot size with no earlier value or level becomes Nice to Have;
 // anything else keeps the level it already has.
-function essentialOutcome(entry, before) {
+function essentialOutcome(field, entry, before) {
   const value = entry.value !== undefined ? entry.value : before.value;
   let tier = before.tier;
   if (value !== '' && entry.firm === true) tier = HOME_COLLECTION_POLICY.firmNumericRequirement;
   else if (entry.relaxed === true && before.tier === 'must') tier = HOME_COLLECTION_POLICY.unsortedAtConfirmation;
+  else if (value !== '' && before.value === '' && before.tier === 'dontcare' && ESSENTIAL_FLEXIBLE_NEW_TIER[field]) tier = ESSENTIAL_FLEXIBLE_NEW_TIER[field];
   return { value, tier };
 }
 
@@ -684,7 +706,7 @@ export function searchEssentialsView(rawDraft, confirmedRaw) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const priorities = normalizePriorities(confirmedRaw || {});
   return Object.keys(SEARCH_ESSENTIALS).map((field) => {
-    const outcome = essentialOutcome(draft.essentials[field] || {}, essentialNow(priorities, field));
+    const outcome = essentialOutcome(field, draft.essentials[field] || {}, essentialNow(priorities, field));
     return { field, label: SEARCH_ESSENTIALS[field].label, value: outcome.value, firm: outcome.value !== '' && outcome.tier === 'must' };
   });
 }
@@ -920,7 +942,7 @@ export function planHomeDiscoveryConfirmation(rawDraft, confirmedRaw) {
 
   Object.entries(draft.essentials).forEach(([field, entry]) => {
     const before = essentialNow(priorities, field);
-    const outcome = essentialOutcome(entry, before);
+    const outcome = essentialOutcome(field, entry, before);
     const basis = draft.basis.essentials[field];
     const label = SEARCH_ESSENTIALS[field].label;
     if (basis && (basis.value !== before.value || basis.tier !== before.tier) && (outcome.value !== before.value || outcome.tier !== before.tier)) {

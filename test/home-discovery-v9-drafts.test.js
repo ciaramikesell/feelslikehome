@@ -13,7 +13,7 @@ import {
   selectPreset, setDiscoveryAnswers, setDiscoveryStep, setImportantDestinations, setNearbyAmenities, setNeighborhoodPreference,
   setSearchAreas, setSearchEssential, undoCollectionRemoval, relaxFirmRequirement,
   SEARCH_ESSENTIALS, UNSUPPORTED_ESSENTIALS, setNeighborhoodNoPreference, setAmenitiesNoPreference, resolveConfirmationConflict,
-  retiredSelectionsView, adoptCanonicalEquivalent, RETIRED_CANONICAL_EQUIVALENTS,
+  retiredSelectionsView, adoptCanonicalEquivalent, RETIRED_CANONICAL_EQUIVALENTS, HOME_DISCOVERY_DRAFT_VERSION,
 } from '../src/lib/homeDiscoveryDraft.js';
 import { HOME_DISCOVERY_PRESETS, homeDiscoveryPreset, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
 import { computeMatch } from '../src/lib/matching.js';
@@ -91,10 +91,27 @@ test('draft: it survives storage unchanged, and a stored draft is read defensive
   assert.deepEqual(newBuyerBasis.essentials.budget, { value: '', tier: 'important' }, 'a new draft records what Screen 1 started from');
 });
 
+test('draft: six-step restoration — a draft saved under the seven-screen numbering resumes on the same screen', () => {
+  assert.equal(HOME_DISCOVERY_DRAFT_VERSION, 2);
+  const stored = (step, visited) => ({ ...JSON.parse(JSON.stringify(createHomeDiscoveryDraft(null))), version: 1, progress: { step, visited } });
+  // Former Outdoor (5) and Architectural (6) are both Step 5; former Final review (7) is Step 6.
+  assert.deepEqual(normalizeHomeDiscoveryDraft(stored(6, [1, 2, 3, 4, 5, 6])).progress, { step: 5, visited: [1, 2, 3, 4, 5] });
+  assert.deepEqual(normalizeHomeDiscoveryDraft(stored(7, [1, 5, 6, 7])).progress, { step: 6, visited: [1, 5, 6] });
+  assert.deepEqual(normalizeHomeDiscoveryDraft(stored(3, [1, 2, 3])).progress, { step: 3, visited: [1, 2, 3] });
+  // Read once, the draft is in the current numbering and stays there.
+  const restored = normalizeHomeDiscoveryDraft(stored(7, [7]));
+  assert.equal(restored.version, 2);
+  assert.deepEqual(roundTrip(restored).progress, { step: 6, visited: [6] });
+  // A current draft is never remapped, and there is no Step 7.
+  assert.equal(normalizeHomeDiscoveryDraft({ ...restored, progress: { step: 6, visited: [6] } }).progress.step, 6);
+  assert.equal(normalizeHomeDiscoveryDraft({ ...restored, progress: { step: 7, visited: [7] } }).progress.step, 1);
+  throwsCode(() => setDiscoveryStep(restored, 7), DRAFT_ERRORS.INVALID_VALUE);
+});
+
 test('draft: progress records the current and visited screens; answers stay presentation only', () => {
   let draft = apply(createHomeDiscoveryDraft(null), (d) => setDiscoveryStep(d, 3), (d) => setDiscoveryStep(d, 2));
   assert.deepEqual(draft.progress, { step: 2, visited: [1, 2, 3] });
-  throwsCode(() => setDiscoveryStep(draft, 8), DRAFT_ERRORS.INVALID_VALUE);
+  throwsCode(() => setDiscoveryStep(draft, 7), DRAFT_ERRORS.INVALID_VALUE);
   draft = setDiscoveryAnswers(draft, { participation: 'with_co_buyer', realtorInvolvement: 'working_with_realtor', other: 'x' });
   assert.deepEqual(draft.answers, { participation: 'with_co_buyer', realtorInvolvement: 'working_with_realtor' });
   const { priorities } = planHomeDiscoveryConfirmation(draft, null);
@@ -128,7 +145,7 @@ test('collection: moving between levels is optional and reflected everywhere; Fr
 test('collection: deselecting, removing and undoing restore exactly what was there', () => {
   let draft = apply(createHomeDiscoveryDraft(existingBuyer()), (d) => selectPreset(d, 'architectural.high-ceilings'), (d) => moveCollectionItem(d, 'features:High Ceilings', 'nice'));
   draft = deselectPreset(draft, 'architectural.high-ceilings');
-  assert.equal(presetSelectionsForStep(draft, 6).find((entry) => entry.id === 'architectural.high-ceilings').selected, false);
+  assert.equal(presetSelectionsForStep(draft, 5).find((entry) => entry.id === 'architectural.high-ceilings').selected, false);
   assert.deepEqual(lastRemovedItem(draft), { key: 'features:High Ceilings', label: 'High Ceilings' });
   draft = undoCollectionRemoval(draft);
   assert.deepEqual(buckets(draft).nice, ['Home office', 'High ceilings'], 'undo keeps the level the buyer chose');
@@ -444,13 +461,20 @@ function sourceFiles(dir) {
   });
 }
 
-test('flag: off by default, and no page, layout, route or component reaches the Discovery foundations', () => {
+test('flag: off by default, and only the flag-gated Discovery route (and its dev preview) reaches the foundations', () => {
   assert.equal(homeDiscoveryV9Enabled({}), false);
   const src = new URL('src/', ROOT).pathname;
-  const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js'];
+  const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js', 'src/lib/homeDiscoveryFlow.js'];
   const readers = sourceFiles(src).filter((path) => !foundation.some((file) => path.endsWith(file)))
-    .filter((path) => /homeDiscoveryDraft|homeDiscoveryDrafts|home_discovery_drafts|_home_discovery_draft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')));
-  assert.deepEqual(readers, []);
+    .filter((path) => /homeDiscoveryDraft|homeDiscoveryDrafts|home_discovery_drafts|_home_discovery_draft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
+    .map((path) => path.slice(src.length));
+  // The Discovery screens, their services and preview, and the two pages:
+  // /discovery (a 404 while the flag is off) and /dev/discovery (development only).
+  assert.deepEqual(readers.sort(), [
+    'app/discovery/page.js', 'app/onboarding/page.js',
+    'components/discovery/DiscoveryPreview.jsx', 'components/discovery/HomeDiscovery.jsx', 'components/discovery/SearchEssentialsScreen.jsx',
+    'components/discovery/discoveryServices.js', 'components/discovery/useDiscoveryDraft.js',
+  ]);
   // Neither foundation module reads the flag or the environment itself.
   for (const file of foundation.slice(1, 3)) assert.ok(!/process\.env|homeDiscoveryV9Enabled|featureFlags/.test(read(file)), file);
   // The live onboarding and Match paths are exactly as before.
@@ -486,7 +510,7 @@ test('essentials: every Screen 1 number is accounted for — all six, garage cap
   assert.equal(priorities.garageSpaces, undefined, 'no invented criterion');
 });
 
-test('essentials: an entered firm limit is a Must Have; unanswered or flexible fields infer nothing', () => {
+test('essentials: an entered firm limit is a Must Have; unanswered fields infer nothing; flexible keeps the level (new lot size: Nice to Have)', () => {
   const none = planHomeDiscoveryConfirmation(createHomeDiscoveryDraft(null), null).priorities;
   const defaults = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
   Object.keys(SEARCH_ESSENTIALS).filter((field) => field !== 'garageSpacesMin').forEach((field) => assert.deepEqual(none[field], { value: '', tier: defaults[field].tier }, `${field}: skipped → untouched default`));
@@ -498,7 +522,8 @@ test('essentials: an entered firm limit is a Must Have; unanswered or flexible f
   const { priorities } = planHomeDiscoveryConfirmation(draft, null);
   assert.deepEqual(priorities.budget, { value: '500000', tier: 'must' });
   assert.deepEqual(priorities.bathsMin, { value: '2', tier: defaults.bathsMin.tier }, 'a flexible number keeps its existing level; no importance question is asked');
-  assert.deepEqual(priorities.lotSizeTarget, { value: '0.5', tier: defaults.lotSizeTarget.tier });
+  assert.equal(defaults.lotSizeTarget.tier, 'dontcare', 'lot size is not selected by default');
+  assert.deepEqual(priorities.lotSizeTarget, { value: '0.5', tier: 'nice' }, 'a new buyer’s flexible lot size counts as Nice to Have (founder decision, PR #215)');
   // An existing buyer: a new number never lowers a level they set.
   const confirmed = existingBuyer();
   const changed = planHomeDiscoveryConfirmation(setSearchEssential(createHomeDiscoveryDraft(confirmed), 'bedsMin', { value: '4' }), confirmed).priorities;

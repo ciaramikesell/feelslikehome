@@ -1,8 +1,8 @@
 # Home Discovery V9.0 — private drafts and Home Collection foundations
 
-The data model, persistence, permissions and collection operations behind the approved Home Discovery experience ([spec](./spec-v9.0.md) §3, [catalog](./catalog.md) §4). This is a functional foundation: there is no UI, and nothing in the app calls it.
+The data model, persistence, permissions and collection operations behind the approved Home Discovery experience ([spec](./spec-v9.0.md) §3, [catalog](./catalog.md) §4). This is the functional foundation. Its first screens (the Welcome and Step 1, behind `FLH_HOME_DISCOVERY_V9`) are in [work-package-a.md](./work-package-a.md).
 
-- **Dormant.** No page, layout, route or component imports the new modules, and `FLH_HOME_DISCOVERY_V9` stays off. `test/home-discovery-v9-drafts.test.js` and `test/home-discovery-v9-catalog.test.js` pin both.
+- **Behind the flag.** Only the flag-gated `/discovery` route (a 404 while `FLH_HOME_DISCOVERY_V9` is off), its development preview and the flag-gated onboarding redirect reach these modules. `test/home-discovery-v9-drafts.test.js`, `-catalog.test.js` and `-shell.test.js` pin that.
 - **No behaviour change while the flag is off.** Onboarding, renter flows, My Search and Match are untouched. Match still reads only `search_member_priorities`.
 - **One additive migration**, `supabase/migrations/2026-12-09-home-discovery-drafts.sql`. It is not applied to Production by this PR.
 
@@ -112,6 +112,7 @@ Screen 1 stays streamlined: a number per essential and an optional firm mark. Th
 - **Firm with a number → Must Have.** Firm without a number writes nothing.
 - **Unanswered → nothing.** A skipped field keeps its existing value and level (for a new buyer, the default level).
 - **Flexible (not firm) → existing level.** A new number replaces the old one; the level is not changed. A new buyer's flexible budget therefore stays at the default Important, and a flexible bathroom count at the default Nice to Have. Nothing is inferred.
+- **Flexible lot size, new → Nice to Have.** Lot size's default level is *not selected*, so under the rule above a flexible lot size would be stored but never scored. A buyer who enters a minimum lot size has expressed a real preference, so when the lot size had no value and no level before (`value ''`, `dontcare`), a flexible number starts at Nice to Have (founder decision, PR #215). A lot size the buyer already had — a value at any level, or a level set without a value — keeps its level, as above. Firm is still Must Have, and blank still writes nothing.
 - **Never silently demoted.** Unticking a firm mark only takes back a firm mark made in this draft. Lowering a confirmed Must Have takes the explicit `relaxFirmRequirement`, which makes it Important.
 - **Garage spaces.** Stored only once answered; a flexible number takes the default Nice to Have, like bathrooms and square footage. It is never inferred from the Garage presets or their type. Scoring, the counted-once rule with Garage, and its migration are in [garage-capacity-match.md](../garage-capacity-match.md).
 
