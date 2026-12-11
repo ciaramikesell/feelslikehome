@@ -465,6 +465,11 @@
   .nd-profile-top { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); padding-top: 36px; align-items: start; }
   .nd-profile .nd-profile-top > .nd-profile-location-section { margin-top: 0; padding-top: 8px; border-top: 0; }
   .nd-profile-top .nd-profile-location { grid-template-columns: 1fr; gap: 16px; }
+  /* Editing location reuses Discovery's full-width screen: the side column
+     steps down below the hero while it is open. */
+  .nd-profile-top[data-location-editing] { grid-template-columns: minmax(0, 1fr); }
+  .nd-profile-top[data-location-editing] > .nd-profile-hero { max-width: 670px; }
+  .nd-profile .nd-profile-top[data-location-editing] > .nd-profile-location-section { margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--nd-line); }
 }
 .nd-profile-eyebrow { margin: 0 0 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--nd-tomato); }
 .nd-profile-title { font-size: clamp(30px, 8vw, 46px); overflow-wrap: anywhere; }

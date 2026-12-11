@@ -446,7 +446,7 @@ export default function HomeProfile({
           </div>
         )}
 
-        <div className="nd-profile-top">
+        <div className="nd-profile-top" data-location-editing={editing('location') ? 'true' : undefined}>
           <section className="nd-profile-hero" aria-labelledby="profile-title">
             <p className="nd-profile-eyebrow">Your Home Profile</p>
             <h1 id="profile-title" className="nd-title nd-profile-title" ref={titleRef} tabIndex={-1}>{p.name}</h1>

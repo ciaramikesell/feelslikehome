@@ -71,12 +71,15 @@ const SHOTS = [
 // PLAYWRIGHT_CHROMIUM: a local Chromium when the pinned Playwright's own build is not installed.
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
 const problems = [];
-for (const [label, width, height] of WIDTHS) {
+// Optional fourth argument: one width label (e.g. 375), to keep memory low.
+const only = process.argv[4];
+for (const [label, width, height] of WIDTHS.filter(([name]) => !only || name === only)) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: width < 768 });
   for (const [name, query, action] of SHOTS) {
     await page.goto(`${base}/dev/profile?${query}`, { waitUntil: 'networkidle' });
     await page.waitForSelector('.nd h1');
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => [...document.images].every((image) => image.complete && image.naturalWidth > 0));
     await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
     if (action) await action(page);
     await page.waitForTimeout(200);
@@ -97,7 +100,13 @@ for (const [label, width, height] of WIDTHS) {
     });
     if (audit.overflow) problems.push(`${label} ${name}: horizontal overflow`);
     for (const target of audit.small) problems.push(`${label} ${name}: small target ${JSON.stringify(target)}`);
-    await page.screenshot({ path: `${out}/${name}-${label}.png`, fullPage: true });
+    // Chromium's fullPage capture at 2x can drop the composited hero photo;
+    // grow the viewport to the page instead, then restore it.
+    const fullHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width, height: fullHeight });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${out}/${name}-${label}.png` });
+    await page.setViewportSize({ width, height });
   }
   await page.close();
 }
@@ -106,5 +115,5 @@ if (problems.length) {
   console.log(problems.join('\n'));
   process.exitCode = 1;
 } else {
-  console.log(`ok: ${WIDTHS.length * SHOTS.length} screenshots in ${out}`);
+  console.log(`ok: ${(only ? 1 : WIDTHS.length) * SHOTS.length} screenshots in ${out}`);
 }
