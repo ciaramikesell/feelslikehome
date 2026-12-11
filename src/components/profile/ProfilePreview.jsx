@@ -31,6 +31,12 @@ import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 //   data-nd-preview-save-response-lost   the write happens, its answer is lost
 //   data-nd-preview-offline-after-loss   with the above: the connection then
 //                                        stays down (save-fails is set) until cleared
+//   data-nd-preview-draft-response-lost  a destination edit's draft is saved, its answer lost
+//   data-nd-preview-confirm-fails        the next confirmation fails before it is applied
+//   data-nd-preview-status-fails         the confirmation status check fails
+//   data-nd-preview-status-fails-after-loss  with save-response-lost on a
+//                                        confirmation: the status check then fails too
+// ?shared=1 shares one store between tabs (two devices of one buyer).
 //   data-nd-preview-edit-elsewhere       before the next write, the budget is
 //                                        changed to $700,000 · Flexible "in another tab"
 //   data-nd-preview-other-edit-elsewhere before the next write, Fireplace is
@@ -126,93 +132,129 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 let clock = Date.parse('2026-12-10T12:00:00Z');
 const stamp = () => { clock += 1000; return new Date(clock).toISOString(); };
 
-export default function ProfilePreview({ state = 'returning' }) {
+export default function ProfilePreview({ state = 'returning', shared = false }) {
   const data = useMemo(() => fixture(state), [state]);
   const initial = useMemo(() => ({
     confirmed: data.confirmed, updatedAt: '2026-12-10T11:00:00.000Z', privateContext: data.privateContext,
     discovery: data.discovery || { status: 'confirmed', revision: 2, draft: null },
   }), [data]);
-  useEffect(() => {
-    document.documentElement.dataset.ndPreviewWrites = '0';
-    window.__flhPreviewProfile = { priorities: initial.confirmed, privateContext: initial.privateContext };
-  }, [initial]);
+  // shared=1: every tab of this browser profile reads and writes one store in
+  // localStorage, so two tabs behave as two devices of the same buyer (the
+  // browser tests' concurrency cases). Otherwise the store is this page's own.
+  const storeKey = `flh-preview-profile:${state}`;
+  const initialStore = useMemo(() => ({ stored: initial, draftRow: { ...initial.discovery }, confirmation: null, writes: 0 }), [initial]);
   const services = useMemo(() => {
-    let stored = { ...initial };
-    let draftRow = { ...initial.discovery };
-    let confirmation = null;
-    const record = () => {
-      document.documentElement.dataset.ndPreviewWrites = String((Number(document.documentElement.dataset.ndPreviewWrites) || 0) + 1);
-      window.__flhPreviewProfile = { priorities: stored.confirmed, privateContext: stored.privateContext };
+    let memory = initialStore;
+    const read = () => {
+      if (!shared || typeof localStorage === 'undefined') return memory;
+      const raw = localStorage.getItem(storeKey);
+      return raw ? JSON.parse(raw) : initialStore;
+    };
+    const write = (next) => {
+      memory = next;
+      if (shared && typeof localStorage !== 'undefined') localStorage.setItem(storeKey, JSON.stringify(next));
+      document.documentElement.dataset.ndPreviewWrites = String(next.writes);
+      window.__flhPreviewProfile = { priorities: next.stored.confirmed, privateContext: next.stored.privateContext, discovery: next.draftRow };
+    };
+    const once = (name) => {
+      if (!flag(name)) return false;
+      document.documentElement.removeAttribute(name);
+      return true;
     };
     // "Another tab" saves first, once.
     const elsewhere = () => {
-      if (flag('data-nd-preview-edit-elsewhere')) {
-        document.documentElement.removeAttribute('data-nd-preview-edit-elsewhere');
+      const db = read();
+      let { stored } = db;
+      if (once('data-nd-preview-edit-elsewhere')) {
         stored = { ...stored, confirmed: { ...stored.confirmed, budget: { value: '700000', tier: 'important' } }, updatedAt: stamp() };
       }
-      if (flag('data-nd-preview-other-edit-elsewhere')) {
-        document.documentElement.removeAttribute('data-nd-preview-other-edit-elsewhere');
+      if (once('data-nd-preview-other-edit-elsewhere')) {
         const features = stored.confirmed.features || {};
         stored = { ...stored, confirmed: { ...stored.confirmed, features: { ...features, tiers: { ...(features.tiers || {}), Fireplace: 'must' } } }, updatedAt: stamp() };
       }
-      window.__flhPreviewProfile = { priorities: stored.confirmed, privateContext: stored.privateContext };
+      if (stored !== db.stored) write({ ...db, stored });
     };
+    const offline = () => flag('data-nd-preview-save-fails');
     return {
       async load() {
         await wait(60);
-        if (flag('data-nd-preview-save-fails')) throw new TypeError('preview: Failed to fetch');
+        if (offline()) throw new TypeError('preview: Failed to fetch');
+        const { stored, draftRow } = read();
+        // What the browser tests read: the store as this tab last saw it.
+        window.__flhPreviewProfile = { priorities: stored.confirmed, privateContext: stored.privateContext, discovery: draftRow };
         return { ...stored, discovery: draftRow };
       },
       // Compare-and-swap, as writeConfirmedPrioritiesIfUnchanged.
       async writePriorities({ priorities, expectedUpdatedAt }) {
         await wait(150);
         elsewhere();
-        if (flag('data-nd-preview-save-fails')) throw new TypeError('preview: Failed to fetch');
-        if (stored.updatedAt !== expectedUpdatedAt) return { saved: false };
-        stored = { ...stored, confirmed: prioritiesForExplicitSave(priorities), updatedAt: stamp() };
-        record();
-        if (flag('data-nd-preview-save-response-lost')) {
-          document.documentElement.removeAttribute('data-nd-preview-save-response-lost');
+        if (offline()) throw new TypeError('preview: Failed to fetch');
+        const db = read();
+        if (db.stored.updatedAt !== expectedUpdatedAt) return { saved: false };
+        const stored = { ...db.stored, confirmed: prioritiesForExplicitSave(priorities), updatedAt: stamp() };
+        write({ ...db, stored, writes: db.writes + 1 });
+        if (once('data-nd-preview-save-response-lost')) {
           if (flag('data-nd-preview-offline-after-loss')) document.documentElement.setAttribute('data-nd-preview-save-fails', '');
           throw new TypeError('preview: Failed to fetch (response lost)');
         }
         return { saved: true, updatedAt: stored.updatedAt };
       },
+      // As save_home_discovery_draft: only at the expected revision.
       async saveDraft(draft, expectedRevision) {
         await wait(100);
-        if (flag('data-nd-preview-save-fails')) throw new TypeError('preview: Failed to fetch');
-        if ((draftRow?.revision || 0) !== expectedRevision) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT);
-        draftRow = { status: 'in_progress', revision: expectedRevision + 1, draft: normalizeHomeDiscoveryDraft(draft) };
+        if (offline()) throw new TypeError('preview: Failed to fetch');
+        const db = read();
+        if ((db.draftRow?.revision || 0) !== expectedRevision) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT);
+        const draftRow = { status: 'in_progress', revision: expectedRevision + 1, draft: normalizeHomeDiscoveryDraft(draft) };
+        write({ ...db, draftRow });
+        if (once('data-nd-preview-draft-response-lost')) throw new TypeError('preview: Failed to fetch (response lost)');
         return { revision: draftRow.revision, status: 'in_progress' };
       },
       // As confirm_home_discovery_draft: all or nothing; a repeat is a no-op.
       async confirm({ reviewedRevision, confirmationId }) {
         await wait(200);
-        if (draftRow.status === 'confirmed') {
-          if (confirmation === confirmationId) return { outcome: 'already_confirmed' };
+        const db = read();
+        if (db.draftRow.status === 'confirmed') {
+          if (db.confirmation === confirmationId) return { outcome: 'already_confirmed' };
           throw new HomeDiscoveryConflictError(DRAFT_CONFLICT);
         }
-        if (flag('data-nd-preview-save-fails')) throw new TypeError('preview: Failed to fetch');
-        if (reviewedRevision !== draftRow.revision) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT);
-        const plan = planHomeDiscoveryConfirmation(draftRow.draft, stored.confirmed);
+        if (offline() || once('data-nd-preview-confirm-fails')) throw new TypeError('preview: Failed to fetch');
+        if (reviewedRevision !== db.draftRow.revision) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT);
+        const plan = planHomeDiscoveryConfirmation(db.draftRow.draft, db.stored.confirmed);
         if (plan.conflicts.length) throw new HomeDiscoveryConflictError(CONFLICTS_UNRESOLVED, 'conflicts', plan.conflicts);
-        stored = { ...stored, confirmed: plan.priorities, privateContext: plan.privateContext || stored.privateContext, updatedAt: stamp() };
-        draftRow = { status: 'confirmed', revision: draftRow.revision + 1, draft: draftRow.draft };
-        confirmation = confirmationId;
-        record();
-        if (flag('data-nd-preview-save-response-lost')) {
-          document.documentElement.removeAttribute('data-nd-preview-save-response-lost');
+        const stored = { ...db.stored, confirmed: plan.priorities, privateContext: plan.privateContext || db.stored.privateContext, updatedAt: stamp() };
+        const draftRow = { status: 'confirmed', revision: db.draftRow.revision + 1, draft: db.draftRow.draft };
+        write({ ...db, stored, draftRow, confirmation: confirmationId, writes: db.writes + 1 });
+        if (once('data-nd-preview-save-response-lost')) {
+          if (flag('data-nd-preview-status-fails-after-loss')) document.documentElement.setAttribute('data-nd-preview-status-fails', '');
           throw new TypeError('preview: Failed to fetch (response lost)');
         }
         return { outcome: 'confirmed' };
       },
       async confirmationStatus(confirmationId) {
         await wait(40);
-        if (draftRow.status === 'confirmed') return confirmation === confirmationId ? 'confirmed' : 'other';
+        if (flag('data-nd-preview-status-fails')) throw new TypeError('preview: Failed to fetch');
+        const db = read();
+        if (!db.draftRow) return 'none';
+        if (db.draftRow.status === 'confirmed') return db.confirmation === confirmationId ? 'confirmed' : 'other';
         return 'in_progress';
       },
+      // As discardProfileEditDraft: only an unconfirmed draft at that revision.
+      async discardDraft(revision) {
+        await wait(40);
+        const db = read();
+        if (db.draftRow?.status !== 'in_progress' || db.draftRow.revision !== revision) return false;
+        write({ ...db, draftRow: null });
+        return true;
+      },
     };
-  }, [initial]);
+  }, [initialStore, shared, storeKey]);
+  useEffect(() => {
+    if (shared && typeof localStorage !== 'undefined' && !localStorage.getItem(storeKey)) localStorage.setItem(storeKey, JSON.stringify(initialStore));
+    const current = shared && typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(storeKey)) : initialStore;
+    document.documentElement.dataset.ndPreviewWrites = String(current.writes);
+    window.__flhPreviewProfile = { priorities: current.stored.confirmed, privateContext: current.stored.privateContext, discovery: current.draftRow };
+  }, [initialStore, shared, storeKey]);
   const team = {
     search: { id: 'preview-search', user_id: data.role === 'co_buyer' ? 'owner' : 'me' },
     userId: 'me',

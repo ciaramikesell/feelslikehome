@@ -352,8 +352,18 @@ export function normalizeHomeDiscoveryDraft(raw) {
   if (raw.location && Object.hasOwn(raw.location, 'searchAreas')) draft.location.searchAreas = normalizeSearchAreas(raw.location.searchAreas);
   if (raw.location && Object.hasOwn(raw.location, 'nearbyAmenities')) draft.location.nearbyAmenities = normalizeAmenities(raw.location.nearbyAmenities);
   if (raw.location && Object.hasOwn(raw.location, 'importantDestinations')) draft.location.importantDestinations = normalizeDestinations(raw.location.importantDestinations);
+  const profileEditId = cleanText(raw.profileEdit?.id, 80);
+  if (profileEditId) draft.profileEdit = { id: profileEditId };
   return draft;
 }
+
+// A draft the Home Profile wrote to save private destinations through the
+// atomic confirmation (work package C). It is plumbing for one profile edit,
+// never a Home Discovery the buyer started: Discovery does not resume it, the
+// profile does not report it as an unfinished Discovery, and a genuine draft
+// (which never carries this marker) is never mistaken for one.
+export const isProfileEditDraft = (rawDraft) => Boolean(rawDraft && typeof rawDraft === 'object' && typeof rawDraft.profileEdit?.id === 'string' && rawDraft.profileEdit.id);
+export const markProfileEditDraft = (rawDraft, id) => ({ ...normalizeHomeDiscoveryDraft(rawDraft), profileEdit: { id: cleanText(id, 80) } });
 
 // Brings a resumed draft up to date with the confirmed document, for display:
 // whatever the buyer has not touched in Discovery follows the confirmed

@@ -23,7 +23,7 @@
 // with resolveOnboardingSearch (collaboration.js), exactly as for onboarding.
 
 import {
-  createHomeDiscoveryDraft, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, rebaseHomeDiscoveryDraft,
+  createHomeDiscoveryDraft, isProfileEditDraft, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, rebaseHomeDiscoveryDraft,
   resolveConfirmationConflict,
 } from '@/lib/homeDiscoveryDraft';
 
@@ -122,7 +122,8 @@ export async function openHomeDiscoveryDraft(supabase, searchId, userId, { attem
       loadConfirmedPriorities(supabase, searchId, userId),
     ]);
     try {
-      if (existing?.status === 'in_progress') {
+      // A Home Profile edit's draft is not a Discovery: start a new round.
+      if (existing?.status === 'in_progress' && !isProfileEditDraft(existing.draft)) {
         const rebased = rebaseHomeDiscoveryDraft(existing.draft, confirmed);
         if (JSON.stringify(rebased) === JSON.stringify(existing.draft)) return { ...existing, confirmed };
         const saved = await saveHomeDiscoveryDraft(supabase, searchId, rebased, existing.revision);
@@ -144,7 +145,7 @@ export async function openHomeDiscoveryDraft(supabase, searchId, userId, { attem
 export async function updateHomeDiscoveryDraft(supabase, searchId, userId, operation, { attempts = 3 } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     const current = await loadHomeDiscoveryDraft(supabase, searchId, userId);
-    if (!current || current.status !== 'in_progress') throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery in progress');
+    if (!current || current.status !== 'in_progress' || isProfileEditDraft(current.draft)) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery in progress');
     const next = normalizeHomeDiscoveryDraft(operation(current.draft));
     if (JSON.stringify(next) === JSON.stringify(current.draft)) return current;
     try {
@@ -231,6 +232,19 @@ export async function homeDiscoveryConfirmationStatus(supabase, searchId, userId
   if (!current) return 'none';
   if (current.status === 'confirmed') return confirmationId && current.confirmationId === confirmationId ? 'confirmed' : 'other';
   return current.status === 'in_progress' ? 'in_progress' : 'other';
+}
+
+// Removes a Home Profile edit's unconfirmed draft, and only that one: the row
+// must still be in progress at exactly the revision the profile wrote (any
+// other write moves the revision), so a genuine Discovery draft, or anything
+// saved since, is never removed. Returns whether a row was removed.
+export async function discardProfileEditDraft(supabase, searchId, userId, revision) {
+  if (!Number.isInteger(revision)) return false;
+  const { data, error } = await supabase.from('home_discovery_drafts').delete()
+    .eq('search_id', searchId).eq('user_id', userId).eq('revision', revision).eq('status', 'in_progress')
+    .select('revision');
+  if (error) throw error;
+  return Array.isArray(data) && data.length > 0;
 }
 
 // Abandons the participant's draft. Their confirmed preferences are untouched.

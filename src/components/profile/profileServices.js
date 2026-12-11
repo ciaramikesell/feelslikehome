@@ -7,11 +7,13 @@
 //   saveDraft(draft, expected)  the existing save_home_discovery_draft
 //   confirm(args)               the existing atomic confirm_home_discovery_draft
 //   confirmationStatus(id)      read only
+//   discardDraft(revision)      removes this profile edit's own unconfirmed
+//                               draft, only at that revision
 // Every call is for this participant's own rows on this one search.
 
 import { createClient } from '@/lib/supabase/client';
 import {
-  confirmHomeDiscoveryDraft, homeDiscoveryConfirmationStatus, saveHomeDiscoveryDraft,
+  confirmHomeDiscoveryDraft, discardProfileEditDraft, homeDiscoveryConfirmationStatus, saveHomeDiscoveryDraft,
 } from '@/lib/supabase/homeDiscoveryDrafts';
 import { loadHomeProfileState, writeConfirmedPrioritiesIfUnchanged } from '@/lib/supabase/homeProfile';
 
@@ -23,5 +25,6 @@ export function createProfileServices({ searchId, userId }) {
     saveDraft: (draft, expectedRevision) => saveHomeDiscoveryDraft(supabase, searchId, draft, expectedRevision),
     confirm: ({ reviewedRevision, confirmationId }) => confirmHomeDiscoveryDraft(supabase, searchId, userId, { reviewedRevision, confirmationId }),
     confirmationStatus: (confirmationId) => homeDiscoveryConfirmationStatus(supabase, searchId, userId, confirmationId),
+    discardDraft: (revision) => discardProfileEditDraft(supabase, searchId, userId, revision),
   };
 }

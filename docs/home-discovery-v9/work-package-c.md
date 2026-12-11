@@ -89,7 +89,7 @@ Each section has its own **Edit**, and one section is edited at a time: the othe
 Edits apply Discovery's pure draft operations to an in-memory draft built from the confirmed document (`startProfileEdit`). Discovery's own planner (`planHomeDiscoveryConfirmation`) then produces the document to save. Match and Compare therefore read exactly what Discovery would have written, and parity is tested.
 
 - **Essentials, location settings and the collection:** a compare-and-swap on the participant's own `search_member_priorities` row (`writeConfirmedPrioritiesIfUnchanged`). The `UPDATE … WHERE updated_at = <read value>` relies on the existing `smp_set_updated_at` trigger. With no row yet, the write is an `INSERT`, and a unique violation counts as a miss. RLS limits writes to the participant's own row.
-- **Destinations:** the existing private path, `save_home_discovery_draft` followed by the atomic `confirm_home_discovery_draft` from WPB, which writes the document and `home_discovery_private_context` together. If the buyer has an unfinished Discovery of their own, which also holds destinations, this path is refused with an explanation and a **Continue Discovery** button, and the draft is never replaced. Other sections still save.
+- **Destinations:** the existing private path, `save_home_discovery_draft` followed by the atomic `confirm_home_discovery_draft` from WPB, which writes the document and `home_discovery_private_context` together. That confirmation is the only writer of private context. It locks the participant's draft row and checks its revision, so the **draft revision is the compare-and-swap for destinations**: whatever another tab or device confirms in between moves the revision, and this edit is planned again on top of it. See §3a.
 
 **Integrity:**
 - **Concurrent edits:** if the row changed since it was read (another tab, My Search, Discovery), the save plans again on top of the latest document. A change to a *different* preference is merged. A change to the *same* preference opens the shared conflict chooser ("Saved elsewhere" vs "Your edit"). Nothing is written until the buyer chooses and saves.
@@ -99,7 +99,44 @@ Edits apply Discovery's pure draft operations to an in-memory draft built from t
   - If the connection stays down, the buyer sees "We couldn’t hear back, so your changes may already be saved", and a retry never saves twice.
   - Lost destination confirmations are recovered through the existing confirmation status check.
 - **Unknown ≠ mismatch, and drafts don't affect Match:** Match reads only confirmed documents, so nothing about Match changes.
+- **Destinations under concurrency and failure:** see §3a.
 - **Known nuance (as in Discovery):** if the same feature's level changed elsewhere and the buyer resolves the conflict with "Your edit", the merge keeps the level they chose. With no conflict, untouched features keep the latest stored level.
+
+## 3a. Private destinations: concurrency and failure (data-integrity review)
+
+**What was already safe, and why:**
+- **An essentials or collection edit never touches destinations.** The edit draft's `location.importantDestinations` stays `undefined` unless the destination editor ran. `planProfileEdit` then sends no private context, and the save is a compare-and-swap on the document alone. Another device's destination change can't be overwritten by it.
+- **The confirmation boundary is atomic.** The document and private context are written in one transaction, guarded by the draft revision.
+
+**What the review found and this revision fixes:**
+
+| Finding | Fix |
+|---|---|
+| A destination save sent the whole list it loaded, so a concurrent destination change on another device was silently replaced. | **Three-way merge** (`mergeImportantDestinations`) of what the edit started from (`basePrivate`), the buyer's list, and what is stored now. Independent changes merge: additions on both, an edit here and a removal there of *different* destinations. Competing changes become an explicit choice ("Saved elsewhere" / "Your edit"): the same destination edited differently, removed on one device and edited on the other, or the same name added with different places. Nothing is written until the buyer chooses and saves. A merge over 10 destinations is refused with a message, never truncated. |
+| A failed confirmation left an unconfirmed draft that looked like a genuine Discovery. It showed the "in progress" banner, blocked later destination edits, and would be resumed by `/discovery`. | A profile edit's draft carries a marker, `draft.profileEdit = { id }`, preserved by `normalizeHomeDiscoveryDraft`. It is never shown or resumed as a Discovery (`hasUnfinishedDiscovery`, `openHomeDiscoveryDraft`) and never edited by one (`updateHomeDiscoveryDraft`). **Cancel** removes it (`discardProfileEditDraft`), but only while it is still unconfirmed at exactly the revision the profile wrote. A draft left behind by a closed tab stays inert, and the next profile save replaces it at the revision just read. |
+| Identical content could make a genuine unfinished Discovery read as the profile's own draft (`sameDraft`). | Ownership is now the marker plus this edit's id. A genuine draft never carries the marker, so it is never confirmed, overwritten or removed by the profile; destinations wait with DISCOVERY_IN_PROGRESS as before. |
+| A lost answer to the *draft* save was reported as a failure. | The next round reads the row. If it is this edit's draft with the same content, it is confirmed without being saved again. |
+| Cancel after an uncertain outcome said "discarded". | `settleProfileEditOnCancel` checks first: **saved** (it went through, and the page says so), **discarded** (known not saved), or **unknown** (it couldn't be checked; the page says it couldn't check and never claims anything was discarded). |
+
+**How a lost confirmation is recovered:** by its confirmation id. The retry finds it confirmed and does not confirm again, as before.
+
+No table, column, policy or function changed. The marker is a key inside the existing `draft` jsonb, and the delete uses the existing own-row delete policy.
+
+**Evidence:**
+- `test/home-profile-destinations.test.js`: 31 cases covering merge rules, the marker, and save and cancel state.
+- `test/home-profile-db.test.js`: 12 new real-PostgreSQL cases with two clients of one buyer as two devices:
+  - both adds kept;
+  - simultaneous confirmations serialised by the revision;
+  - same-destination and remove-vs-edit conflicts;
+  - essentials edit alongside a destination change;
+  - failed confirmation and Cancel leave no draft; Discovery starts fresh;
+  - lost draft-save answer;
+  - lost confirmation answer, recovered and checked;
+  - genuine draft untouched;
+  - row-level security on the delete.
+
+  Mutation check: dropping the edit's baseline, which reproduces the old behaviour, makes all four two-device cases fail.
+- `scripts/visual/profile-e2e.mjs`: two real tabs share the preview store (`?shared=1`) and act as two devices, plus the failure switches `data-nd-preview-confirm-fails`, `data-nd-preview-draft-response-lost`, `data-nd-preview-status-fails` and `data-nd-preview-status-fails-after-loss`.
 
 ## 4. Search Team
 
@@ -129,6 +166,7 @@ Both stay in their Figma positions, labelled *Coming later*, and neither is a bu
 |---|---|
 | Unit (all) | `npm test` |
 | Profile rules | `node --test test/home-profile.test.js` |
+| Destinations, concurrency and failure | `node --test test/home-profile-destinations.test.js` |
 | Real PostgreSQL | `FLH_TEST_PGHOST=… FLH_TEST_PGPORT=… node --test test/home-profile-db.test.js` |
 | Browser, the profile | `node scripts/visual/profile-e2e.mjs <base>` |
 | Browser, Discovery (regressions) | `node scripts/visual/discovery-e2e.mjs <base>` and `discovery-journey-e2e.mjs <base>` |
@@ -152,6 +190,11 @@ The preview (`/dev/profile`, 404 in production) uses an in-memory compare-and-sw
 - `data-nd-preview-offline-after-loss`
 - `data-nd-preview-edit-elsewhere`
 - `data-nd-preview-other-edit-elsewhere`
+- `data-nd-preview-draft-response-lost`
+- `data-nd-preview-confirm-fails`
+- `data-nd-preview-status-fails` and `data-nd-preview-status-fails-after-loss`
+
+`&shared=1` shares one store between tabs, so two tabs act as two devices.
 
 **Screenshots:** `docs/home-discovery-v9/screenshots/profile-*.png`. These are 15 states at 320/375/390/430/768/1280. 375 and 1280 are stored at 2×; the other widths at 1× to keep the repository small.
 

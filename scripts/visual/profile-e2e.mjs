@@ -343,6 +343,164 @@ await check('phone: tap-to-move, folded levels, sticky save bar; scroll position
   await page.close();
 });
 
+/* ------------- private destinations: two tabs (two devices), failures ------------- */
+
+// Two tabs of one browser profile share the preview's store (?shared=1), so
+// they behave as two devices of the same buyer, each with the page it loaded.
+async function twoTabs() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const tab = async () => {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    page.on('pageerror', (error) => errors.push(`shared: ${error.message}`));
+    await page.goto(`${base}/dev/profile?state=returning&shared=1`, { waitUntil: 'networkidle' });
+    return page;
+  };
+  const a = await tab();
+  const b = await tab();
+  return { a, b, close: () => context.close() };
+}
+const editLocation = (page) => page.getByRole('button', { name: 'Edit location preferences' }).click();
+const addDestination = async (page, name, address, minutes) => {
+  await page.getByRole('button', { name: /Add an important destination/ }).click();
+  await page.getByLabel('Name').fill(name);
+  await page.getByLabel('Address or place').fill(address);
+  if (minutes) await page.getByLabel('Maximum driving time').selectOption(String(minutes));
+  await page.getByRole('button', { name: 'Add destination' }).click();
+};
+const editMinutes = async (page, name, minutes) => {
+  await page.getByRole('button', { name: `Edit ${name}` }).click();
+  await page.getByLabel('Maximum driving time').selectOption(String(minutes));
+  await page.getByRole('button', { name: 'Save destination' }).click();
+};
+const saveLocation = (page) => page.getByRole('button', { name: 'Save location' }).click();
+const privateLabels = async (page) => ((await stored(page)).privateContext.importantDestinations || []).map((entry) => entry.label);
+
+await check('two tabs add different destinations: both kept', async () => {
+  const { a, b, close } = await twoTabs();
+  await editLocation(a); await addDestination(a, 'School', '12 Oak Lane', 15);
+  await editLocation(b); await addDestination(b, 'Gym', '5 Elm Road');
+  await saveLocation(b); await savedNote(b).waitFor();
+  await saveLocation(a); await savedNote(a).waitFor();
+  assert.deepEqual(await privateLabels(a), ['Work', 'Family', 'Gym', 'School']);
+  await a.getByText('Gym within', { exact: false }).count();
+  assert.match(await a.locator('.nd-profile-location').innerText(), /Gym[\s\S]*School|School[\s\S]*Gym/, 'the merged list is shown');
+  await close();
+});
+
+await check('two tabs edit the same destination: an explicit choice; nothing written until the buyer saves', async () => {
+  const { a, b, close } = await twoTabs();
+  await editLocation(a); await editMinutes(a, 'Work', 45);
+  await editLocation(b); await editMinutes(b, 'Work', 60);
+  await saveLocation(b); await savedNote(b).waitFor();
+  await saveLocation(a);
+  await a.getByText('Choose which change to keep').waitFor();
+  await a.getByText('Work · 200 Main Street · within 60 minutes').waitFor();
+  await a.getByText('Work · 200 Main Street · within 45 minutes').waitFor();
+  assert.equal((await stored(a)).privateContext.importantDestinations[0].maxDriveMinutes, 60);
+  await a.getByRole('radio', { name: /Your edit/ }).check();
+  await a.getByRole('button', { name: 'Keep selected value' }).click();
+  await a.getByText('Your choice is noted. Save to keep your changes.').waitFor();
+  assert.equal((await stored(a)).privateContext.importantDestinations[0].maxDriveMinutes, 60, 'still nothing written');
+  await saveLocation(a); await savedNote(a).waitFor();
+  assert.equal((await stored(a)).privateContext.importantDestinations[0].maxDriveMinutes, 45);
+  await close();
+});
+
+await check('one tab removes a destination while another edits it: a choice, shown as "Removed"', async () => {
+  const { a, b, close } = await twoTabs();
+  await editLocation(a); await a.getByRole('button', { name: 'Remove Work' }).click();
+  await editLocation(b); await editMinutes(b, 'Work', 60);
+  await saveLocation(b); await savedNote(b).waitFor();
+  await saveLocation(a);
+  await a.getByText('Choose which change to keep').waitFor();
+  await a.locator('.nd-conflict-value', { hasText: 'Removed' }).waitFor();
+  await a.getByRole('radio', { name: /Saved elsewhere/ }).check();
+  await a.getByRole('button', { name: 'Keep selected value' }).click();
+  // Keeping the other tab's version leaves nothing of this edit to save.
+  assert.equal(await a.getByRole('button', { name: 'Save location' }).isDisabled(), true);
+  await a.getByRole('button', { name: 'Cancel' }).click();
+  assert.deepEqual(await privateLabels(a), ['Work', 'Family'], 'the other tab’s edit kept');
+  assert.equal((await stored(a)).privateContext.importantDestinations[0].maxDriveMinutes, 60);
+  await close();
+});
+
+await check('an essentials edit in one tab while another changes destinations: both kept', async () => {
+  const { a, b, close } = await twoTabs();
+  await a.getByRole('button', { name: 'Edit search essentials' }).click();
+  await a.getByLabel('Maximum budget').fill('705000');
+  await editLocation(b); await addDestination(b, 'Gym', '5 Elm Road');
+  await saveLocation(b); await savedNote(b).waitFor();
+  await a.getByRole('button', { name: 'Save essentials' }).click(); await savedNote(a).waitFor();
+  const doc = await stored(a);
+  assert.equal(doc.priorities.budget.value, '705000');
+  assert.deepEqual(doc.privateContext.importantDestinations.map((entry) => entry.label), ['Work', 'Family', 'Gym']);
+  await close();
+});
+
+await check('failed destination confirmation, then Cancel: nothing saved, no unfinished Discovery left', async () => {
+  page = await open('returning');
+  await setFlag(page, 'data-nd-preview-confirm-fails');
+  await editLocation(page); await page.getByRole('button', { name: 'Remove Family' }).click();
+  await saveLocation(page);
+  await page.getByText(/We couldn’t save your changes. Nothing has changed/).waitFor();
+  assert.equal((await stored(page)).discovery.status, 'in_progress', 'the edit’s draft, before Cancel');
+  assert.equal(await page.getByText('You have a Home Discovery in progress.').count(), 0, 'never shown as a Discovery');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForFunction(() => window.__flhPreviewProfile.discovery === null);
+  assert.deepEqual(await privateLabels(page), ['Work', 'Family']);
+  assert.equal(await page.getByText('You have a Home Discovery in progress.').count(), 0);
+  await page.getByText('Family within 20 minutes').waitFor();
+  await page.close();
+});
+
+await check('lost draft-save answer: saved once, and says so', async () => {
+  page = await open('returning');
+  await setFlag(page, 'data-nd-preview-draft-response-lost');
+  await editLocation(page); await addDestination(page, 'School', '12 Oak Lane', 15);
+  await saveLocation(page); await savedNote(page).waitFor();
+  assert.equal(await writes(page), 1, 'one confirmation');
+  assert.deepEqual(await privateLabels(page), ['Work', 'Family', 'School']);
+  await page.close();
+});
+
+await check('lost confirmation answer: recovered, confirmed once', async () => {
+  page = await open('returning');
+  await setFlag(page, 'data-nd-preview-save-response-lost');
+  await editLocation(page); await addDestination(page, 'School', '12 Oak Lane', 15);
+  await saveLocation(page);
+  await page.getByText('Already saved. Match uses these preferences.').waitFor();
+  assert.equal(await writes(page), 1);
+  await page.close();
+});
+
+await check('lost confirmation answer and no way to check: "may already be saved"; Cancel never claims it was discarded', async () => {
+  page = await open('returning');
+  await setFlag(page, 'data-nd-preview-save-response-lost');
+  await setFlag(page, 'data-nd-preview-status-fails-after-loss');
+  await editLocation(page); await addDestination(page, 'School', '12 Oak Lane', 15);
+  // After the loss the status check keeps failing, so the outcome stays unknown.
+  await saveLocation(page);
+  await page.getByText(/We couldn’t hear back, so your changes may already be saved/).waitFor();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByText(/We couldn’t check whether your last change to your location preferences was saved/).waitFor();
+  const announced = await page.locator('.nd-profile-main > [aria-live]').innerText();
+  assert.doesNotMatch(announced, /discarded/);
+  await page.close();
+});
+
+await check('a genuine unfinished Discovery: destinations wait; Cancel leaves the Discovery exactly as it was', async () => {
+  page = await open('draft');
+  const before = (await stored(page)).discovery;
+  await editLocation(page); await page.getByRole('button', { name: 'Remove Work' }).click();
+  await saveLocation(page);
+  await page.getByText(/You have a Home Discovery in progress, and it holds your important destinations too/).waitFor();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByText('You have a Home Discovery in progress.').waitFor();
+  assert.deepEqual((await stored(page)).discovery, before);
+  await page.close();
+});
+
 await browser.close();
 if (errors.length) { results.push(`FAIL console: ${errors.slice(0, 3).join(' | ')}`); process.exitCode = 1; }
 console.log(results.join('\n'));

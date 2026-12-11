@@ -24,12 +24,14 @@ import { draftErrorMessage, customFeatureOutcome } from '@/components/discovery/
 import { useMediaQuery, DESKTOP_QUERY } from '@/components/discovery/useMediaQuery';
 import YourPeople from '@/components/YourPeople';
 import {
-  FRESH_PICKS, homeCollectionView, moveCollectionItem, removeCollectionItem, resolveConfirmationConflict, undoCollectionRemoval,
+  FRESH_PICKS, homeCollectionView, moveCollectionItem, removeCollectionItem, resolveConfirmationConflict, setImportantDestinations,
+  undoCollectionRemoval,
 } from '@/lib/homeDiscoveryDraft';
 import { collectionSummary, destinationSummary, discoveryHref } from '@/lib/homeDiscoveryFlow';
 import {
-  PROFILE_SAVE_OUTCOMES, SAVE_A_HOME_HREF, addProfileCustomFeature, addProfilePreset, homeProfileView, profileCatalogView,
-  profileEditHasChanges, removeProfilePreset, runProfileSave, searchTeamView, startProfileEdit,
+  PROFILE_SAVE_OUTCOMES, SAVE_A_HOME_HREF, addProfileCustomFeature, addProfilePreset, applyDestinationChoices, hasUnfinishedDiscovery,
+  homeProfileView, profileCatalogView, profileEditHasChanges, removeProfilePreset, runProfileSave, searchTeamView,
+  settleProfileEditOnCancel, startProfileEdit,
 } from '@/lib/homeProfile';
 
 // Inspiration, never a listing. The approved design's brick house has not
@@ -56,6 +58,7 @@ const PROFILE_CONFLICT_COPY = Object.freeze({
 const SAVE_MESSAGES = {
   [PROFILE_SAVE_OUTCOMES.FAILED]: 'We couldn’t save your changes. Nothing has changed: Match still uses your previous preferences. Your edits are still here — check your connection and try again.',
   [PROFILE_SAVE_OUTCOMES.UNKNOWN]: 'We couldn’t hear back, so your changes may already be saved. Your edits are still here: try again, and they’ll only ever be saved once.',
+  [PROFILE_SAVE_OUTCOMES.DESTINATION_LIMIT]: 'Together with destinations added on another device, that would be more than 10 important destinations. Nothing has been saved: remove one and save again.',
   [PROFILE_SAVE_OUTCOMES.DISCOVERY_IN_PROGRESS]: 'You have a Home Discovery in progress, and it holds your important destinations too. Finish or continue it to change destinations; your other preferences can be edited here.',
 };
 
@@ -223,14 +226,16 @@ export default function HomeProfile({
   const leave = useCallback((href) => (leaveOverride ? leaveOverride(href) : router.push(href)), [leaveOverride, router]);
   const [base, setBase] = useState(initial);
   const view = useMemo(() => homeProfileView(base.confirmed, base.privateContext), [base]);
-  const unfinishedDiscovery = base.discovery?.status === 'in_progress';
+  // Only a Discovery the buyer started; a Home Profile edit's own draft is not one.
+  const unfinishedDiscovery = hasUnfinishedDiscovery(base.discovery);
   const titleRef = useRef(null);
   const [showReveal, setShowReveal] = useState(reveal);
   useEffect(() => { if (reveal) titleRef.current?.focus(); }, [reveal]);
 
   /* --------------------------------- editing --------------------------------- */
 
-  // edit: { section, draft, attempt, busy, message, conflicts, index, latest }
+  // edit: { section, draft, basePrivate, attempt, busy, message, conflicts, index, latest,
+  //         destinationMerge, destinationChoices }
   const [edit, setEdit] = useState(null);
   const editRef = useRef(null);
   editRef.current = edit;
@@ -239,6 +244,7 @@ export default function HomeProfile({
   const [undo, setUndo] = useState(null);
   const [announcement, setAnnouncement] = useState('');
   const [collectionNotice, setCollectionNotice] = useState(null);
+  const [pageNotice, setPageNotice] = useState(null);
 
   const changed = useMemo(() => (edit ? profileEditHasChanges(edit.draft, base.confirmed, base.privateContext) : false), [edit, base]);
 
@@ -253,7 +259,12 @@ export default function HomeProfile({
   const begin = (section) => {
     const current = editRef.current;
     if (current?.section === section) return current;
-    const next = { section, draft: startProfileEdit(base.confirmed), attempt: {}, busy: false, message: null, conflicts: [], index: 0, latest: null };
+    // basePrivate: the private destinations this edit starts from, so a save
+    // merges with whatever another device saved meanwhile.
+    const next = {
+      section, draft: startProfileEdit(base.confirmed), basePrivate: base.privateContext, attempt: {}, busy: false, message: null,
+      conflicts: [], index: 0, latest: null, destinationMerge: null, destinationChoices: {},
+    };
     setEdit(next);
     editRef.current = next;
     setSaved(null);
@@ -284,16 +295,33 @@ export default function HomeProfile({
   };
 
   const focusSection = (section) => requestAnimationFrame(() => document.getElementById(`profile-${section}`)?.focus());
-  const cancel = () => {
-    const section = edit?.section;
+  const cancel = async () => {
+    const current = editRef.current;
+    const section = current?.section;
     setEdit(null);
     editRef.current = null;
     setAddOpen(false);
     setUndo(null);
     setCollectionNotice(null);
-    if (section) {
+    setPageNotice(null);
+    if (!section) return;
+    focusSection(section);
+    // Nothing was ever sent: simply discarded.
+    if (!current.attempt?.pending && !current.attempt?.editId) {
       setAnnouncement(`Changes to your ${SECTION_TITLES[section]} discarded.`);
-      focusSection(section);
+      return;
+    }
+    // A save was tried: say only what is known, and tidy up this edit's own
+    // destination draft (never a Discovery the buyer started).
+    const settled = await settleProfileEditOnCancel({ services, editDraft: current.draft, attempt: current.attempt, basePrivate: current.basePrivate });
+    if (settled.latest) setBase((previous) => ({ ...previous, ...settled.latest }));
+    if (settled.status === 'saved') {
+      setSaved({ section, recovered: true });
+      setAnnouncement(`Your last save to your ${SECTION_TITLES[section]} had already gone through.`);
+    } else if (settled.status === 'unknown') {
+      setPageNotice(`We couldn’t check whether your last change to your ${SECTION_TITLES[section]} was saved. This page shows what was saved when we last heard back; reload in a moment to see the latest.`);
+    } else {
+      setAnnouncement(`Changes to your ${SECTION_TITLES[section]} discarded.`);
     }
   };
 
@@ -303,7 +331,7 @@ export default function HomeProfile({
     const busyEdit = { ...current, busy: true, message: null };
     setEdit(busyEdit);
     editRef.current = busyEdit;
-    const result = await runProfileSave({ services, editDraft: current.draft, attempt: current.attempt });
+    const result = await runProfileSave({ services, editDraft: current.draft, attempt: current.attempt, basePrivate: current.basePrivate });
     const after = editRef.current;
     if (result.outcome === PROFILE_SAVE_OUTCOMES.SAVED) {
       let next = result.latest;
@@ -320,7 +348,10 @@ export default function HomeProfile({
       return;
     }
     if (result.outcome === PROFILE_SAVE_OUTCOMES.CONFLICTS) {
-      const next = { ...after, busy: false, conflicts: result.conflicts, index: 0, latest: result.latest };
+      const next = {
+        ...after, busy: false, conflicts: result.conflicts, index: 0, latest: result.latest,
+        destinationMerge: result.destinationMerge || null, destinationChoices: {},
+      };
       setEdit(next);
       editRef.current = next;
       return;
@@ -338,10 +369,24 @@ export default function HomeProfile({
     const conflict = current?.conflicts[current.index];
     if (!conflict || !choice) return;
     try {
-      const draft = resolveConfirmationConflict(current.draft, conflict.id, choice === 'keep_current' ? 'keep_current' : 'use_discovery', current.latest.confirmed);
+      const decision = choice === 'keep_current' ? 'keep_current' : 'use_discovery';
+      const destinationChoices = conflict.type === 'destination'
+        ? { ...current.destinationChoices, [conflict.id]: decision }
+        : current.destinationChoices;
+      let draft = conflict.type === 'destination'
+        ? current.draft
+        : resolveConfirmationConflict(current.draft, conflict.id, decision, current.latest.confirmed);
       const rest = current.index + 1 < current.conflicts.length;
+      // Every destination answered: the edit now holds the merged list, and
+      // starts from what is stored now, so the next save is a plain update.
+      let basePrivate = current.basePrivate;
+      if (!rest && current.destinationMerge) {
+        draft = setImportantDestinations(draft, applyDestinationChoices(current.destinationMerge.slots, destinationChoices));
+        basePrivate = current.latest.privateContext;
+      }
       const next = {
-        ...current, draft, index: rest ? current.index + 1 : 0, conflicts: rest ? current.conflicts : [],
+        ...current, draft, basePrivate, destinationChoices, index: rest ? current.index + 1 : 0, conflicts: rest ? current.conflicts : [],
+        destinationMerge: rest ? current.destinationMerge : null,
         message: rest ? null : 'Your choice is noted. Save to keep your changes.',
       };
       setEdit(next);
@@ -439,6 +484,12 @@ export default function HomeProfile({
       <ProfileMasthead homesHref={homesHref} searchLabel={searchLabel} />
       <main className="nd-main nd-profile-main">
         <p className="nd-sr-only" aria-live="polite">{announcement}</p>
+        {pageNotice && (
+          <div className="nd-notice nd-profile-banner" data-tone="info" role="status">
+            <p>{pageNotice}</p>
+            <button type="button" className="nd-outline-button" onClick={() => setPageNotice(null)}>Dismiss</button>
+          </div>
+        )}
         {unfinishedDiscovery && (
           <div className="nd-notice nd-profile-banner" data-tone="info">
             <p><strong>You have a Home Discovery in progress.</strong> It stays private until you confirm it; your Home Profile shows only what you’ve confirmed.</p>

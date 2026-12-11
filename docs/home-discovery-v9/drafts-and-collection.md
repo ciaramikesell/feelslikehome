@@ -53,6 +53,8 @@ The data model, persistence, permissions and collection operations behind the ap
 - Drafts are per search, so a co-buyer's draft on a shared search is separate from their draft on their own search.
 - No existing SECURITY DEFINER function reads either table. The collaborator context and the co-buyer Compare scorer never see drafts or destinations.
 
+> **Work package C:** a draft that the Home Profile writes to save private destinations carries `draft.profileEdit = { id }`. Such a draft is never resumed or edited as a Discovery; see [work-package-c.md](./work-package-c.md) §3a. The schema is unchanged.
+
 ## 3. The draft and the Home Collection
 
 The pure rules are in `src/lib/homeDiscoveryDraft.js`. The draft holds:

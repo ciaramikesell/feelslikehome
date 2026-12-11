@@ -270,6 +270,11 @@ export function conflictValueText(conflict, value) {
     return `${review.display} · ${review.firmness}`;
   }
   if (conflict.type === 'garage') return GARAGE_LABELS[value] || 'Garage';
+  // A private destination (Home Profile, work package C): shown only to its owner.
+  if (conflict.type === 'destination') {
+    if (!value) return 'Removed';
+    return [value.label, value.address, value.maxDriveMinutes ? `within ${value.maxDriveMinutes} minutes` : null].filter(Boolean).join(' · ');
+  }
   if (!value || value === 'dontcare') return conflict.type === 'neighborhood' ? 'Not selected' : 'Not in your collection';
   return LEVEL_LABELS[value] || value;
 }

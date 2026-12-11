@@ -23,9 +23,9 @@
 
 import { criterionDisplayLabel } from './constants.js';
 import {
-  FRESH_PICKS, addCustomFeature, createHomeDiscoveryDraft, deselectPreset, discoveryLocationView, homeCollectionView,
-  moveCollectionItem, neighborhoodView, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, searchEssentialsView,
-  selectPreset,
+  FRESH_PICKS, MAX_IMPORTANT_DESTINATIONS, addCustomFeature, createHomeDiscoveryDraft, deselectPreset, discoveryLocationView,
+  homeCollectionView, isProfileEditDraft, markProfileEditDraft, moveCollectionItem, neighborhoodView, normalizeHomeDiscoveryDraft,
+  planHomeDiscoveryConfirmation, searchEssentialsView, selectPreset, setImportantDestinations,
 } from './homeDiscoveryDraft.js';
 import { HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SECTIONS, presetIdentityKey } from './homeDiscoveryCatalog.js';
 import { essentialReview, neighborhoodSettingLabels } from './homeDiscoveryFlow.js';
@@ -202,29 +202,129 @@ export function profileCatalogView(rawDraft) {
   }));
 }
 
-const normalizeDestinationList = (list) => JSON.stringify((list || []).map((entry) => ({
-  label: entry.label, address: entry.address, maxDriveMinutes: entry.maxDriveMinutes ?? null,
-})));
+const cleanDestination = (entry) => ({ label: String(entry?.label || ''), address: String(entry?.address || ''), maxDriveMinutes: entry?.maxDriveMinutes ?? null });
+const destinationList = (list) => (Array.isArray(list) ? list : []).map(cleanDestination).filter((entry) => entry.label && entry.address);
+const destinationKey = (entry) => JSON.stringify([entry.label, entry.address, entry.maxDriveMinutes ?? null]);
+const fold = (text) => String(text || '').trim().toLowerCase();
+const sameList = (a, b) => JSON.stringify(destinationList(a).map(destinationKey)) === JSON.stringify(destinationList(b).map(destinationKey));
+
+/* --------------------------- private destinations --------------------------- */
+
+// What one side (this edit, or what is stored now) did to each destination of
+// the list it started from: kept it exactly, edited it, or removed it, plus
+// what it added. Destinations carry no ids, so an edit is recognised as a
+// removed destination and an added one with the same name or the same
+// address (an edit that changes both reads as a removal and an addition).
+function destinationFates(base, side) {
+  const pool = side.map((entry) => ({ entry, used: false }));
+  const fates = base.map((entry) => {
+    const exact = pool.find((item) => !item.used && destinationKey(item.entry) === destinationKey(entry));
+    if (!exact) return null;
+    exact.used = true;
+    return { kind: 'keep', value: entry };
+  });
+  base.forEach((entry, index) => {
+    if (fates[index]) return;
+    const edited = pool.find((item) => !item.used && (fold(item.entry.label) === fold(entry.label) || fold(item.entry.address) === fold(entry.address)));
+    if (edited) { edited.used = true; fates[index] = { kind: 'edit', value: edited.entry }; } else fates[index] = { kind: 'delete', value: null };
+  });
+  return { fates, added: pool.filter((item) => !item.used).map((item) => item.entry) };
+}
+
+// A three-way merge of the participant's private destinations: `base` is what
+// this edit started from, `mine` what the buyer has now, `latest` what is
+// stored now (another tab or device may have saved since). Independent
+// changes are merged; two changes to the same destination are a conflict for
+// the buyer, never decided silently. Pure; the result is plain data.
+//   slots      [{ value, conflictId?, mine? }]: the merged list in order, with
+//              each conflict defaulting to what is stored now
+//   conflicts  [{ id, type: 'destination', label, current, discovery }]
+//   merged     the list while every conflict keeps what is stored now
+//   overLimit  the merge holds more destinations than may be saved
+export function mergeImportantDestinations(baseRaw, mineRaw, latestRaw) {
+  const [base, mine, latest] = [baseRaw, mineRaw, latestRaw].map(destinationList);
+  const ours = destinationFates(base, mine);
+  const theirs = destinationFates(base, latest);
+  const slots = [];
+  const conflicts = [];
+  const conflict = (label, current, discovery) => {
+    const id = `destination:${conflicts.length + 1}`;
+    conflicts.push({ id, type: 'destination', key: 'importantDestinations', label, current, discovery });
+    return id;
+  };
+  base.forEach((entry, index) => {
+    const mineFate = ours.fates[index];
+    const theirFate = theirs.fates[index];
+    if (mineFate.kind === 'keep') { slots.push({ value: theirFate.value }); return; }
+    if (theirFate.kind === 'keep') { slots.push({ value: mineFate.value }); return; }
+    const same = (!mineFate.value && !theirFate.value)
+      || (mineFate.value && theirFate.value && destinationKey(mineFate.value) === destinationKey(theirFate.value));
+    if (same) { slots.push({ value: theirFate.value }); return; }
+    slots.push({ value: theirFate.value, mine: mineFate.value, conflictId: conflict(entry.label, theirFate.value, mineFate.value) });
+  });
+  theirs.added.forEach((entry) => slots.push({ value: entry }));
+  ours.added.forEach((entry) => {
+    if (slots.some((slot) => slot.value && destinationKey(slot.value) === destinationKey(entry))) return; // added on both
+    const rival = slots.find((slot) => !slot.conflictId && slot.value && theirs.added.includes(slot.value) && fold(slot.value.label) === fold(entry.label));
+    if (rival) {
+      rival.mine = entry;
+      rival.conflictId = conflict(entry.label, rival.value, entry);
+      return;
+    }
+    slots.push({ value: entry });
+  });
+  const merged = applyDestinationChoices(slots, {});
+  const count = slots.filter((slot) => slot.value || slot.mine).length;
+  return { slots, conflicts, merged, overLimit: merged.length > MAX_IMPORTANT_DESTINATIONS || count > MAX_IMPORTANT_DESTINATIONS };
+}
+
+// The merged list once the buyer has answered: choices[conflictId] is
+// 'keep_current' (what is stored now) or 'use_discovery' (this edit).
+export function applyDestinationChoices(slots, choices = {}) {
+  const seen = new Set();
+  return (slots || [])
+    .map((slot) => (slot.conflictId && choices[slot.conflictId] === 'use_discovery' ? slot.mine : slot.value))
+    .filter((entry) => entry && !seen.has(destinationKey(entry)) && seen.add(destinationKey(entry)));
+}
 
 // The document and private context an edit would save on top of `latestRaw`
 // (the confirmed document as it is now), and any competing edits.
+//   latestPrivate     the participant's private context as it is now
+//   basePrivate       the private context this edit started from (defaults
+//                     to latestPrivate: nothing changed meanwhile)
+// Returns
 //   priorities        the document to save
-//   privateContext    { importantDestinations } only when the destinations
-//                     differ from `latestPrivate`; otherwise null
+//   draft             the edit with its destinations merged (what to confirm)
+//   privateContext    { importantDestinations } only when the merged
+//                     destinations differ from latestPrivate; otherwise null
 //   changed           whether anything would be saved at all
-//   conflicts         planHomeDiscoveryConfirmation conflicts
-export function planProfileEdit(editDraft, latestRaw, latestPrivate = null) {
-  const plan = planHomeDiscoveryConfirmation(editDraft, latestRaw);
+//   conflicts         planHomeDiscoveryConfirmation conflicts, then any
+//                     destination conflicts
+//   destinationMerge  mergeImportantDestinations' result, when destinations
+//                     were edited
+//   overLimit         the merged destinations exceed the limit
+export function planProfileEdit(editDraft, latestRaw, latestPrivate = null, basePrivate = latestPrivate) {
+  const edit = normalizeHomeDiscoveryDraft(editDraft);
+  const mine = edit.location.importantDestinations;
+  let draft = edit;
+  let destinationMerge = null;
+  if (mine !== undefined) {
+    destinationMerge = mergeImportantDestinations(basePrivate?.importantDestinations, mine, latestPrivate?.importantDestinations);
+    draft = setImportantDestinations(edit, destinationMerge.merged);
+  }
+  const plan = planHomeDiscoveryConfirmation(draft, latestRaw);
   const unchanged = planHomeDiscoveryConfirmation(createHomeDiscoveryDraft(latestRaw), latestRaw).priorities;
-  const privateChanged = plan.privateContext
-    && normalizeDestinationList(plan.privateContext.importantDestinations) !== normalizeDestinationList(latestPrivate?.importantDestinations);
+  const privateChanged = Boolean(destinationMerge) && !sameList(destinationMerge.merged, latestPrivate?.importantDestinations);
   const prioritiesChanged = JSON.stringify(plan.priorities) !== JSON.stringify(unchanged);
   return {
     priorities: plan.priorities,
-    privateContext: privateChanged ? plan.privateContext : null,
+    draft,
+    privateContext: privateChanged ? { importantDestinations: destinationMerge.merged } : null,
     prioritiesChanged,
     changed: Boolean(prioritiesChanged || privateChanged),
-    conflicts: plan.conflicts,
+    conflicts: [...plan.conflicts, ...(destinationMerge?.conflicts || [])],
+    destinationMerge,
+    overLimit: Boolean(destinationMerge?.overLimit),
   };
 }
 
@@ -245,6 +345,7 @@ export const PROFILE_SAVE_OUTCOMES = Object.freeze({
   SAVED: 'saved', // stored (recovered: true when found after a lost response)
   CONFLICTS: 'conflicts', // a competing edit was made elsewhere; nothing saved
   DISCOVERY_IN_PROGRESS: 'discovery_in_progress', // destinations wait for an unfinished Discovery; nothing saved
+  DESTINATION_LIMIT: 'destination_limit', // merged with another device, too many destinations; nothing saved
   FAILED: 'failed', // known not saved
   UNKNOWN: 'unknown', // no answer, and whether it was saved could not be checked
 });
@@ -255,17 +356,20 @@ const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
 
 const sameDraft = (a, b) => JSON.stringify(normalizeHomeDiscoveryDraft(a)) === JSON.stringify(normalizeHomeDiscoveryDraft(b));
 
-// Saves one profile edit. `services` (src/components/profile/profileServices.js,
-// or the preview's in-memory equivalent):
-//   load()                     { confirmed, updatedAt, privateContext, discovery: { status, revision, draft } | null }
-//   writePriorities(args)      compare-and-swap on the confirmed document's
-//                              updated_at: { saved: true } or { saved: false }
-//                              when it changed first (nothing written)
-//   saveDraft(draft, expected) the existing save_home_discovery_draft
-//   confirm(args)              the existing atomic confirm_home_discovery_draft
-//   confirmationStatus(id)     read only, as in Discovery
-// `attempt` is a mutable record that lives as long as the edit, so a retry
-// after a lost response never writes twice.
+// The participant's Discovery draft row, as the profile sees it:
+//   'discovery'  a Home Discovery the buyer started and has not confirmed
+//   'profile'    an unconfirmed draft a Home Profile edit wrote (this one or
+//                another tab's): plumbing, never shown as a Discovery
+//   'none'       no draft, or a confirmed one
+export function discoveryDraftKind(discovery) {
+  if (discovery?.status !== 'in_progress') return 'none';
+  return isProfileEditDraft(discovery.draft) ? 'profile' : 'discovery';
+}
+export const hasUnfinishedDiscovery = (discovery) => discoveryDraftKind(discovery) === 'discovery';
+
+// Saves one profile edit. `attempt` is a plain object the caller keeps for the
+// life of the edit (retries reuse it); `basePrivate` is the private context
+// the edit started from.
 //
 // An edit that leaves the private destinations unchanged is a compare-and-swap
 // on the participant's own confirmed document: if anything saved it first, the
@@ -275,11 +379,14 @@ const sameDraft = (a, b) => JSON.stringify(normalizeHomeDiscoveryDraft(a)) === J
 // reports it as saved without writing again.
 //
 // An edit that changes destinations goes through the existing atomic Discovery
-// confirmation instead (the only write path for private context): the edit is
-// saved as the participant's draft and confirmed in one transaction. While the
-// participant has an unfinished Discovery of their own, that draft is theirs
-// and is never replaced, so this outcome is DISCOVERY_IN_PROGRESS.
-export async function runProfileSave({ services, editDraft, attempt, makeId = newId, attempts = 3 }) {
+// confirmation (the only write path for private context): the edit, its
+// destinations merged three ways with what is stored now, is saved as the
+// participant's draft, marked as this profile edit's, and confirmed in one
+// transaction. The draft row's revision makes this a compare-and-swap too:
+// whatever another tab confirms in between moves the revision, so this edit is
+// planned again on top of it rather than overwriting it. A genuine unfinished
+// Discovery is the buyer's and is never replaced (DISCOVERY_IN_PROGRESS).
+export async function runProfileSave({ services, editDraft, attempt, basePrivate, makeId = newId, attempts = 4 }) {
   for (let round = 1; round <= attempts; round += 1) {
     let latest;
     try {
@@ -292,11 +399,19 @@ export async function runProfileSave({ services, editDraft, attempt, makeId = ne
     if (attempt.id && latest.discovery?.status === 'confirmed') {
       let status = null;
       try { status = await services.confirmationStatus(attempt.id); } catch { status = null; }
-      if (status === 'confirmed') return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered: true, latest };
+      if (status === 'confirmed') { attempt.pending = false; return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered: true, latest }; }
     }
-    const plan = planProfileEdit(editDraft, latest.confirmed, latest.privateContext);
-    if (plan.conflicts.length) return { outcome: PROFILE_SAVE_OUTCOMES.CONFLICTS, conflicts: plan.conflicts, latest };
-    if (!plan.changed) return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered: Boolean(attempt.pending), latest };
+    const plan = planProfileEdit(editDraft, latest.confirmed, latest.privateContext, basePrivate === undefined ? latest.privateContext : basePrivate);
+    if (plan.conflicts.length) {
+      attempt.pending = false;
+      return { outcome: PROFILE_SAVE_OUTCOMES.CONFLICTS, conflicts: plan.conflicts, destinationMerge: plan.destinationMerge, latest };
+    }
+    if (plan.overLimit) { attempt.pending = false; return { outcome: PROFILE_SAVE_OUTCOMES.DESTINATION_LIMIT, latest }; }
+    if (!plan.changed) {
+      const recovered = Boolean(attempt.pending);
+      attempt.pending = false;
+      return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered, latest };
+    }
 
     if (!plan.privateContext) {
       attempt.pending = true;
@@ -315,20 +430,28 @@ export async function runProfileSave({ services, editDraft, attempt, makeId = ne
 
     // Destinations: the existing atomic confirmation.
     const discovery = latest.discovery;
-    const ours = discovery?.status === 'in_progress' && (discovery.revision === attempt.revision || sameDraft(discovery.draft, editDraft));
-    if (discovery?.status === 'in_progress' && !ours) return { outcome: PROFILE_SAVE_OUTCOMES.DISCOVERY_IN_PROGRESS, latest };
-    try {
-      if (!ours) {
-        const saved = await services.saveDraft(editDraft, discovery?.revision || 0);
+    const kind = discoveryDraftKind(discovery);
+    if (kind === 'discovery') return { outcome: PROFILE_SAVE_OUTCOMES.DISCOVERY_IN_PROGRESS, latest };
+    if (!attempt.editId) attempt.editId = makeId();
+    const toConfirm = markProfileEditDraft(plan.draft, attempt.editId);
+    // This edit's own draft, already saved (perhaps by a request whose answer
+    // was lost) and still exactly what it would save now.
+    const own = kind === 'profile' && discovery.draft.profileEdit.id === attempt.editId && sameDraft(discovery.draft, toConfirm);
+    if (own) {
+      if (attempt.revision !== discovery.revision || !attempt.id) { attempt.revision = discovery.revision; attempt.id = makeId(); }
+    } else {
+      // Nothing, a confirmed draft, or an unconfirmed profile draft (this
+      // edit's earlier plan, or another tab's that was never confirmed):
+      // replaced only at the revision just read.
+      try {
+        const saved = await services.saveDraft(toConfirm, discovery?.revision || 0);
         attempt.revision = saved.revision;
         attempt.id = makeId();
-      } else if (attempt.revision !== discovery.revision || !attempt.id) {
-        attempt.revision = discovery.revision;
-        attempt.id = makeId();
+      } catch {
+        // A competing write (plan again), or no answer (the next round reads
+        // whether this draft was saved). Either way nothing is confirmed.
+        continue;
       }
-    } catch (error) {
-      if (error?.code === DRAFT_CONFLICT) continue;
-      return { outcome: PROFILE_SAVE_OUTCOMES.FAILED, latest };
     }
     attempt.pending = true;
     try {
@@ -336,16 +459,50 @@ export async function runProfileSave({ services, editDraft, attempt, makeId = ne
       attempt.pending = false;
       return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered: false, latest };
     } catch (error) {
-      if (error?.code === CONFLICTS_UNRESOLVED) return { outcome: PROFILE_SAVE_OUTCOMES.CONFLICTS, conflicts: error.conflicts || [], latest };
-      if (error?.code === DRAFT_CONFLICT) continue;
+      if (error?.code === CONFLICTS_UNRESOLVED) { attempt.pending = false; continue; }
+      if (error?.code === DRAFT_CONFLICT) { attempt.pending = false; continue; }
       let status = null;
       try { status = await services.confirmationStatus(attempt.id); } catch { status = null; }
-      if (status === 'confirmed') return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered: true, latest };
+      if (status === 'confirmed') { attempt.pending = false; return { outcome: PROFILE_SAVE_OUTCOMES.SAVED, recovered: true, latest }; }
       if (status === 'in_progress') { attempt.pending = false; return { outcome: PROFILE_SAVE_OUTCOMES.FAILED, latest }; }
+      // Another tab confirmed or removed the draft meanwhile: this one was not
+      // confirmed; plan again on top of what is stored now.
+      if (status === 'other' || status === 'none') { attempt.pending = false; continue; }
       return { outcome: PROFILE_SAVE_OUTCOMES.UNKNOWN, latest };
     }
   }
   return { outcome: attempt.pending ? PROFILE_SAVE_OUTCOMES.UNKNOWN : PROFILE_SAVE_OUTCOMES.FAILED };
+}
+
+// Cancel after a save was tried. Says what is true, never more:
+//   'saved'      the last save turned out to have gone through
+//   'discarded'  nothing of this edit was saved; any draft it wrote for its
+//                destinations is removed (only that one, at its revision)
+//   'unknown'    whether the last save went through could not be checked
+// A genuine Discovery draft is never touched.
+export async function settleProfileEditOnCancel({ services, editDraft, attempt, basePrivate }) {
+  if (!attempt || (!attempt.pending && !attempt.editId)) return { status: 'discarded' };
+  let latest;
+  try { latest = await services.load(); } catch { return { status: attempt.pending ? 'unknown' : 'discarded' }; }
+  if (attempt.pending) {
+    if (attempt.id) {
+      let status = null;
+      try { status = await services.confirmationStatus(attempt.id); } catch { status = null; }
+      if (status === 'confirmed') return { status: 'saved', latest };
+      if (status === null) return { status: 'unknown', latest };
+    } else {
+      const plan = planProfileEdit(editDraft, latest.confirmed, latest.privateContext, basePrivate === undefined ? latest.privateContext : basePrivate);
+      if (!plan.changed && !plan.conflicts.length) return { status: 'saved', latest };
+    }
+  }
+  const discovery = latest.discovery;
+  if (discoveryDraftKind(discovery) === 'profile' && discovery.draft.profileEdit.id === attempt.editId && services.discardDraft) {
+    try {
+      await services.discardDraft(discovery.revision);
+      try { latest = await services.load(); } catch { /* keep what was read */ }
+    } catch { /* left behind it is inert: never shown or resumed as a Discovery */ }
+  }
+  return { status: 'discarded', latest };
 }
 
 /* --------------------------------- the team --------------------------------- */
