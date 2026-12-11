@@ -18,12 +18,13 @@ by this package. The migration is **written and tested, not applied**.
 | Read-only check | `supabase/home-tour-reflections-check.sql` |
 | Flag | `src/lib/featureFlags.js` → `touringExperienceEnabled()` |
 | Persistence | `src/lib/supabase/tourReflections.js` (records, `start_home_tour`, `complete_home_reflection`, sharing CAS, reconcile), `src/lib/supabase/touringAccess.js` (eligibility, board records, Profile visits) |
-| Pure logic | `src/lib/touringLifecycle.js` (views, counts, strips, eligibility), `src/lib/tourPreparation.js` (Before Your Visit), `src/lib/tourStartFlow.js` (start / cancel operations) |
+| Pure logic | `src/lib/touringLifecycle.js` (views, counts, strips, eligibility), `src/lib/tourPreparation.js` (Before Your Visit), `src/lib/tourStartFlow.js` (start / cancel operations), `src/lib/tourRecordFreshness.js` |
+| Freshness | `src/lib/tourRecordSync.js` (Back / Forward replays and other tabs; §4) |
 | UI | `src/components/touring/` — `SavedHomesFilters`, `TourStatusStrip`, `BeforeYourVisit`, `ProfileVisitSection`, `touring.css` |
 | Routes | `/tour/[homeId]` (new, 404 with the flag off); `/tour`, `/favorites`, `/archive` redirect to `/homes?view=…` only with the flag on and an eligible caller |
 | Wiring | `HomesBoard.jsx` (`touring` prop), `homes/(board)/layout.js`, `HomeProfile.jsx` (`touringVisits` prop), `app/profile/page.js` |
 | Development preview | `/dev/touring`, `/dev/profile?touring=1` (404 in production builds) |
-| Tests | `test/touring-reflections-db.test.js`, `test/touring-reflections-check-db.test.js`, `test/touring-d1.test.js`, `scripts/visual/touring-e2e.mjs`, `scripts/visual/touring-screens.mjs` |
+| Tests | `test/touring-reflections-db.test.js`, `test/touring-reflections-check-db.test.js`, `test/touring-d1.test.js`, `scripts/qa/touring-d1-e2e.mjs` (authenticated, real Postgres), `scripts/visual/touring-e2e.mjs` (preview), `scripts/visual/touring-screens.mjs` |
 | Screenshots | `docs/touring-experience/screenshots/` |
 
 ## 2. Flag and eligibility
@@ -36,7 +37,11 @@ by this package. The migration is **written and tested, not applied**.
   applied.
 - **Flag on**: the experience is offered only when `touringEligible` holds —
   a **Home to Buy** search and a caller who is its **owner or co-buyer**.
-  Renters, Realtors and any unrecognised context keep today's behavior.
+  The intent is read as the Home Profile reads it: the caller's own confirmed
+  document, and for a co-buyer whose document carries none, the owner's
+  intent (only the intent; never their preferences). Renters, Realtors, an
+  owner with no declared intent ("Save a home first") and any unrecognised
+  context keep today's behavior.
 - **The table is missing or unreadable** (flag on before the migration): the
   board still shows the views and strips computed from `home_member_state`;
   tour-in-progress state is simply absent, and Before Your Visit explains that
@@ -117,9 +122,19 @@ items, in the buyer's own board order, limited to things a visit can show
 changes Match. Hints say where to look, never what the home has; custom
 priorities get "You added this yourself. See how it looks in person." Listing
 facts (price, square footage, lot, type, commute, HOA, garage count) are not
-visit prompts; missing ones get a quiet link to Home Facts. Empty states: no
-priorities, nothing unanswered, home unavailable (removed or no access),
-archived, tour tracking unavailable. No checkboxes, counts, percentages,
+visit prompts; missing ones get a quiet link to Home Facts. The preference cases are told
+apart from Match's own output, never by inventing preferences:
+
+| Case | Status | Shown |
+|---|---|---|
+| No confirmed document (the page falls back to defaults) | `no_priorities` | "Tell us what matters to you first." |
+| A confirmed but empty collection | `no_priorities` (computeMatch has nothing to evaluate) | same |
+| Every Must Have / Important answered | `complete` | "You already know a lot about this home." |
+| Must Have / Important unknown, none visible on a visit | `listing_only` | "Nothing here needs checking in person." plus the Home Facts note |
+| Unknown, visit-observable items | `ready` | the lists |
+
+Other states: home unavailable (removed or no access), archived, tour
+tracking unavailable. No checkboxes, counts, percentages,
 room-by-room tasks or required answers.
 
 ### Start and cancel
@@ -131,6 +146,22 @@ always replaces local state with the authoritative row; a conflict shows where
 things stand now; a lost response keeps the same operation so "Try again" is
 recognised by the ledger instead of applied twice. Reopening reads the
 persisted row. No countdown or dashboard.
+
+### Keeping Saved Homes current
+Saved Homes and Before Your Visit read the caller's tour records on the
+server. Verified on the real app: a Link back to Saved Homes renders fresh,
+but **Back / Forward replay Next's cached render** (`router.refresh()` does
+not change that), so before this fix the card still said "Want to Tour" after
+a start and a reopened page showed the pre-start state.
+`src/lib/tourRecordSync.js` closes it without polling or a stored copy:
+- every server render carries a fresh `renderId`; a view that mounts with an
+  id it has already seen in this tab is a replay and re-reads the caller's
+  own records once (fresh renders make no extra request — asserted);
+- after a definite write the record is posted on a `BroadcastChannel`; open
+  views of the same user in this browser adopt it when its revision is newer;
+- another device is picked up on the next navigation, and a write from a
+  stale view is answered by the database's compare-and-swap (conflict, then
+  the current state).
 
 ### Home Profile
 With the flag on, "Before your visit" replaces the "My touring guide"
@@ -157,13 +188,28 @@ placeholder and lists up to three of the buyer's **own** Want to Tour homes
    Bricolage Grotesque and Figtree) instead of D0's `nd-embedded` modifier, so
    the existing shell and cards are untouched.
 
+### Known limitations
+- A Saved Homes page left open on **another device** updates on its next
+  navigation, not live (no polling by design). Any write from it is answered
+  by the database's compare-and-swap.
+- The Home Profile section is verified with the development preview and
+  source tests only: `/profile` requires `FLH_HOME_DISCOVERY_V9`, which was not
+  enabled even locally.
+- The authenticated run uses the repository's Supabase stand-in (real Postgres
+  and the app's real requests; a PostgREST subset and unsigned test sessions),
+  not a hosted Supabase project.
+- Whether the flags are off in Vercel's environment settings, and whether the
+  migration is absent from Production, cannot be inspected from this
+  environment; nothing here applies migrations or sets flags.
+
 ## 6. Tests
 
 | Suite | Command | Result |
 |---|---|---|
 | Database and privacy (real Postgres sessions) | `FLH_TEST_PGHOST=… FLH_TEST_PGPORT=… node --test test/touring-reflections-db.test.js test/touring-reflections-check-db.test.js` | 26 passed |
-| Unit and source | `node --test test/touring-d1.test.js` | 17 passed |
-| Whole suite with Postgres | `FLH_TEST_PGHOST=… npm test` | 1965 tests: 1963 passed, 0 failed, 2 skipped (pre-existing: no captured RentCast fixtures). Without Postgres: 1630 passed, 335 skipped (database files), 0 failed |
+| Unit and source | `node --test test/touring-d1.test.js` | 21 passed |
+| Whole suite with Postgres | `FLH_TEST_PGHOST=… npm test` | 1969 tests: 1967 passed, 0 failed, 2 skipped (pre-existing: no captured RentCast fixtures). Without Postgres: 1634 passed, 335 skipped (database files), 0 failed |
+| **Authenticated, real Postgres** | `scripts/qa/touring-d1-e2e.mjs <standin.json> on` / `off` | flag on 15 passed; flag off 4 passed |
 | Browser (development preview) | `node scripts/visual/touring-e2e.mjs <baseUrl>` | 17 passed |
 | Screenshots | `node scripts/visual/touring-screens.mjs <baseUrl> <outDir>` | 320 / 375 / 390 / 430 / 768 / 1280 / 1440 px |
 
@@ -176,6 +222,23 @@ sessions); concurrent first record; atomic rollback; all Favorite transitions;
 start and cancel; replay; a lost response followed by another write; ledger
 eviction; stale revisions; account and property deletion; re-running the
 migration; and a reversible-rollback snapshot.
+
+The authenticated run (`scripts/qa/touring-d1-e2e.mjs`) drives the real app
+— real routes, server components, the Supabase client — as signed-in owner,
+co-buyer and Realtor against an isolated Postgres built from the migrations
+(`scripts/qa/supabase-standin.mjs`: every request runs as `authenticated` with
+RLS, grants, triggers and the D1 functions). It covers: Want to Tour through
+the existing card action and the personal view; the real Before Your Visit
+route; `start_home_tour` persisted with `home_member_state` unchanged; the
+card after returning by link and by Back / Forward; reload; cancel; a second
+tab updating live; a second device producing a conflict instead of an
+overwrite; the co-buyer's own list; a co-buyer with an empty document (intent
+from the owner) seeing "Tell us what matters to you first."; listing-only
+unknowns; the Realtor and a rental search denied (the 404 page; HTTP 200 as for
+every streamed page in this group); the table unreadable through the API by
+the Realtor and the co-buyer; and, with the flag off, no route, no views, the
+existing `/tour` `/favorites` `/archive` pages and **zero scans** of the touring
+table (`pg_stat_user_tables`). The flag is set only in that local process.
 
 The browser preview runs the real components with fixtures and an in-memory
 store that follows the same ledger and compare-and-swap rules as the

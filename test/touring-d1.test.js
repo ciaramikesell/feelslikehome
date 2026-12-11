@@ -16,7 +16,7 @@ import {
 import { createTourOperation, operationFor, runTourOperation } from '../src/lib/tourStartFlow.js';
 import { TourReflectionError, TOUR_RESULTS } from '../src/lib/supabase/tourReflections.js';
 import { computeMatch } from '../src/lib/matching.js';
-import { normalizePriorities } from '../src/lib/constants.js';
+import { defaultPriorities, normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion } from '../src/lib/searchProfile.js';
 import { homeDiscoveryV9Enabled, touringExperienceEnabled } from '../src/lib/featureFlags.js';
 
@@ -153,15 +153,51 @@ test('Before Your Visit: listing facts are not visit prompts; custom items get t
   assert.equal(isVisitObservable({ key: 'homeLayout' }, 'purchase'), true);
 });
 
-test('Before Your Visit: empty states for no priorities, nothing unanswered and no property', () => {
-  assert.equal(buildTourPreparation({ checks: {} }, null).status, 'no_priorities');
-  assert.equal(buildTourPreparation(null, purchase()).status, 'no_priorities');
-  const known = buildTourPreparation({ checks: { 'features:Fireplace': true }, ratings: {} }, add(purchase(), 'features', 'Fireplace', 'must'));
+test('Before Your Visit: the four preference cases are told apart without inventing preferences', () => {
+  const home = { checks: { 'features:Fireplace': true }, ratings: {}, price: '', beds: '3' };
+  // 1. A new buyer with no confirmed document: the page falls back to defaults
+  //    (resolvePriorities → defaultPriorities) and normalizes them.
+  for (const doc of [null, normalizePriorities(defaultPriorities()), normalizePriorities({})]) {
+    assert.equal(buildTourPreparation(home, doc).status, 'no_priorities');
+  }
+  // 2. A confirmed but empty collection (intent only, nothing selected).
+  const empty = purchase();
+  assert.equal(computeMatch(home, empty), null, 'Match itself has nothing to evaluate');
+  assert.equal(buildTourPreparation(home, empty).status, 'no_priorities');
+  assert.equal(buildTourPreparation(null, empty).status, 'no_priorities');
+  // 3. Every Must Have / Important already answered (an unknown nice-to-have is not listed).
+  let answered = add(add(purchase(), 'features', 'Fireplace', 'must'), 'features', 'Kitchen Island', 'nice');
+  const known = buildTourPreparation(home, answered);
   assert.equal(known.status, 'complete');
+  assert.deepEqual([known.must, known.important], [[], []]);
+  // 4. Selected and unknown, but nothing a visit can show (price unknown).
+  answered = purchase({ budget: { value: '600000', tier: 'must' } });
+  const listingOnly = buildTourPreparation(home, answered);
+  assert.equal(listingOnly.status, 'listing_only');
+  assert.deepEqual(listingOnly.listingGaps, ['price']);
+  assert.equal(preparationSummary(listingOnly), 'Nothing here needs checking in person');
+  // …and the same buyer once the price is known: complete.
+  assert.equal(buildTourPreparation({ ...home, price: '550000' }, answered).status, 'complete');
+
   assert.equal(preparationSummary(known), 'You already know a lot about this home');
   assert.equal(preparationSummary({ status: 'no_priorities' }), 'Tell us what matters to you first');
   assert.equal(preparationSummary({ status: 'ready' }), 'Worth a closer look before your visit');
-  for (const status of ['ready', 'complete', 'no_priorities']) assert.doesNotMatch(preparationSummary({ status }), /\d|%/, 'no counts or percentages');
+  for (const status of ['ready', 'complete', 'listing_only', 'no_priorities']) assert.doesNotMatch(preparationSummary({ status }), /\d|%/, 'no counts or percentages');
+});
+
+test('Before Your Visit: the page passes the resolved document; Match scoring is unchanged', () => {
+  const page = read('src/app/(app)/tour/[homeId]/page.js');
+  assert.match(page, /priorities=\{normalizePriorities\(priorities\)\}/);
+  const visit = read('src/components/touring/BeforeYourVisit.jsx');
+  for (const status of ['no_priorities', 'complete', 'listing_only']) assert.match(visit, new RegExp(`preparation\\.status === '${status}'`));
+  const prep = read('src/lib/tourPreparation.js');
+  assert.doesNotMatch(prep, /defaultPriorities|normalizePriorities|\.(tier|pct|score|met)\s*=(?!=)/, 'never builds or changes preferences or scores');
+});
+
+test('eligibility: a co-buyer whose document carries no intent inherits the owner’s', () => {
+  const access = read('src/lib/supabase/touringAccess.js');
+  assert.match(access, /const own = normalizeSearchIntent\(priorities\?\.searchType\);\n  if \(own \|\| role !== 'co_buyer'\) return own;/);
+  assert.match(access, /resolveCollaboratorSearchContext\(supabase, search\)/);
 });
 
 /* ------------------------------- start / cancel ------------------------------- */
@@ -266,4 +302,34 @@ test('start never marks Toured, adds a Favorite or changes Match (database funct
     .replace(/--.*$/gm, '');
   assert.ok(body.length > 200);
   assert.doesNotMatch(body, /update public\.home_member_state|insert into public\.home_member_state|is_favorite\s*=|toured_at\s*=/);
+});
+
+/* ------------------------- freshness after navigation ------------------------- */
+
+test('freshness: a replayed render is recognised once; only newer revisions win', async () => {
+  const { isReplayedRender, isNewerRecord } = await import('../src/lib/tourRecordFreshness.js');
+  assert.equal(isReplayedRender('render-a'), false, 'first mount of a fresh render');
+  assert.equal(isReplayedRender('render-a'), true, 'Back / Forward replays it');
+  assert.equal(isReplayedRender('render-b'), false);
+  assert.equal(isReplayedRender(null), false);
+  assert.equal(isNewerRecord({ revision: 3 }, { revision: 2 }), true);
+  assert.equal(isNewerRecord({ revision: 2 }, { revision: 2 }), false);
+  assert.equal(isNewerRecord({ revision: 1 }, { revision: 2 }), false, 'an older read never replaces a newer one');
+  assert.equal(isNewerRecord({ revision: 1 }, null), true);
+});
+
+test('freshness: no polling, no stored copy; one re-read only for a replay; writes are broadcast', () => {
+  const sync = read('src/lib/tourRecordSync.js') + read('src/lib/tourRecordFreshness.js');
+  assert.doesNotMatch(sync, /setInterval|setTimeout|localStorage|sessionStorage|indexedDB/);
+  assert.match(sync, /new BroadcastChannel\(CHANNEL\)/);
+  assert.match(sync, /if \(isReplayedRender\(renderId\)\) latest\.current\(\);/);
+  const access = read('src/lib/supabase/touringAccess.js');
+  assert.match(access, /renderId: globalThis\.crypto\.randomUUID\(\)/);
+  const page = read('src/app/(app)/tour/[homeId]/page.js');
+  assert.match(page, /userId=\{user\.id\} renderId=\{globalThis\.crypto\.randomUUID\(\)\}/);
+  const visit = read('src/components/touring/BeforeYourVisit.jsx');
+  assert.match(visit, /if \(outcome\.record\) broadcastTourRecord\(userId, home\.id, outcome\.record\);/);
+  assert.doesNotMatch(visit, /router\.refresh/);
+  const board = read('src/components/HomesBoard.jsx');
+  assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, tourHomeIds\)/);
 });

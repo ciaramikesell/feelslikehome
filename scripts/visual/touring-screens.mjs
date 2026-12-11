@@ -20,6 +20,7 @@ const SCREENS = [
   }],
   ['visit-complete', '/dev/touring?screen=visit&home=complete'],
   ['visit-no-priorities', '/dev/touring?screen=visit&home=empty'],
+  ['visit-listing-only', '/dev/touring?screen=visit&home=listing'],
   ['visit-archived', '/dev/touring?screen=visit&home=7'],
   ['profile', '/dev/profile?touring=1'],
 ];

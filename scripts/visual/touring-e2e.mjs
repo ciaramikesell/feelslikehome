@@ -189,13 +189,17 @@ await check('two tabs: a stale tab gets a conflict and shows the current state',
 });
 await page.close();
 
-await check('empty states: no priorities, nothing unanswered, missing listing facts', async () => {
+await check('empty states: no priorities, nothing unanswered, only listing facts unknown, missing listing facts', async () => {
   const none = await open('/dev/touring?screen=visit&home=empty');
   await none.getByText('Tell us what matters to you first.').waitFor();
   await none.close();
   const complete = await open('/dev/touring?screen=visit&home=complete');
   await complete.getByText('You already know a lot about this home.').waitFor();
   await complete.close();
+  const listing = await open('/dev/touring?screen=visit&home=listing');
+  await listing.getByText('Nothing here needs checking in person.').waitFor();
+  assert.equal(await listing.getByText('You already know a lot about this home.').count(), 0);
+  await listing.close();
   const gaps = await open('/dev/touring?screen=visit&home=8');
   await gaps.getByText(/Some listing details aren’t on file yet \(price\)/).waitFor();
   assert.match(await gaps.getByRole('link', { name: 'Open Home Facts' }).getAttribute('href'), /^\/homes\//);

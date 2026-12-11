@@ -43,6 +43,7 @@ import { deriveFlhMoment } from '@/lib/flhMoments';
 import { applyPostTourVerdict, archiveHome, hasToured, isFavoriteHome, restoreHome as restoreLifecycleHome } from '@/lib/lifecycle';
 import SavedHomesFilters from '@/components/touring/SavedHomesFilters';
 import TourStatusStrip, { beforeVisitHref } from '@/components/touring/TourStatusStrip';
+import { useTourRecords } from '@/lib/tourRecordSync';
 import { normalizeTouringView, tourStripState, touringCounts, touringViewHomes, touringViewHref, TOURING_EMPTY_STATES } from '@/lib/touringLifecycle';
 import { createClient } from '@/lib/supabase/client';
 import { deleteHome as deleteHomeQuery } from '@/lib/supabase/data';
@@ -426,7 +427,6 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   const searchParams = useSearchParams();
   // The Touring Experience: Saved Homes views (personal), on My Homes only.
   const touringBoard = Boolean(touring) && mode === 'homes';
-  const tourRecords = touringBoard ? (touring.records || {}) : null;
   const requestedView = normalizeTouringView(searchParams.get('view'));
   const [touringView, setTouringView] = useState(requestedView);
   useEffect(() => { setTouringView(requestedView); }, [requestedView]);
@@ -448,6 +448,11 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   // saves; those saves are put back over it (src/lib/confirmedHomeSaves.js).
   const [localHomes, setLocalHomes] = useState(() => withConfirmedSaves(userId, initialHomes));
   const homes = workspace?.homes ?? localHomes;
+  // The caller's own tour records, kept current after Back / Forward and
+  // across this browser's tabs (src/lib/tourRecordSync.js).
+  const tourHomeIds = useMemo(() => homes.map((home) => home.id), [homes]);
+  const liveTourRecords = useTourRecords(touringBoard ? touring : null, userId, tourHomeIds);
+  const tourRecords = touringBoard ? (liveTourRecords || {}) : null;
   const setHomes = workspace?.setHomes ?? setLocalHomes;
   // Always render from the latest server-authorized criteria. Keeping the first
   // prop in state made unknown counts and Match summaries survive router refreshes.

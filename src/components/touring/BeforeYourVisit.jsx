@@ -21,6 +21,8 @@ import { formatHomePrice } from '@/lib/homeDisplay';
 import { isArchivedStatus } from '@/lib/constants';
 import { buildTourPreparation, preparationHeadline } from '@/lib/tourPreparation';
 import { operationFor, runTourOperation } from '@/lib/tourStartFlow';
+import { loadTourRecord } from '@/lib/supabase/tourReflections';
+import { broadcastTourRecord, isNewerRecord, useReplayReconcile, useTourRecordBroadcasts } from '@/lib/tourRecordSync';
 import './touring.css';
 
 const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap';
@@ -68,7 +70,15 @@ function PreparationList({ preparation, headingLevel = 'h2' }) {
     return (
       <div className="tx-empty">
         <p className="tx-empty-title">You already know a lot about this home.</p>
-        <p>Nothing that matters to you is still unknown. Enjoy seeing it in person.</p>
+        <p>Your Must Haves and Important priorities are already answered. Enjoy seeing it in person.</p>
+      </div>
+    );
+  }
+  if (preparation.status === 'listing_only') {
+    return (
+      <div className="tx-empty">
+        <p className="tx-empty-title">Nothing here needs checking in person.</p>
+        <p>What’s still unknown about your priorities isn’t something a visit shows, like listing details or your commute.</p>
       </div>
     );
   }
@@ -99,9 +109,18 @@ function PreparationList({ preparation, headingLevel = 'h2' }) {
 }
 
 // `client` is for the development preview only (/dev/touring); the app uses the browser Supabase client.
-export default function BeforeYourVisit({ home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true, client: previewClient = null }) {
+export default function BeforeYourVisit({ home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true, userId = null, renderId = null, client: previewClient = null }) {
   const client = useMemo(() => previewClient || createClient(), [previewClient]);
   const [record, setRecord] = useState(initialRecord);
+  // Back / Forward replays this page's earlier render: re-read the caller's
+  // own record once. Another tab of this browser posts its writes. Either way
+  // only a newer revision replaces what is shown (src/lib/tourRecordSync.js).
+  const adopt = (next) => setRecord((current) => (isNewerRecord(next, current) ? { ...(current || {}), ...next } : current));
+  useReplayReconcile(renderId, () => {
+    if (!recordsAvailable || !userId) return;
+    loadTourRecord(client, userId, home.id).then((fresh) => { if (fresh) adopt(fresh); }).catch(() => {});
+  });
+  useTourRecordBroadcasts(userId, (homeId, next) => { if (homeId === home.id) adopt(next); });
   const [busy, setBusy] = useState(null); // 'start' | 'cancel' | null
   const [pending, setPending] = useState(null);
   const [notice, setNotice] = useState(null); // { tone, text, retryActive }
@@ -134,6 +153,8 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
     setBusy(null);
     setPending(outcome.pending);
     if (outcome.record || outcome.outcome === 'conflict') setRecord(outcome.record ?? record);
+    // Tell this browser's other open views (Saved Homes, this page) the result.
+    if (outcome.record) broadcastTourRecord(userId, home.id, outcome.record);
     if (outcome.outcome === 'forbidden') { setUnavailable(true); return; }
     if (outcome.outcome === 'uncertain') setNotice({ tone: 'error', text: outcome.message, retryActive: outcome.pending ? active : null });
     else if (outcome.outcome === 'conflict' || outcome.outcome === 'archived') setNotice({ tone: 'info', text: outcome.message });

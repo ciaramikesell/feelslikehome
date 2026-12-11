@@ -39,6 +39,7 @@ export default async function BeforeYourVisitPage({ params }) {
       <BeforeYourVisit
         home={home} priorities={normalizePriorities(priorities)} commuteDestinations={commuteDestinations}
         initialRecord={recordState.record} recordsAvailable={recordState.available}
+        userId={user.id} renderId={globalThis.crypto.randomUUID()}
       />
     );
   });

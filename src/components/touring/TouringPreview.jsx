@@ -10,7 +10,8 @@
 //   /dev/touring?screen=board[&view=tour|toured|favorites|archived][&flag=off]
 //     flag=off renders the board exactly as with FLH_TOURING_EXPERIENCE off
 //   /dev/touring?screen=visit&home=<fixture id>
-//     want · started · empty (no priorities) · complete · gaps · archived
+//     want · started · empty (no priorities) · complete · listing (only a
+//     listing fact unknown) · gaps · archived
 //
 // <html> attributes the browser tests set to simulate trouble:
 //   data-tx-preview-response-lost   the write happens, its answer is lost (once)
@@ -29,6 +30,8 @@ const PHOTOS = ['/images/Warm Cottage.png', '/images/onboarding/front-porch.webp
 
 export function previewPriorities(kind = 'full') {
   if (kind === 'none') return null;
+  // Only a listing fact is selected: a visit can't answer it.
+  if (kind === 'listing') return normalizePriorities({ ...defaultPriorities(), searchType: 'purchase', onboardingSearchType: 'home_buy', budget: { value: '650000', tier: 'must' } });
   let p = { ...defaultPriorities(), searchType: 'purchase', onboardingSearchType: 'home_buy' };
   const add = (categoryKey, label, tier) => { p = addCriterion(p, { categoryKey, label, kind: 'check' }, tier); };
   [['features', 'Home office', 'must'], ['exterior', 'Fenced yard', 'must'], ['features', 'Finished basement', 'must'],
@@ -119,8 +122,8 @@ export default function TouringPreview({ screen, homeId, flagOff = false }) {
   if (!store) return null;
 
   if (screen === 'visit') {
-    const kind = homeId === 'empty' ? 'none' : 'full';
-    const home = homeId === 'complete' ? COMPLETE_HOME : homeId === 'empty' ? PREVIEW_HOMES[7] : PREVIEW_HOMES.find((h) => h.id === homeId || h.id === ID(Number(homeId))) || PREVIEW_HOMES[0];
+    const kind = homeId === 'empty' ? 'none' : homeId === 'listing' ? 'listing' : 'full';
+    const home = homeId === 'complete' ? COMPLETE_HOME : homeId === 'empty' || homeId === 'listing' ? PREVIEW_HOMES[7] : PREVIEW_HOMES.find((h) => h.id === homeId || h.id === ID(Number(homeId))) || PREVIEW_HOMES[0];
     const row = store.rows[home.id] || null;
     const initialRecord = row && { ...recordOf(row), id: row.id, homeId: row.home_id, notes: '', feeling: null, revision: row.revision };
     return (

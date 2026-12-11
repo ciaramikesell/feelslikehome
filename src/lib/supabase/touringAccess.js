@@ -7,6 +7,8 @@
 import { touringExperienceEnabled } from '@/lib/featureFlags';
 import { isArchivedHome, isTourStarted, isWantToTourHome, touringEligible } from '@/lib/touringLifecycle';
 import { loadTourRecords } from '@/lib/supabase/tourReflections';
+import { resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { normalizeSearchIntent } from '@/lib/searchIntent';
 
 export async function resolveTouringAccess(supabase, { userId, search, isOwner, priorities }) {
   if (!touringExperienceEnabled() || !search?.id || !userId) return null;
@@ -16,8 +18,22 @@ export async function resolveTouringAccess(supabase, { userId, search, isOwner, 
     if (error) return null;
     role = data?.role || null;
   }
-  if (!touringEligible({ flagOn: true, searchType: priorities?.searchType, role })) return null;
+  if (role !== 'owner' && role !== 'co_buyer') return null;
+  const searchType = await resolveTouringSearchType(supabase, search, role, priorities);
+  if (!touringEligible({ flagOn: true, searchType, role })) return null;
   return { role, searchId: search.id };
+}
+
+// The search's intent, read the way the Home Profile reads it: the caller's
+// own confirmed document first; a co-buyer whose document carries no intent
+// inherits the owner's (only the intent is used, never their preferences).
+// An owner with no declared intent (e.g. "Save a home first") is an
+// unsupported context and keeps today's behavior.
+async function resolveTouringSearchType(supabase, search, role, priorities) {
+  const own = normalizeSearchIntent(priorities?.searchType);
+  if (own || role !== 'co_buyer') return own;
+  const collaborator = await resolveCollaboratorSearchContext(supabase, search).catch(() => null);
+  return normalizeSearchIntent(collaborator?.priorities?.searchType);
 }
 
 // The caller's own tour records for a board, as plain data for a client
@@ -27,11 +43,13 @@ export async function resolveTouringAccess(supabase, { userId, search, isOwner, 
 export async function loadBoardTourRecords(supabase, userId, homeIds) {
   try {
     const records = await loadTourRecords(supabase, userId, homeIds);
-    return { available: true, records: Object.fromEntries([...records].map(([homeId, record]) => [homeId, {
+    // renderId: a fresh id per server render, so the board can tell a fresh
+    // render from one replayed by Back / Forward (src/lib/tourRecordSync.js).
+    return { available: true, renderId: globalThis.crypto.randomUUID(), records: Object.fromEntries([...records].map(([homeId, record]) => [homeId, {
       tourStartedAt: record.tourStartedAt, reflectedAt: record.reflectedAt, revision: record.revision,
     }])) };
   } catch {
-    return { available: false, records: {} };
+    return { available: false, renderId: globalThis.crypto.randomUUID(), records: {} };
   }
 }
 

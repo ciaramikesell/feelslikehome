@@ -122,10 +122,16 @@ function visitHint(criterion, catalog) {
   return GENERIC_HINT;
 }
 
-// status:
-//   'no_priorities'  the buyer has not confirmed what matters yet
-//   'complete'       nothing visit-relevant is still unknown
-//   'ready'          must / important lists to read before the visit
+// status (the four cases are told apart from Match's own output, never by
+// inventing or defaulting preferences):
+//   'no_priorities'  nothing selected that Match evaluates: no confirmed
+//                    document (the page's defaults) or an empty one.
+//                    computeMatch returns null for both.
+//   'ready'          unknown Must Have / Important items a visit can show
+//   'complete'       every Must Have and Important item is already answered
+//                    (unknown nice-to-haves are not listed by design)
+//   'listing_only'   Must Have / Important items are still unknown, but none
+//                    can be seen on a visit (price, square footage, commute…)
 // listingGaps: listing facts that are unknown (price, square footage…); they
 // are not visit prompts, only a quiet pointer to Home Facts.
 export function buildTourPreparation(home, priorities, commuteEvaluation = null) {
@@ -138,8 +144,12 @@ export function buildTourPreparation(home, priorities, commuteEvaluation = null)
   const must = observable.filter((c) => c.tier === 'must').map(toItem);
   const importantAll = observable.filter((c) => c.tier === 'important').map(toItem);
   const listingGaps = unknown.filter((c) => LISTING_FACT_LABELS[c.key] && (c.tier === 'must' || c.tier === 'important')).map((c) => LISTING_FACT_LABELS[c.key]);
+  const relevantUnknown = unknown.some((c) => c.tier === 'must' || c.tier === 'important');
+  let status = 'complete';
+  if (must.length || importantAll.length) status = 'ready';
+  else if (relevantUnknown) status = 'listing_only';
   return {
-    status: must.length || importantAll.length ? 'ready' : 'complete',
+    status,
     must,
     important: importantAll.slice(0, IMPORTANT_LIMIT),
     moreImportant: Math.max(0, importantAll.length - IMPORTANT_LIMIT),
@@ -158,5 +168,6 @@ export function preparationHeadline(preparation, limit = 3) {
 export function preparationSummary(preparation) {
   if (preparation?.status === 'no_priorities') return 'Tell us what matters to you first';
   if (preparation?.status === 'complete') return 'You already know a lot about this home';
+  if (preparation?.status === 'listing_only') return 'Nothing here needs checking in person';
   return 'Worth a closer look before your visit';
 }
