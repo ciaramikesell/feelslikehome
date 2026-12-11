@@ -485,11 +485,12 @@ The migration is additive: it creates no rows, changes no existing table, policy
 
 **Contents:**
 1. **Table** `public.home_tour_reflections` (§2), with RLS enabled.
-   - Grants to `authenticated`: `select`, plus `update (share_feeling, share_notes, shared_with_user_id)`.
+   - Grants to `authenticated`: `select`, plus `update (share_feeling, share_notes, shared_with_user_id, revision)`, matching §2 and §10.1. `revision` is granted only to carry the sharing compare-and-swap; the guard (item 3) accepts nothing but `old.revision + 1`.
+   - No client grant on `applied_ops`, `feeling`, `notes`, `tour_started_at`, the timestamps or the identity columns.
    - Nothing to `anon`.
 2. **Policies:**
    - `htr_own_select` (own row and current decision-maker);
-   - `htr_own_update` (same, for the share columns);
+   - `htr_own_update` (same, for the granted columns: the three share columns and `revision`);
    - no insert or delete policy.
 3. **Trigger function** `home_tour_reflections_guard` (before insert/update; not callable):
    - derives `search_id` from `homes` and rejects a staged suggestion or a missing home;
@@ -541,7 +542,10 @@ So an older operation is **never retried as a new write**: once anything else ha
 
 **Client rules:**
 - A retry after a lost response reuses the **same** op id and expected revision. A new user action gets a new op id and the current revision.
-- **Sharing (direct updates, no ledger):** after a lost response, do not resend. Re-read the row; if the share fields equal the intended values, treat the change as confirmed; otherwise show the current state and let the buyer choose again.
+- **Sharing (direct updates, no ledger):** a sharing update whose response is lost is **uncertain**, and the app never resends it automatically.
+  - Re-read the row. If the share fields equal the intended values, the app shows them as the **current sharing state**. That confirms what is shared now, not that the original request succeeded: another tab or device may have made the same change, or the original may have applied and then been changed and changed back. The UI therefore says what is shared, never "your change was saved".
+  - If the values differ, show the current state and let the buyer choose again. Any new attempt is a new user action with the freshly read `revision`.
+  - Conflict and revocation behavior are unchanged: a stale revision still raises `FLH_REFLECTION_CONFLICT` and writes nothing, and a revocation takes effect on the next projection read.
 - "Saved" appears only after `applied` or `already_applied`.
 
 **Verify:**
@@ -570,7 +574,7 @@ So an older operation is **never retried as a new write**: once anything else ha
   - `false` never written;
   - numeric never offered;
 - reminder id and payload; the notification title and body contain no address or property detail; reconcile decisions (user mismatch, access lost, completed); tap revalidation (user mismatch or lost access opens `/homes` with no property details);
-- lost-response client logic: same op id on retry; `already_applied` with a superseded row shows the current state; sharing reconciles by value and never resends.
+- lost-response client logic: same op id on retry; `already_applied` with a superseded row shows the current state; sharing reconciles by value, reports the result as the current sharing state (not as confirmation of the original request) and never resends automatically.
 
 **Real-PG tests:**
 - **RLS:**
@@ -581,7 +585,7 @@ So an older operation is **never retried as a new write**: once anything else ha
   - `anon` denied;
   - direct insert, delete and update of `feeling`/`notes` denied.
 - **Guard:** identity immutability; staged and missing home rejected; the share target must be the other current decision-maker (a Realtor and the author are rejected).
-- **Sharing compare-and-swap:** a direct update without a revision change, or with a stale one, raises `FLH_REFLECTION_CONFLICT` and writes nothing; of two concurrent sessions updating with the same expected revision, exactly one succeeds; clients cannot write `applied_ops`, `feeling`, `notes` or `tour_started_at`.
+- **Sharing compare-and-swap:** a direct update without a revision change, or with a stale one, raises `FLH_REFLECTION_CONFLICT` and writes nothing; of two concurrent sessions updating with the same expected revision, exactly one succeeds; **concurrent-edit regression:** session A's sharing update commits, then session B's update with the same expected revision fails with `FLH_REFLECTION_CONFLICT`, leaves A's share values and `revision` intact, and a revocation by A after that is still effective on the next projection read; clients cannot write `applied_ops`, `feeling`, `notes` or `tour_started_at`.
 - **`complete_home_reflection`:**
   - atomic with hms (forced failure leaves both unchanged);
   - every §3.2 transition;
