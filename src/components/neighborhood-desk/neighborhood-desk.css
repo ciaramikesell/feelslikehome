@@ -332,6 +332,8 @@
 @media (min-width: 960px) { .nd-toggle-face { font-size: 13px; } }
 /* A text button that sits in a chip row ("+ Add my own"). */
 .nd-toggles .nd-add { min-height: 32px; margin: -6px 0; padding: 5px 10px; border: 1px dashed var(--nd-line-strong); border-radius: var(--nd-radius); }
+/* The compact pill keeps a 44px hit area, as the collection chips do. */
+.nd-toggles .nd-add::after { content: ''; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
 
 /* ---------------------------- add your own field ---------------------------- */
 
@@ -469,7 +471,8 @@
 .nd-profile-description { margin: 10px 0 0; font-size: 16px; color: var(--nd-ink-soft); max-width: 52ch; }
 .nd-profile-reveal { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; font-size: 13.5px; line-height: 1.5; }
 .nd-profile-reveal p { margin: 0; flex: 1 1 260px; }
-.nd-profile-reveal .nd-edit { min-height: 32px; padding: 0 4px; }
+.nd-profile-reveal .nd-edit { position: relative; min-height: 32px; padding: 0 4px; }
+.nd-profile-reveal .nd-edit::after { content: ''; position: absolute; left: -6px; right: -6px; top: -6px; bottom: -6px; }
 .nd-profile-photo { position: relative; margin: 18px 0 0; overflow: hidden; border-radius: var(--nd-radius-lg); aspect-ratio: 16 / 11; background: var(--nd-surface); }
 .nd-profile-photo img { object-fit: cover; }
 @media (min-width: 600px) { .nd-profile-photo { aspect-ratio: 16 / 9; } }

@@ -460,7 +460,7 @@ export default function HomeProfile({
             <figure className="nd-profile-photo">
               <Image src={PROFILE_PHOTO.src} alt={PROFILE_PHOTO.alt} fill priority sizes="(min-width: 960px) 620px, 100vw" />
             </figure>
-            <figcaption className="nd-private-note nd-profile-caption">A little inspiration for your search. This home is not a listing.</figcaption>
+            <p className="nd-private-note nd-profile-caption">A little inspiration for your search. This home is not a listing.</p>
             <div className="nd-profile-actions">
               <NdButton onClick={() => leave(SAVE_A_HOME_HREF)} arrow>Save a home</NdButton>
               <span className="nd-profile-soon" aria-label="My touring guide: coming later">My touring guide <span>Coming later</span></span>

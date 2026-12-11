@@ -248,8 +248,12 @@ await check('confirm once: a double click confirms one time; Fresh Picks become 
   assert.ok(!JSON.stringify(doc.priorities).includes('Main Street'), 'no destination in the shared document');
   assert.equal(doc.privateContext.importantDestinations[0].label, 'Work');
   await page.waitForFunction(() => document.documentElement.dataset.ndPreviewOnboarded === 'personalize');
-  await page.getByRole('button', { name: /Go to my homes/ }).click();
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.ndPreviewLeft), '/homes');
+  // Work package C: once confirmed (and onboarding finished), Discovery hands
+  // off to the Home Profile reveal on its own; the button stays as a fallback.
+  await page.waitForFunction(() => document.documentElement.dataset.ndPreviewLeft === '/profile?reveal=1');
+  await page.evaluate(() => { delete document.documentElement.dataset.ndPreviewLeft; });
+  await page.getByRole('button', { name: /See my Home Profile/ }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.ndPreviewLeft), '/profile?reveal=1');
 });
 
 await check('failed confirmation: explained, nothing confirmed, retry succeeds', async () => {

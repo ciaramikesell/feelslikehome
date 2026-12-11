@@ -29,6 +29,8 @@ import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 // <html> attributes the browser tests set to simulate trouble:
 //   data-nd-preview-save-fails           every write fails (an outage)
 //   data-nd-preview-save-response-lost   the write happens, its answer is lost
+//   data-nd-preview-offline-after-loss   with the above: the connection then
+//                                        stays down (save-fails is set) until cleared
 //   data-nd-preview-edit-elsewhere       before the next write, the budget is
 //                                        changed to $700,000 · Flexible "in another tab"
 //   data-nd-preview-other-edit-elsewhere before the next write, Fireplace is
@@ -130,7 +132,10 @@ export default function ProfilePreview({ state = 'returning' }) {
     confirmed: data.confirmed, updatedAt: '2026-12-10T11:00:00.000Z', privateContext: data.privateContext,
     discovery: data.discovery || { status: 'confirmed', revision: 2, draft: null },
   }), [data]);
-  useEffect(() => { document.documentElement.dataset.ndPreviewWrites = '0'; }, [data]);
+  useEffect(() => {
+    document.documentElement.dataset.ndPreviewWrites = '0';
+    window.__flhPreviewProfile = { priorities: initial.confirmed, privateContext: initial.privateContext };
+  }, [initial]);
   const services = useMemo(() => {
     let stored = { ...initial };
     let draftRow = { ...initial.discovery };
@@ -150,6 +155,7 @@ export default function ProfilePreview({ state = 'returning' }) {
         const features = stored.confirmed.features || {};
         stored = { ...stored, confirmed: { ...stored.confirmed, features: { ...features, tiers: { ...(features.tiers || {}), Fireplace: 'must' } } }, updatedAt: stamp() };
       }
+      window.__flhPreviewProfile = { priorities: stored.confirmed, privateContext: stored.privateContext };
     };
     return {
       async load() {
@@ -167,6 +173,7 @@ export default function ProfilePreview({ state = 'returning' }) {
         record();
         if (flag('data-nd-preview-save-response-lost')) {
           document.documentElement.removeAttribute('data-nd-preview-save-response-lost');
+          if (flag('data-nd-preview-offline-after-loss')) document.documentElement.setAttribute('data-nd-preview-save-fails', '');
           throw new TypeError('preview: Failed to fetch (response lost)');
         }
         return { saved: true, updatedAt: stored.updatedAt };
