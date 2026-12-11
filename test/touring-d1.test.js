@@ -1,0 +1,269 @@
+// Touring Experience D1 (docs/touring-experience/d1-implementation.md):
+// lifecycle views and strips, Before Your Visit, start / cancel orchestration,
+// flag gating and the D1 boundaries. The database half is
+// touring-reflections-db.test.js and touring-reflections-check-db.test.js.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+
+import {
+  LEGACY_ROUTE_VIEWS, normalizeTouringView, touringCounts, touringEligible, touringMembership, touringViewHomes, touringViewHref,
+  tourStripCopy, tourStripState, isTourStarted, TOURING_EMPTY_STATES, TOURING_VIEWS,
+} from '../src/lib/touringLifecycle.js';
+import {
+  buildTourPreparation, CUSTOM_HINT, IMPORTANT_LIMIT, isVisitObservable, preparationHeadline, preparationSummary,
+} from '../src/lib/tourPreparation.js';
+import { createTourOperation, operationFor, runTourOperation } from '../src/lib/tourStartFlow.js';
+import { TourReflectionError, TOUR_RESULTS } from '../src/lib/supabase/tourReflections.js';
+import { computeMatch } from '../src/lib/matching.js';
+import { normalizePriorities } from '../src/lib/constants.js';
+import { addCriterion } from '../src/lib/searchProfile.js';
+import { homeDiscoveryV9Enabled, touringExperienceEnabled } from '../src/lib/featureFlags.js';
+
+const ROOT = new URL('../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+
+/* ------------------------------ lifecycle views ------------------------------ */
+
+const H = {
+  saved: { id: 's', status: 'Saved' },
+  want: { id: 'w', status: 'Want to Tour' },
+  coBuyerWants: { id: 'c', status: 'Saved', coBuyerWantsToTour: true },
+  toured: { id: 't', status: 'Want to Tour', touredAt: '2026-11-02T15:00:00Z' },
+  favorite: { id: 'f', status: 'Saved', isFavorite: true },
+  touredFavorite: { id: 'tf', status: 'Saved', isFavorite: true, touredAt: '2026-11-01T15:00:00Z' },
+  archived: { id: 'a', status: 'Archived', isFavorite: true, touredAt: '2026-10-01T15:00:00Z' },
+  passed: { id: 'p', status: 'Passed' },
+};
+const ALL = Object.values(H);
+const ids = (homes) => homes.map((home) => home.id);
+
+test('views: five personal views with overlapping membership; Archived excludes the rest', () => {
+  assert.deepEqual(TOURING_VIEWS.map((v) => v.label), ['All homes', 'Want to Tour', 'Toured', 'Favorites', 'Archived']);
+  assert.deepEqual(ids(touringViewHomes(ALL, 'all')), ['s', 'w', 'c', 't', 'f', 'tf']);
+  assert.deepEqual(ids(touringViewHomes(ALL, 'tour')), ['w'], 'Toured ends Want to Tour; a co-buyer’s interest never adds a home');
+  assert.deepEqual(ids(touringViewHomes(ALL, 'toured')), ['t', 'tf']);
+  assert.deepEqual(ids(touringViewHomes(ALL, 'favorites')), ['f', 'tf'], 'a Favorite can also be Toured');
+  assert.deepEqual(ids(touringViewHomes(ALL, 'archived')), ['a', 'p']);
+  assert.deepEqual(touringCounts(ALL), { all: 6, tour: 1, toured: 2, favorites: 2, archived: 2 });
+  assert.deepEqual(touringMembership(H.archived), { all: false, tour: false, toured: false, favorites: false, archived: true });
+});
+
+test('views: unknown values fall back to All; legacy routes map to their view', () => {
+  assert.equal(normalizeTouringView('TOUR'), 'tour');
+  assert.equal(normalizeTouringView('reflections'), 'all');
+  assert.equal(normalizeTouringView(null), 'all');
+  assert.equal(touringViewHref('all'), '/homes');
+  assert.equal(touringViewHref('favorites'), '/homes?view=favorites');
+  assert.deepEqual(LEGACY_ROUTE_VIEWS, { tour: 'tour', favorites: 'favorites', archive: 'archived' });
+});
+
+test('empty states are personal: they never mention a co-buyer', () => {
+  for (const { key } of TOURING_VIEWS) {
+    const copy = TOURING_EMPTY_STATES[key];
+    assert.ok(copy?.title && copy?.body, key);
+    assert.doesNotMatch(`${copy.title} ${copy.body}`, /co-?buyer|partner|they |your team/i, key);
+  }
+});
+
+test('strips: archived > tour started > favorite > toured > want > standard', () => {
+  const started = { tourStartedAt: '2026-12-11T15:00:00Z', reflectedAt: null };
+  assert.equal(tourStripState(H.saved, null), 'standard');
+  assert.equal(tourStripState(H.coBuyerWants, null), 'standard');
+  assert.equal(tourStripState(H.want, null), 'want');
+  assert.equal(tourStripState(H.want, started), 'started');
+  assert.equal(tourStripState(H.toured, null), 'toured');
+  assert.equal(tourStripState(H.touredFavorite, null), 'favorite');
+  assert.equal(tourStripState(H.archived, started), 'archived', 'an archived home never shows a tour in progress');
+  assert.equal(isTourStarted(H.want, { ...started, reflectedAt: '2026-12-11T18:00:00Z' }), false, 'a reflection ends the tour');
+  assert.equal(isTourStarted(H.want, { tourStartedAt: null }), false, 'a cancelled tour is not started');
+});
+
+test('strips: a date comes only from the buyer’s own reflection; none is invented for legacy toured_at', () => {
+  assert.deepEqual(tourStripCopy('toured', null), { label: 'Toured', action: null });
+  assert.equal(tourStripCopy('toured', { reflectedAt: '2026-11-02T15:00:00Z' }).label, 'Toured Nov 2');
+  assert.equal(tourStripCopy('archived', null).label, 'Archived');
+  assert.equal(tourStripCopy('want', null).action, 'Get ready for your visit');
+  assert.equal(tourStripCopy('started', null).label, 'Touring today');
+  for (const state of ['standard', 'want', 'started', 'favorite', 'toured', 'archived']) {
+    const { label, action } = tourStripCopy(state, null);
+    assert.doesNotMatch(`${label} ${action}`, /reflect|impression|share|notes/i, `${state}: no reflection UI in D1`);
+  }
+});
+
+test('eligibility: Home to Buy owners and co-buyers only, and only with the flag on', () => {
+  assert.equal(touringEligible({ flagOn: true, searchType: 'purchase', role: 'owner' }), true);
+  assert.equal(touringEligible({ flagOn: true, searchType: 'buy', role: 'co_buyer' }), true);
+  assert.equal(touringEligible({ flagOn: false, searchType: 'purchase', role: 'owner' }), false);
+  for (const searchType of ['rental', 'rent_home', 'rent_apartment', 'investment', null, 'nonsense']) {
+    assert.equal(touringEligible({ flagOn: true, searchType, role: 'owner' }), false, String(searchType));
+  }
+  for (const role of ['realtor', 'viewer', null]) assert.equal(touringEligible({ flagOn: true, searchType: 'purchase', role }), false, String(role));
+});
+
+/* ----------------------------- Before Your Visit ----------------------------- */
+
+const purchase = (extra = {}) => normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy', ...extra });
+const add = (priorities, categoryKey, label, tier) => addCriterion(priorities, { categoryKey, label, kind: 'check' }, tier);
+const IMPORTANT = ['Fireplace', 'Kitchen Island', 'Walk-in Pantry', 'High Ceilings', 'Double Vanity', 'Soaking Tub', 'Home office'];
+function richPriorities() {
+  let p = purchase({ bedsMin: { value: 3, tier: 'must' } });
+  p = add(p, 'exterior', 'Fenced yard', 'must');
+  for (const label of IMPORTANT) p = add(p, 'features', label, 'important');
+  return add(p, 'features', 'Sauna room', 'important');
+}
+
+test('Before Your Visit: unknown Must Haves first, then at most five unknown Important items, in order', () => {
+  const priorities = richPriorities();
+  const home = { checks: { 'features:Fireplace': true }, ratings: {} };
+  const prep = buildTourPreparation(home, priorities);
+  assert.equal(prep.status, 'ready');
+  assert.deepEqual(prep.must.map((i) => i.key), ['beds', 'exterior:Fenced yard']);
+  assert.equal(prep.must[0].label, 'At least 3 bedrooms');
+  assert.equal(IMPORTANT_LIMIT, 5);
+  assert.deepEqual(prep.important.map((i) => i.label), ['Kitchen Island', 'Walk-in Pantry', 'High Ceilings', 'Double Vanity', 'Soaking Tub']);
+  assert.equal(prep.moreImportant, 2, 'Home office and the custom item are beyond the cap');
+  assert.ok(!prep.important.some((i) => i.key === 'features:Fireplace'), 'a known answer is never a visit prompt');
+  assert.deepEqual(preparationHeadline(prep), ['At least 3 bedrooms', 'Fenced Yard', 'Kitchen Island']);
+});
+
+test('Before Your Visit: a known mismatch is not listed and Unknown is never scored as a mismatch', () => {
+  const priorities = add(add(purchase(), 'exterior', 'Fenced yard', 'must'), 'features', 'Fireplace', 'must');
+  const home = { checks: { 'exterior:Fenced yard': 'no' }, ratings: {} };
+  const before = JSON.stringify(computeMatch(home, priorities));
+  const prep = buildTourPreparation(home, priorities);
+  assert.deepEqual(prep.must.map((i) => i.key), ['features:Fireplace']);
+  assert.equal(JSON.stringify(computeMatch(home, priorities)), before, 'Match is unchanged by preparation');
+  const unknown = prep.match.allSelected.find((c) => c.key === 'features:Fireplace');
+  assert.equal(unknown.evaluated, false);
+  assert.notEqual(unknown.met, false, 'Unknown is not a mismatch');
+});
+
+test('Before Your Visit: listing facts are not visit prompts; custom items get the custom hint; no fabricated facts', () => {
+  let priorities = purchase({ budget: { min: null, max: 600000, tier: 'must' } });
+  priorities = add(priorities, 'features', 'Sauna room', 'must');
+  const prep = buildTourPreparation({ checks: {}, ratings: {} }, priorities);
+  assert.ok(!prep.must.some((i) => ['budget', 'sqft', 'lotSize', 'location:Commute'].includes(i.key)));
+  const custom = prep.must.find((i) => i.key === 'features:Sauna room');
+  assert.equal(custom?.hint, CUSTOM_HINT);
+  for (const item of prep.must) assert.doesNotMatch(item.hint, /this home (has|includes)|\bhas a\b/i, 'hints suggest where to look, never what the home has');
+  for (const key of ['budget', 'sqft', 'lotSize', 'preferredPropertyTypes', 'garageSpacesMin', 'location:Commute', 'location:No HOA']) {
+    assert.equal(isVisitObservable({ key, objective: true }, 'purchase'), false, key);
+  }
+  assert.equal(isVisitObservable({ key: 'homeLayout' }, 'purchase'), true);
+});
+
+test('Before Your Visit: empty states for no priorities, nothing unanswered and no property', () => {
+  assert.equal(buildTourPreparation({ checks: {} }, null).status, 'no_priorities');
+  assert.equal(buildTourPreparation(null, purchase()).status, 'no_priorities');
+  const known = buildTourPreparation({ checks: { 'features:Fireplace': true }, ratings: {} }, add(purchase(), 'features', 'Fireplace', 'must'));
+  assert.equal(known.status, 'complete');
+  assert.equal(preparationSummary(known), 'You already know a lot about this home');
+  assert.equal(preparationSummary({ status: 'no_priorities' }), 'Tell us what matters to you first');
+  assert.equal(preparationSummary({ status: 'ready' }), 'Worth a closer look before your visit');
+  for (const status of ['ready', 'complete', 'no_priorities']) assert.doesNotMatch(preparationSummary({ status }), /\d|%/, 'no counts or percentages');
+});
+
+/* ------------------------------- start / cancel ------------------------------- */
+
+let n = 0;
+const nextId = () => `op-${++n}`;
+
+test('operations: a retry of the same intent reuses the pending operation; a new intent gets a new one', () => {
+  const record = { revision: 3, tourStartedAt: null };
+  const op = createTourOperation(record, true, nextId);
+  assert.deepEqual({ ...op, opId: undefined }, { opId: undefined, expectedRevision: 3, active: true });
+  assert.equal(createTourOperation(null, true, nextId).expectedRevision, 0, 'no row yet');
+  assert.equal(operationFor(record, true, op, nextId), op);
+  assert.notEqual(operationFor(record, false, op, nextId), op);
+  assert.notEqual(operationFor(record, true, null, nextId).opId, op.opId);
+});
+
+test('runTourOperation: applied, replay, conflict, archived, forbidden and uncertain', async () => {
+  const op = createTourOperation(null, true, nextId);
+  const record = { tourStartedAt: '2026-12-11T15:00:00Z', revision: 1 };
+  const reply = (result, rec) => async () => ({ result, record: rec });
+  const fail = (error) => async () => { throw error; };
+
+  assert.equal((await runTourOperation({}, 'h', op, { start: reply(TOUR_RESULTS.APPLIED, record) })).outcome, 'started');
+  assert.equal((await runTourOperation({}, 'h', op, { start: reply(TOUR_RESULTS.ALREADY_APPLIED, record) })).outcome, 'started');
+  assert.equal((await runTourOperation({}, 'h', { ...op, active: false }, { start: reply(TOUR_RESULTS.APPLIED, { ...record, tourStartedAt: null }) })).outcome, 'cancelled');
+
+  const conflict = await runTourOperation({}, 'h', op, { start: reply(TOUR_RESULTS.CONFLICT, record) });
+  assert.equal(conflict.outcome, 'conflict');
+  assert.equal(conflict.record, record, 'a conflict shows the authoritative row');
+  assert.equal(conflict.pending, null);
+
+  assert.equal((await runTourOperation({}, 'h', op, { start: fail(new TourReflectionError('archived', 'x')) })).outcome, 'archived');
+  assert.equal((await runTourOperation({}, 'h', op, { start: fail(new TourReflectionError('forbidden', 'x')) })).outcome, 'forbidden');
+
+  const lost = await runTourOperation({}, 'h', op, { start: fail(new TypeError('Failed to fetch')) });
+  assert.equal(lost.outcome, 'uncertain');
+  assert.equal(lost.pending, op, 'the same operation is kept for Try again');
+  assert.equal(lost.record, null, 'nothing is reported as saved');
+});
+
+test('runTourOperation passes the operation unchanged to the database call', async () => {
+  const op = createTourOperation({ revision: 2 }, false, nextId);
+  let seen = null;
+  await runTourOperation({ tag: 'client' }, 'home-1', op, { start: async (client, args) => { seen = { client, args }; return { result: 'applied', record: { tourStartedAt: null } }; } });
+  assert.deepEqual(seen, { client: { tag: 'client' }, args: { homeId: 'home-1', opId: op.opId, expectedRevision: 2, active: false } });
+});
+
+/* ------------------------------- flag and scope ------------------------------- */
+
+test('flag: off by default and independent of Home Discovery V9', () => {
+  assert.equal(touringExperienceEnabled({}), false);
+  assert.equal(touringExperienceEnabled({ FLH_TOURING_EXPERIENCE: 'off' }), false);
+  assert.equal(touringExperienceEnabled({ FLH_TOURING_EXPERIENCE: 'on' }), true);
+  assert.equal(touringExperienceEnabled({ FLH_HOME_DISCOVERY_V9: 'on' }), false);
+  assert.equal(homeDiscoveryV9Enabled({ FLH_TOURING_EXPERIENCE: 'on' }), false);
+  assert.doesNotMatch(read('src/lib/featureFlags.js'), /NEXT_PUBLIC_/);
+});
+
+test('flag off: no touring query runs and every page keeps its current behavior', () => {
+  const access = read('src/lib/supabase/touringAccess.js');
+  assert.match(access, /if \(!touringExperienceEnabled\(\) \|\| !search\?\.id \|\| !userId\) return null;/);
+  const layout = read('src/app/(app)/homes/(board)/layout.js');
+  assert.match(layout, /touringAccess \? await loadBoardTourRecords/);
+  for (const [path, view] of [['tour', 'tour'], ['favorites', 'favorites'], ['archive', 'archived']]) {
+    const page = read(`src/app/(app)/${path}/page.js`);
+    assert.match(page, new RegExp(`if \\(touringExperienceEnabled\\(\\) && await resolveTouringAccess\\([\\s\\S]*?redirect\\('/homes\\?view=${view}'\\)`), path);
+  }
+  const tourPage = read('src/app/(app)/tour/[homeId]/page.js');
+  assert.match(tourPage, /if \(!touringExperienceEnabled\(\)\) notFound\(\);/);
+  const profile = read('src/app/profile/page.js');
+  assert.match(profile, /touringExperienceEnabled\(\) && await resolveTouringAccess/);
+  const homeProfile = read('src/components/profile/HomeProfile.jsx');
+  assert.match(homeProfile, /touringVisits == null/, 'the placeholder stays when touring is off');
+  // HomesBoard: with no touring prop, the board is as before.
+  const board = read('src/components/HomesBoard.jsx');
+  assert.match(board, /touring = null \}\) \{/);
+  assert.match(board, /const touringBoard = Boolean\(touring\)/);
+});
+
+test('D1 boundary: no reflection route, reflection writes or notifications in the client', () => {
+  assert.ok(!existsSync(new URL('src/app/(app)/tour/[homeId]/reflect', ROOT)), 'no reflection route');
+  const files = ['src/components/touring/BeforeYourVisit.jsx', 'src/components/touring/TourStatusStrip.jsx', 'src/components/touring/SavedHomesFilters.jsx', 'src/components/touring/ProfileVisitSection.jsx', 'src/lib/tourStartFlow.js'];
+  for (const path of files) {
+    const source = read(path);
+    assert.doesNotMatch(source, /completeHomeReflection|updateTourSharing|complete_home_reflection/, `${path}: no reflection writes`);
+    assert.doesNotMatch(source, /Notification|geolocation|setTimeout\(|setInterval\(/, `${path}: no notifications, location or countdowns`);
+    assert.doesNotMatch(source, /type="checkbox"|<progress|%<\//, `${path}: no checklists or progress`);
+  }
+  const visit = read('src/components/touring/BeforeYourVisit.jsx');
+  assert.match(visit, /Worth a closer look\./);
+  assert.match(visit, /I’m starting my tour/);
+  assert.match(visit, /Put your phone away and enjoy the visit\. You can tell us what you thought afterward\./);
+  assert.match(visit, /Enjoy your visit\./);
+  assert.match(visit, /Not touring after all\?/);
+  assert.match(visit, /Cancel tour/);
+});
+
+test('start never marks Toured, adds a Favorite or changes Match (database function body)', () => {
+  const sql = read('supabase/migrations/2026-12-11-home-tour-reflections.sql');
+  const body = sql.slice(sql.indexOf('create or replace function public.start_home_tour'), sql.indexOf('create or replace function public.complete_home_reflection'))
+    .replace(/--.*$/gm, '');
+  assert.ok(body.length > 200);
+  assert.doesNotMatch(body, /update public\.home_member_state|insert into public\.home_member_state|is_favorite\s*=|toured_at\s*=/);
+});

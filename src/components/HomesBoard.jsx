@@ -3,7 +3,7 @@
 import HomePhoto from '@/components/HomePhoto';
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Plus, Search, Archive as ArchiveIcon, ArrowUpRight, Car, ChevronDown,
@@ -41,6 +41,9 @@ import { isNativeApp } from '@/lib/platform';
 import { selectionHaptic } from '@/lib/haptics';
 import { deriveFlhMoment } from '@/lib/flhMoments';
 import { applyPostTourVerdict, archiveHome, hasToured, isFavoriteHome, restoreHome as restoreLifecycleHome } from '@/lib/lifecycle';
+import SavedHomesFilters from '@/components/touring/SavedHomesFilters';
+import TourStatusStrip, { beforeVisitHref } from '@/components/touring/TourStatusStrip';
+import { normalizeTouringView, tourStripState, touringCounts, touringViewHomes, touringViewHref, TOURING_EMPTY_STATES } from '@/lib/touringLifecycle';
 import { createClient } from '@/lib/supabase/client';
 import { deleteHome as deleteHomeQuery } from '@/lib/supabase/data';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
@@ -93,7 +96,7 @@ function commuteRouteParts(destination, state) {
 // actions. Every value comes from the same helpers as before (computeMatch,
 // selectHomeCardCriteria, homeCardSnapshot, evaluateCommute); only the
 // presentation changed.
-function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null }) {
+function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null, tourStrip = null }) {
   const guidedPriorities = useFeatureFlag('guidedPriorities');
   const styleSummary = homeStyleSummary(home);
   const showPhoto = Boolean(home.photoUrl);
@@ -201,7 +204,9 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
                 <span className="hh-native-card-facts">{nativeFacts.length ? nativeFacts.join(' · ') : (match ? '' : 'No Match yet')}</span>
                 <ChevronRight size={18} aria-hidden="true" />
               </span>
-              {onTourList && <span className="hh-native-card-tag"><Check size={12} strokeWidth={2.6} aria-hidden="true" /> Want to Tour</span>}
+              {tourStrip
+                ? tourStrip.state !== 'standard' && <TourStatusStrip compact state={tourStrip.state} home={home} record={tourStrip.record} />
+                : onTourList && <span className="hh-native-card-tag"><Check size={12} strokeWidth={2.6} aria-hidden="true" /> Want to Tour</span>}
               {filterResult?.status === 'possible' && <span className="hh-native-card-tag is-quiet">Possible match</span>}
             </Link>
             <button type="button" className="hh-native-card-more" onClick={() => setNativeActionsOpen(true)} aria-haspopup="dialog" aria-label={`Actions for ${identity.accessible}`}>
@@ -209,6 +214,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
             </button>
             <Sheet open={nativeActionsOpen} onClose={closeNativeActions} title={identity.primary} size="compact" className="hh-native-card-actions">
               <ul className="hh-native-context-links" role="list">
+                {tourStrip && (tourStrip.state === 'want' || tourStrip.state === 'started') && <li><Link href={beforeVisitHref(home.id)} onClick={closeNativeActions}><Footprints size={18} aria-hidden="true" /><span>{tourStrip.state === 'started' ? 'Touring today · Worth a closer look' : 'Get ready for your visit'}</span></Link></li>}
                 {isPreTour && <li><button type="button" onClick={() => { selectionHaptic(); onWantToTour(home); closeNativeActions(); }}><Footprints size={18} aria-hidden="true" /><span>Want to Tour</span></button></li>}
                 {onTourList && <li><button type="button" aria-label="Remove from Want to Tour" onClick={() => { selectionHaptic(); onRemoveFromTour(home); closeNativeActions(); }}><Check size={18} aria-hidden="true" /><span>On your tour list · Remove</span></button></li>}
                 {toured && <li><button type="button" onClick={() => { closeNativeActions(); onOpenPostTour(home); }}><MessageCircle size={18} aria-hidden="true" /><span>Edit my thoughts</span></button></li>}
@@ -326,6 +332,8 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
             )
           ) : notesPreview}
 
+          {tourStrip && <TourStatusStrip state={tourStrip.state} home={home} record={tourStrip.record} />}
+
           {mode === 'tour' && wantToTourState?.wantToTourLabel && (
             <div className="hh-lifecycle-status">
               <Footprints size={12} color="var(--moss)" aria-hidden="true" /> {wantToTourState.wantToTourLabel}
@@ -382,7 +390,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
   );
 }
 
-function CardGrid({ homes, priorities, commuteDestinations, mode, filterResults = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null }) {
+function CardGrid({ homes, priorities, commuteDestinations, mode, filterResults = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null, tourRecords = null }) {
   return (
     <div className="hh-homes-grid">
       {homes.map((h) => (
@@ -390,6 +398,7 @@ function CardGrid({ homes, priorities, commuteDestinations, mode, filterResults 
           key={h.id} home={h} priorities={priorities} commuteDestinations={commuteDestinations} mode={mode} filterResult={filterResults?.get(h.id) || null} onEdit={onEdit} onOpen={onOpen} onArchiveRequest={onArchiveRequest}
           onWantToTour={onWantToTour} onOpenPostTour={onOpenPostTour} onRemoveFromTour={onRemoveFromTour}
           onRestore={onRestore} onRequestDelete={onRequestDelete} floorPlans={floorPlans}
+          tourStrip={tourRecords ? { state: tourStripState(h, tourRecords[h.id]), record: tourRecords[h.id] || null } : null}
         />
       ))}
     </div>
@@ -409,9 +418,28 @@ function EmptyLifecycleState({ icon: Icon, title, body, children }) {
 
 /* ---------------------------------- board ---------------------------------- */
 
-export default function HomesBoard({ mode, userId, searchId, initialHomes, initialPriorities, initialCommuteDestinations = [], sharedFactAwareness, isCollaborative = false, collaborationSlot = null, floorPlans = null }) {
+// touring (FLH_TOURING_EXPERIENCE, eligible Home to Buy participants only):
+// { records } — the caller's own tour records by home id. null (the default,
+// and always with the flag off) leaves the board exactly as it was.
+export default function HomesBoard({ mode, userId, searchId, initialHomes, initialPriorities, initialCommuteDestinations = [], sharedFactAwareness, isCollaborative = false, collaborationSlot = null, floorPlans = null, touring = null }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // The Touring Experience: Saved Homes views (personal), on My Homes only.
+  const touringBoard = Boolean(touring) && mode === 'homes';
+  const tourRecords = touringBoard ? (touring.records || {}) : null;
+  const requestedView = normalizeTouringView(searchParams.get('view'));
+  const [touringView, setTouringView] = useState(requestedView);
+  useEffect(() => { setTouringView(requestedView); }, [requestedView]);
+  const pathname = usePathname();
+  const changeTouringView = useCallback((next) => {
+    setTouringView(next);
+    // Keep the path and any other parameters; only ?view changes.
+    const params = new URLSearchParams(searchParams.toString());
+    const viewParam = new URL(touringViewHref(next), 'http://x').searchParams.get('view');
+    if (viewParam) params.set('view', viewParam); else params.delete('view');
+    const query = params.toString();
+    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+  }, [router, pathname, searchParams]);
   // Under My Homes' layout the board shares one copy of the homes with the
   // home overlay (HomesWorkspace); Want to Tour / Favorites / Archive keep
   // their own.
@@ -785,7 +813,10 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     [activeHomes]
   );
 
-  const baseList = mode === 'archive' ? archivedHomes : mode === 'favorites' ? favoriteHomes : mode === 'tour' ? tourHomes : activeHomes;
+  const touringViewList = useMemo(() => (touringBoard ? touringViewHomes(homes, touringView) : null), [touringBoard, homes, touringView]);
+  const touringViewCounts = useMemo(() => (touringBoard ? touringCounts(homes) : null), [touringBoard, homes]);
+  const touringFilters = touringBoard ? <SavedHomesFilters view={touringView} counts={touringViewCounts} onChange={changeTouringView} /> : null;
+  const baseList = touringViewList ?? (mode === 'archive' ? archivedHomes : mode === 'favorites' ? favoriteHomes : mode === 'tour' ? tourHomes : activeHomes);
 
   // The one canonical Match evaluation for filtering, sorting, and counting:
   // computeMatch with the same Commute route results (session cache) each card
@@ -847,14 +878,15 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   }));
   const chipOn = (key) => (key === 'all' ? activeFilterCount(filters) === 0 && !refinement.active : key === 'match90' ? filters.minMatch === 90 : !!filters[key]);
 
-  if (mode === 'archive') {
+  if (mode === 'archive' || (touringBoard && touringView === 'archived')) {
     return (
       <>
+        {touringFilters}
         {saveError && <div className="hh-save-error" role="alert">{saveError}{retrySave && <> <button type="button" onClick={() => retrySave().catch(() => {})}>Retry</button></>}</div>}
         {archivedHomes.length === 0 ? (
           <EmptyLifecycleState icon={ArchiveIcon} title="Nothing archived." body="Homes you set aside will stay here with your notes and history intact." />
         ) : (
-          <CardGrid homes={archivedHomes} priorities={priorities} commuteDestinations={initialCommuteDestinations} mode={mode} onEdit={openHome} onOpen={markOpenedFromBoard} onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards} />
+          <CardGrid homes={archivedHomes} priorities={priorities} commuteDestinations={initialCommuteDestinations} mode="archive" onEdit={openHome} onOpen={markOpenedFromBoard} onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards} tourRecords={tourRecords} />
         )}
         {floorPlanViewer}
         {modalHome && <HomeModal initial={modalHome} priorities={priorities} sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} userId={userId} onSave={saveEditedHome} onClose={() => setModalHome(null)} onWantToTour={wantToTour} onArchiveRequest={setArchiveTarget} />}
@@ -877,6 +909,8 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     { key: 'noMustMissing', label: 'No Must-Haves Missing' },
     { key: 'wantToTour', label: 'Want to Tour' },
   ];
+  // With the touring views, Want to Tour is a view of its own, not a chip.
+  const visibleChips = touringBoard ? chips.filter((chip) => chip.key !== 'wantToTour') : chips;
 
   return (
     <>
@@ -992,7 +1026,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
                 {refinement.active && <span className="hh-filter-open-count" aria-hidden="true">{refinement.conditions.length}</span>}
               </button>
               <span className="hh-filter-divider" aria-hidden="true" />
-              {chips.map((f) => (
+              {visibleChips.map((f) => (
                 <button
                   key={f.key}
                   type="button"
@@ -1036,10 +1070,16 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
         </section>
       )}
 
+      {touringFilters}
+
       {saveError && <div className="hh-save-error" role="alert">{saveError}{retrySave && <> <button type="button" onClick={() => retrySave().catch(() => {})}>Retry</button></>}</div>}
 
       {filtered.length === 0 ? (
-        mode === 'favorites' ? (
+        touringBoard && touringView !== 'all' && quickFiltered.length === 0 && baseList.length === 0 ? (
+          <EmptyLifecycleState icon={touringView === 'favorites' ? Heart : Footprints} title={TOURING_EMPTY_STATES[touringView].title} body={TOURING_EMPTY_STATES[touringView].body}>
+            <button type="button" className="hh-btn hh-btn-ghost" onClick={() => changeTouringView('all')}>Show all homes</button>
+          </EmptyLifecycleState>
+        ) : mode === 'favorites' ? (
           <EmptyLifecycleState icon={Heart} title="No favorites yet." body={`Favorite a ${vocabulary.singularLower} from its details page to keep it close.`}>
             <Link href="/homes" className="hh-btn hh-btn-ghost">Go to My Homes</Link>
           </EmptyLifecycleState>
@@ -1077,11 +1117,11 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
         <CardGrid
           homes={filtered} priorities={priorities} commuteDestinations={initialCommuteDestinations} mode={mode} filterResults={refinement.active ? refinement.byId : null} onEdit={openHome} onOpen={markOpenedFromBoard} onArchiveRequest={setArchiveTarget}
           onWantToTour={wantToTour} onOpenPostTour={setPostTourTarget} onRemoveFromTour={removeFromTour}
-          onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards}
+          onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards} tourRecords={tourRecords}
         />
       )}
 
-      {mode === 'homes' && activeHomes.length > 0 && archivedHomes.length > 0 && (
+      {mode === 'homes' && !touringBoard && activeHomes.length > 0 && archivedHomes.length > 0 && (
         <p className="hh-native-archive-foot"><Link href="/archive">Archived {vocabulary.pluralLower} ({archivedHomes.length})</Link></p>
       )}
 
@@ -1095,7 +1135,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
             if (extras) { setSortBy(extras.sortBy); setFilters(extras.quickFilters); selectionHaptic(); }
             setFiltersOpen(false);
           }} onClose={() => setFiltersOpen(false)}
-          compact={compactNative ? { sortBy, sortOptions: SORT_MENU, quickFilters: filters, quickOptions: chips.filter((chip) => chip.key !== 'all'), quickCounts: filterCounts } : null}
+          compact={compactNative ? { sortBy, sortOptions: SORT_MENU, quickFilters: filters, quickOptions: visibleChips.filter((chip) => chip.key !== 'all'), quickCounts: filterCounts } : null}
         />
       )}
 

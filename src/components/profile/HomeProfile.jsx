@@ -11,6 +11,7 @@
 // discards it (src/lib/homeProfile.js). A Discovery draft is never shown here
 // and an unfinished Discovery is never touched.
 
+import ProfileVisitSection from '@/components/touring/ProfileVisitSection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -219,7 +220,7 @@ function SearchTeam({ team, role }) {
 
 export default function HomeProfile({
   services, initial, role = 'owner', searchLabel = null, team = null, reveal = false, leave: leaveOverride = null,
-  discoveryPath = '/discovery', homesHref = '/homes',
+  discoveryPath = '/discovery', homesHref = '/homes', touringVisits = null,
 }) {
   const router = useRouter();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
@@ -514,8 +515,10 @@ export default function HomeProfile({
             <p className="nd-private-note nd-profile-caption">A little inspiration for your search. This home is not a listing.</p>
             <div className="nd-profile-actions">
               <NdButton onClick={() => leave(SAVE_A_HOME_HREF)} arrow>Save a home</NdButton>
-              <span className="nd-profile-soon" aria-label="My touring guide: coming later">My touring guide <span>Coming later</span></span>
+              {/* With FLH_TOURING_EXPERIENCE on, touringVisits replaces this placeholder (below). */}
+              {touringVisits == null && <span className="nd-profile-soon" aria-label="My touring guide: coming later">My touring guide <span>Coming later</span></span>}
             </div>
+            {touringVisits != null && <ProfileVisitSection visits={touringVisits} />}
             {!p.fallback && (
               <details className="nd-profile-why">
                 <summary>Why this name?</summary>

@@ -1,0 +1,228 @@
+'use client';
+
+// Before Your Visit and the tour-started state (The Touring Experience, D1;
+// spec §7.1, §3.1 L3 / L3b; frames 2 and 3, with §14's adjustments).
+//
+// A reading list, not a checklist: what Match still doesn't know about this
+// home that matters to this buyer and can be noticed in person. "I'm starting
+// my tour" records an explicit start (start_home_tour) and nothing else: no
+// Toured, no Favorite, no Match change, no location, no reminder in D1.
+// The reflection journey ("I've already toured this home", "Share your
+// impressions") belongs to D2 and is not offered here.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, Smartphone } from 'lucide-react';
+import HomePhoto from '@/components/HomePhoto';
+import { createClient } from '@/lib/supabase/client';
+import { evaluateCommute } from '@/lib/commute';
+import { useCommuteObserver } from '@/lib/useCommuteObserver';
+import { homeIdentity } from '@/lib/homePresentation';
+import { formatHomePrice } from '@/lib/homeDisplay';
+import { isArchivedStatus } from '@/lib/constants';
+import { buildTourPreparation, preparationHeadline } from '@/lib/tourPreparation';
+import { operationFor, runTourOperation } from '@/lib/tourStartFlow';
+import './touring.css';
+
+const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap';
+const PHONE_NOTE = 'Put your phone away and enjoy the visit. You can tell us what you thought afterward.';
+
+function TouringRoot({ children }) {
+  return (
+    <>
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link rel="stylesheet" href={FONT_HREF} precedence="default" />
+      <div className="tx tx-page">{children}</div>
+    </>
+  );
+}
+
+function BackLink() {
+  return <Link href="/homes" className="tx-back"><ArrowLeft size={16} aria-hidden="true" />My homes</Link>;
+}
+
+export function TourUnavailable() {
+  return (
+    <TouringRoot>
+      <main className="tx-main is-narrow">
+        <BackLink />
+        <h1 className="tx-title">This home isn’t available.</h1>
+        <p className="tx-lead">It may have been removed from your homes, or you may no longer have access to it.</p>
+        <Link href="/homes" className="tx-button is-secondary">Back to my homes</Link>
+      </main>
+    </TouringRoot>
+  );
+}
+
+function PreparationList({ preparation, headingLevel = 'h2' }) {
+  const H = headingLevel;
+  if (preparation.status === 'no_priorities') {
+    return (
+      <div className="tx-empty">
+        <p className="tx-empty-title">Tell us what matters to you first.</p>
+        <p>Once you’ve set your priorities, we’ll point out what’s worth a closer look in person.</p>
+        <Link href="/search" className="tx-inline-link">Set my priorities</Link>
+      </div>
+    );
+  }
+  if (preparation.status === 'complete') {
+    return (
+      <div className="tx-empty">
+        <p className="tx-empty-title">You already know a lot about this home.</p>
+        <p>Nothing that matters to you is still unknown. Enjoy seeing it in person.</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      {preparation.must.length > 0 && (
+        <section className="tx-section" aria-labelledby="tx-must">
+          <H id="tx-must" className="tx-section-title">Your Must Haves</H>
+          <ul role="list" className="tx-must-list">
+            {preparation.must.map((item) => (
+              <li key={item.key}><p className="tx-item-label">{item.label}</p><p className="tx-item-hint">{item.hint}</p></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {preparation.important.length > 0 && (
+        <section className="tx-section" aria-labelledby="tx-important">
+          <H id="tx-important" className="tx-section-title">Also worth noticing <span>· Important to you</span></H>
+          <ul role="list" className="tx-important-list">
+            {preparation.important.map((item) => (
+              <li key={item.key}><strong>{item.label}</strong> — {item.hint}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+// `client` is for the development preview only (/dev/touring); the app uses the browser Supabase client.
+export default function BeforeYourVisit({ home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true, client: previewClient = null }) {
+  const client = useMemo(() => previewClient || createClient(), [previewClient]);
+  const [record, setRecord] = useState(initialRecord);
+  const [busy, setBusy] = useState(null); // 'start' | 'cancel' | null
+  const [pending, setPending] = useState(null);
+  const [notice, setNotice] = useState(null); // { tone, text, retryActive }
+  const [unavailable, setUnavailable] = useState(false);
+  const headingRef = useRef(null);
+  const shownState = useRef(null);
+
+  const { setRef: commuteRef, getState: getCommuteState } = useCommuteObserver(home, commuteDestinations);
+  const commuteEvaluation = evaluateCommute(commuteDestinations, getCommuteState);
+  const preparation = useMemo(() => buildTourPreparation(home, priorities, commuteEvaluation), [home, priorities, commuteEvaluation]);
+  const identity = homeIdentity(home, priorities);
+  const price = formatHomePrice(home.price, priorities?.searchType);
+  const archived = isArchivedStatus(home.status);
+  const touring = Boolean(record?.tourStartedAt) && !record?.reflectedAt && !archived;
+
+  // Move focus to the new heading when the state changes (not on first load).
+  // (Compares with the state last shown, so a double-run effect in
+  // development never focuses on first load.)
+  useEffect(() => {
+    if (shownState.current !== null && shownState.current !== touring) headingRef.current?.focus();
+    shownState.current = touring;
+  }, [touring]);
+
+  async function act(active) {
+    if (busy) return; // duplicate taps while a request is in flight do nothing
+    const operation = operationFor(record, active, pending);
+    setBusy(active ? 'start' : 'cancel');
+    setNotice(null);
+    const outcome = await runTourOperation(client, home.id, operation);
+    setBusy(null);
+    setPending(outcome.pending);
+    if (outcome.record || outcome.outcome === 'conflict') setRecord(outcome.record ?? record);
+    if (outcome.outcome === 'forbidden') { setUnavailable(true); return; }
+    if (outcome.outcome === 'uncertain') setNotice({ tone: 'error', text: outcome.message, retryActive: outcome.pending ? active : null });
+    else if (outcome.outcome === 'conflict' || outcome.outcome === 'archived') setNotice({ tone: 'info', text: outcome.message });
+  }
+
+  if (unavailable) return <TourUnavailable />;
+
+  const photo = (
+    <div className={`tx-photo${home.photoUrl ? '' : ' is-empty'}`}>
+      <HomePhoto src={home.photoUrl} alt={`${identity.accessible} photo`} />
+    </div>
+  );
+  const identityBlock = (
+    <div className="tx-identity">
+      <p className="tx-identity-name">{identity.primary}</p>
+      <p className="tx-identity-meta">{[identity.supporting, price, preparation.match?.pct != null ? `${preparation.match.pct}% Match` : null].filter(Boolean).join(' · ')}</p>
+    </div>
+  );
+  const status = notice && (
+    <p className={`tx-notice is-${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>
+      {notice.text}
+      {notice.retryActive != null && <button type="button" className="tx-notice-action" onClick={() => act(notice.retryActive)} disabled={Boolean(busy)}>Try again</button>}
+    </p>
+  );
+  const recordsDown = !recordsAvailable && (
+    <p className="tx-notice is-info" role="status">Tour tracking isn’t available right now. You can still read what’s worth a closer look.</p>
+  );
+
+  return (
+    <TouringRoot>
+      <main className="tx-main" ref={commuteRef}>
+        <BackLink />
+        <div className="tx-layout">
+          <div className="tx-aside">
+            {photo}
+            {identityBlock}
+          </div>
+          <div className="tx-content">
+            {touring ? (
+              <>
+                <p className="tx-eyebrow">Touring {identity.primary}</p>
+                <h1 className="tx-title" ref={headingRef} tabIndex={-1}>Enjoy your visit.</h1>
+                <p className="tx-lead">{PHONE_NOTE}</p>
+                {preparation.status === 'ready' && (
+                  <div className="tx-started-summary">
+                    <p className="tx-section-title">Worth a closer look</p>
+                    <p>{preparationHeadline(preparation).join(' · ')}</p>
+                  </div>
+                )}
+                {status}
+                <div className="tx-actions">
+                  <Link href="/homes" className="tx-button is-secondary">Back to my homes</Link>
+                </div>
+                <p className="tx-cancel">
+                  Not touring after all?{' '}
+                  <button type="button" className="tx-text-button" onClick={() => act(false)} disabled={Boolean(busy)} aria-busy={busy === 'cancel' ? 'true' : undefined}>
+                    {busy === 'cancel' ? 'Cancelling…' : 'Cancel tour'}
+                  </button>
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="tx-eyebrow">Before your visit</p>
+                <h1 className="tx-title" ref={headingRef} tabIndex={-1}>Worth a closer look.</h1>
+                {preparation.status === 'ready' && <p className="tx-lead">There are a few things we still don’t know about this home that matter to you.</p>}
+                <PreparationList preparation={preparation} />
+                {preparation.listingGaps.length > 0 && (
+                  <p className="tx-gaps">
+                    Some listing details aren’t on file yet ({preparation.listingGaps.join(', ')}).{' '}
+                    <Link href={`/homes/${encodeURIComponent(home.id)}`} className="tx-inline-link">Open Home Facts</Link>
+                  </p>
+                )}
+                {recordsDown}
+                {status}
+                {archived ? (
+                  <p className="tx-notice is-info" role="status">This home is in your Archived list. <Link href="/homes?view=archived" className="tx-inline-link">Restore it</Link> to plan a visit.</p>
+                ) : recordsAvailable && (
+                  <div className="tx-actions">
+                    <button type="button" className="tx-button is-primary" onClick={() => act(true)} disabled={Boolean(busy)} aria-busy={busy === 'start' ? 'true' : undefined}>
+                      {busy === 'start' ? 'Starting…' : 'I’m starting my tour'}
+                    </button>
+                  </div>
+                )}
+                <p className="tx-phone-note"><Smartphone size={18} aria-hidden="true" /><span>{PHONE_NOTE}</span></p>
+              </>
+            )}
+          </div>
+        </div>
+      </main>
+    </TouringRoot>
+  );
+}
