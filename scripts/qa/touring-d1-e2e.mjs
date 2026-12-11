@@ -201,6 +201,48 @@ if (phase === 'on') {
     await tabA.close(); await tabB.close();
   });
 
+  await check('race: an older replay read that lands after a newer broadcast does not overwrite it', async () => {
+    const ownerContext = await contextFor('owner');
+    // Start from "not touring".
+    if (tourRow()?.started) psql(`update public.home_tour_reflections set tour_started_at = null where home_id = '${HOME}' and user_id = '${OWNER}'`);
+    const before = tourRow().revision;
+    const tabB = await open('owner', '/homes', { context: ownerContext });
+    await waitFor(async () => (await stripOf(tabB)) === 'want', `tab B strip ${await stripOf(tabB)}`);
+    await tabB.locator('.tx-strip-action', { hasText: 'Get ready for your visit' }).click();
+    await tabB.waitForURL(/\/tour\//);
+    await tabB.getByRole('heading', { name: 'Worth a closer look.' }).waitFor();
+    // Hold tab B's next browser read of the tour table: fetch it now (the
+    // database still says "not touring", revision `before`), answer later.
+    let release; const gate = new Promise((r) => { release = r; });
+    let held; const intercepted = new Promise((r) => { held = r; });
+    await tabB.route(/\/rest\/v1\/home_tour_reflections/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      held(body);
+      await gate;
+      await route.fulfill({ response, body });
+    }, { times: 1 });
+    try {
+    await tabB.goBack(); await tabB.waitForURL(/\/homes/);         // 1. replay read begins
+    const staleBody = await intercepted;
+    const staleRow = JSON.parse(staleBody).find((row) => row.home_id === HOME);
+    assert(staleRow && staleRow.revision === before && staleRow.tour_started_at === null, `the held read is the older state: ${JSON.stringify(staleRow && { revision: staleRow.revision, started: staleRow.tour_started_at })} (expected revision ${before}, not started)`);
+    const tabA = await open('owner', `/tour/${HOME}`, { context: ownerContext });
+    await tabA.getByRole('button', { name: 'I’m starting my tour' }).click();          // 2. newer revision broadcast
+    await tabA.getByRole('heading', { name: 'Enjoy your visit.' }).waitFor();
+    assert(tourRow().revision === before + 1, 'tab A wrote the newer revision');
+    await waitFor(async () => (await stripOf(tabB)) === 'started', 'tab B adopted the broadcast');
+    release();                                                                         // 3. the older read completes
+    await tabB.waitForTimeout(1500);
+    assert((await stripOf(tabB)) === 'started', `4. tab B must still show the newer state, shows ${await stripOf(tabB)}`);
+    await tabA.close();
+    } finally {
+      release(); await tabB.close();
+      // Leave the owner not touring for the checks that follow.
+      psql(`update public.home_tour_reflections set tour_started_at = null where home_id = '${HOME}' and user_id = '${OWNER}'`);
+    }
+  });
+
   await check('the co-buyer has their own record; the owner’s stays private', async () => {
     const co = await open('coBuyer', `/tour/${HOME}`);
     await co.getByRole('heading', { name: 'Worth a closer look.' }).waitFor();

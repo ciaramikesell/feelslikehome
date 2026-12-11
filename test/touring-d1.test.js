@@ -331,5 +331,110 @@ test('freshness: no polling, no stored copy; one re-read only for a replay; writ
   assert.match(visit, /if \(outcome\.record\) broadcastTourRecord\(userId, home\.id, outcome\.record\);/);
   assert.doesNotMatch(visit, /router\.refresh/);
   const board = read('src/components/HomesBoard.jsx');
-  assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, tourHomeIds\)/);
+  assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, searchId, tourHomeIds\)/);
+});
+
+/* --------------------------- ordering of tour records --------------------------- */
+
+const F = await import('../src/lib/tourRecordFreshness.js');
+const rec = (revision, started = true) => ({ tourStartedAt: started ? `2026-12-11T1${revision}:00:00Z` : null, reflectedAt: null, revision });
+const shown = (state, ids = ['h1']) => F.visibleTourRecords(state, ids);
+
+test('ordering: a replay read that began before a newer broadcast never overwrites it', () => {
+  let state = F.createTourRecordState('u1|s1', { h1: rec(2, false) }, 1);
+  const token = F.beginTourRead(state, ['h1'], 2);               // 1. replay read begins
+  state = F.applyLocalRecord(state, 'h1', rec(3), 3);            // 2. revision 3 by BroadcastChannel
+  state = F.applyDatabaseRead(state, token, new Map([['h1', rec(2, false)]]), 4); // 3. revision 2 completes later
+  assert.equal(shown(state).h1.revision, 3);                     // 4. still revision 3
+  assert.ok(shown(state).h1.tourStartedAt);
+  // The same read reporting "no row" cannot remove what arrived after it began.
+  state = F.applyDatabaseRead(state, token, new Map(), 5);
+  assert.equal(shown(state).h1.revision, 3);
+});
+
+test('ordering: an older server payload after a newer local update keeps the newer record', () => {
+  let state = F.createTourRecordState('u1|s1', { h1: rec(1) }, 1);
+  state = F.applyLocalRecord(state, 'h1', rec(2, false), 2);     // this page's cancel
+  state = F.applyServerSnapshot(state, 'u1|s1', { h1: rec(1) }, ['h1'], 3);
+  assert.equal(shown(state).h1.revision, 2);
+  // A payload without the row (age unknown) does not undo a local write either.
+  state = F.applyServerSnapshot(state, 'u1|s1', {}, ['h1'], 4);
+  assert.equal(shown(state).h1.revision, 2);
+  // An older broadcast or write answer arriving late is ignored too.
+  state = F.applyLocalRecord(state, 'h1', rec(1), 5);
+  assert.equal(shown(state).h1.revision, 2);
+});
+
+test('ordering: a genuinely newer read or payload replaces older state', () => {
+  let state = F.createTourRecordState('u1|s1', { h1: rec(2) }, 1);
+  const token = F.beginTourRead(state, ['h1'], 2);
+  state = F.applyDatabaseRead(state, token, { h1: rec(4, false) }, 3);
+  assert.equal(shown(state).h1.revision, 4);
+  state = F.applyServerSnapshot(state, 'u1|s1', { h1: rec(5) }, ['h1'], 4);
+  assert.equal(shown(state).h1.revision, 5);
+  state = F.applyLocalRecord(state, 'h1', rec(6, false), 5);
+  assert.equal(shown(state).h1.revision, 6);
+});
+
+test('ordering: a removed record clears safely', () => {
+  // Learned from the database, then a later read no longer finds it: cleared.
+  let state = F.createTourRecordState('u1|s1', { h1: rec(2), h2: rec(1) }, 1);
+  let token = F.beginTourRead(state, ['h1', 'h2'], 2);
+  state = F.applyDatabaseRead(state, token, { h2: rec(1) }, 3);
+  assert.deepEqual(Object.keys(shown(state, ['h1', 'h2'])), ['h2']);
+  // Learned locally, then a read that began afterwards finds nothing: cleared.
+  state = F.applyLocalRecord(state, 'h1', rec(3), 4);
+  token = F.beginTourRead(state, ['h1', 'h2'], 5);
+  state = F.applyDatabaseRead(state, token, { h2: rec(1) }, 6);
+  assert.equal(shown(state, ['h1']).h1, undefined);
+  // A server payload clears records it learned from the database…
+  state = F.applyServerSnapshot(state, 'u1|s1', {}, ['h1', 'h2'], 7);
+  assert.deepEqual(shown(state, ['h1', 'h2']), {});
+  // …and a home that leaves the list leaves the state with it.
+  state = F.applyLocalRecord(F.createTourRecordState('u1|s1', {}, 8), 'h3', rec(1), 9);
+  state = F.applyServerSnapshot(state, 'u1|s1', {}, ['h1'], 10);
+  assert.deepEqual(state.entries, {});
+});
+
+test('ordering: switching user or search keeps nothing from the other context', () => {
+  let state = F.createTourRecordState('u1|s1', { h1: rec(4) }, 1);
+  const lateToken = F.beginTourRead(state, ['h1'], 2);
+  state = F.applyServerSnapshot(state, 'u2|s1', { h9: rec(1) }, ['h9'], 3);   // another user
+  assert.deepEqual(shown(state, ['h1', 'h9']), { h9: rec(1) });
+  state = F.applyDatabaseRead(state, lateToken, { h1: rec(5) }, 4);           // u1's late read lands
+  assert.deepEqual(shown(state, ['h1', 'h9']), { h9: rec(1) }, 'ignored');
+  state = F.applyServerSnapshot(state, 'u2|s2', {}, ['h1'], 5);               // another search
+  assert.deepEqual(shown(state, ['h1', 'h9']), {});
+  // Same home id in a new context starts from that context's snapshot, even with a lower revision.
+  state = F.applyServerSnapshot(state, 'u1|s1', { h1: rec(1) }, ['h1'], 6);
+  assert.equal(shown(state).h1.revision, 1);
+});
+
+test('ordering: fresh renders and Back / Forward replays are still told apart', () => {
+  assert.equal(F.isReplayedRender('render-order-1'), false);
+  assert.equal(F.isReplayedRender('render-order-1'), true);
+  let state = F.createTourRecordState('u1|s1', { h1: rec(1) }, 1);
+  // A fresh render's payload (newer) replaces; a replayed (older) one does not.
+  state = F.applyServerSnapshot(state, 'u1|s1', { h1: rec(2, false) }, ['h1'], 2);
+  assert.equal(shown(state).h1.revision, 2);
+  state = F.applyServerSnapshot(state, 'u1|s1', { h1: rec(1) }, ['h1'], 3);
+  assert.equal(shown(state).h1.revision, 2);
+  const seqs = [F.nextTourSequence(), F.nextTourSequence()];
+  assert.ok(seqs[1] > seqs[0], 'the logical clock only moves forward');
+});
+
+test('ordering: both views use the one shared rule; flag off does nothing', () => {
+  const sync = read('src/lib/tourRecordSync.js');
+  assert.match(sync, /applyDatabaseRead\(current, token, fresh, seq\)/);
+  assert.match(sync, /applyServerSnapshot\(current, context, snapshot, ids\.current, seq\)/);
+  assert.match(sync, /applyLocalRecord\(current, homeId, record, seq\)/);
+  assert.match(sync, /context: touring && userId && searchId \? `\$\{userId\}\|\$\{searchId\}` : null/);
+  assert.match(sync, /useTourRecordBroadcasts\(context \? userId : null/);
+  assert.match(sync, /useReplayReconcile\(context \? renderId : null/);
+  const visit = read('src/components/touring/BeforeYourVisit.jsx');
+  assert.match(visit, /useTourRecordState\(\{/);
+  assert.match(visit, /if \(outcome\.record\) applyLocal\(home\.id, outcome\.record\);/);
+  assert.doesNotMatch(visit, /setRecord\(/);
+  const board = read('src/components/HomesBoard.jsx');
+  assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, searchId, tourHomeIds\)/);
 });

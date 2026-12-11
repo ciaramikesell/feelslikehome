@@ -15,11 +15,18 @@
 //      of that user adopt it when its revision is newer.
 // Another device is picked up by the next navigation; a write from a stale
 // view is still answered by the database's compare-and-swap (conflict).
-import { useCallback, useEffect, useRef, useState } from 'react';
+//
+// All of these answer in any order. Which one is shown is decided by one rule
+// (src/lib/tourRecordFreshness.js): a higher revision wins regardless of
+// arrival order, and a record disappears only when a database read that began
+// after we learned of it no longer finds it. Nothing is persisted.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { loadTourRecords } from '@/lib/supabase/tourReflections';
-
-import { isNewerRecord, isReplayedRender, revisionOf } from '@/lib/tourRecordFreshness';
+import {
+  applyDatabaseRead, applyLocalRecord, applyServerSnapshot, beginTourRead, createTourRecordState, isNewerRecord, isReplayedRender,
+  nextTourSequence, revisionOf, visibleTourRecords,
+} from '@/lib/tourRecordFreshness';
 
 export { isNewerRecord, isReplayedRender };
 const CHANNEL = 'flh-tour-records';
@@ -31,7 +38,7 @@ export function broadcastTourRecord(userId, homeId, record) {
   channel.close();
 }
 
-export function useTourRecordBroadcasts(userId, onRecord) {
+function useTourRecordBroadcasts(userId, onRecord) {
   const handler = useRef(onRecord);
   handler.current = onRecord;
   useEffect(() => {
@@ -47,7 +54,7 @@ export function useTourRecordBroadcasts(userId, onRecord) {
 
 // Runs `reconcile` once per mounted view when its props are a replay
 // (React's development double-mount does not count as a replay).
-export function useReplayReconcile(renderId, reconcile) {
+function useReplayReconcile(renderId, reconcile) {
   const checked = useRef(false);
   const latest = useRef(reconcile);
   latest.current = reconcile;
@@ -58,33 +65,54 @@ export function useReplayReconcile(renderId, reconcile) {
   }, [renderId]);
 }
 
-// Saved Homes: the server's records, kept current by replays and broadcasts.
-// Records are { [homeId]: { tourStartedAt, reflectedAt, revision } } | null.
-export function useTourRecords(touring, userId, homeIds) {
-  const initial = touring?.records ?? null;
-  const [records, setRecords] = useState(initial);
-  // A new server render replaces local state wholesale.
-  useEffect(() => { setRecords(initial); }, [initial]);
-  const merge = useCallback((homeId, record) => {
-    setRecords((current) => (current && isNewerRecord(record, current[homeId]) ? { ...current, [homeId]: record } : current));
-  }, []);
-  useTourRecordBroadcasts(touring ? userId : null, merge);
+// The caller's tour records for `homeIds`, ordered by tourRecordFreshness.js.
+//   context    `${userId}|${searchId}` (null: off — returns null, does nothing)
+//   snapshot   the server's records ({ homeId: record } or Map)
+//   renderId   the server render's id (Back / Forward replay detection)
+//   available  whether the server could read the table (no re-read if not)
+//   load       (client, homeIds) => Promise<Map<homeId, record>>
+// Returns { records, applyLocal(homeId, record) }.
+export function useTourRecordState({ context, userId, snapshot, renderId, available, homeIds, load, client = null }) {
+  const [state, setState] = useState(() => (context ? createTourRecordState(context, snapshot, nextTourSequence()) : null));
   const ids = useRef(homeIds);
   ids.current = homeIds;
-  useReplayReconcile(touring?.renderId, () => {
-    if (!touring?.available || !userId) return;
-    loadTourRecords(createClient(), userId, ids.current).then((fresh) => {
-      setRecords((current) => {
-        if (!current) return current;
-        const next = {};
-        // The database is the truth: a record that no longer exists is gone.
-        for (const id of ids.current) {
-          const record = fresh.get(id);
-          if (record) next[id] = { tourStartedAt: record.tourStartedAt, reflectedAt: record.reflectedAt, revision: record.revision };
-        }
-        return next;
-      });
-    }).catch(() => { /* keep what the render showed; nothing is claimed */ });
+  // A new server payload, or another context, for this mounted view.
+  useEffect(() => {
+    const seq = nextTourSequence();
+    setState((current) => (context ? applyServerSnapshot(current, context, snapshot, ids.current, seq) : null));
+  }, [context, snapshot]);
+  const applyLocal = useCallback((homeId, record) => {
+    const seq = nextTourSequence();
+    setState((current) => applyLocalRecord(current, homeId, record, seq));
+  }, []);
+  useTourRecordBroadcasts(context ? userId : null, (homeId, record) => {
+    if (ids.current.includes(homeId)) applyLocal(homeId, record);
+  });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useReplayReconcile(context ? renderId : null, () => {
+    if (!available || !userId || !stateRef.current) return;
+    const token = beginTourRead(stateRef.current, ids.current, nextTourSequence());
+    load(client || createClient(), token.scope).then((fresh) => {
+      const seq = nextTourSequence();
+      setState((current) => applyDatabaseRead(current, token, fresh, seq));
+    }).catch(() => { /* keep what is shown; nothing is claimed */ });
+  });
+  const records = useMemo(() => visibleTourRecords(state, homeIds), [state, homeIds]);
+  return { records, applyLocal };
+}
+
+const boardRecord = (record) => ({ tourStartedAt: record.tourStartedAt ?? null, reflectedAt: record.reflectedAt ?? null, revision: revisionOf(record) });
+
+// Saved Homes: { [homeId]: { tourStartedAt, reflectedAt, revision } } | null.
+export function useTourRecords(touring, userId, searchId, homeIds) {
+  const load = useCallback(async (client, scope) => {
+    const fresh = await loadTourRecords(client, userId, scope);
+    return new Map([...fresh].map(([homeId, record]) => [homeId, boardRecord(record)]));
+  }, [userId]);
+  const { records } = useTourRecordState({
+    context: touring && userId && searchId ? `${userId}|${searchId}` : null,
+    userId, snapshot: touring?.records ?? null, renderId: touring?.renderId, available: touring?.available, homeIds, load,
   });
   return records;
 }

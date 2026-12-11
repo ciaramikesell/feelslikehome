@@ -1,4 +1,24 @@
 // The Touring Experience (D1): pure helpers for src/lib/tourRecordSync.js.
+//
+// A view's tour records can be told about the same row by several sources
+// that answer in any order: the server render, a re-read after Back / Forward,
+// another tab's broadcast and this view's own write. One rule orders them all:
+//
+// - A present record replaces the shown one only with a HIGHER revision. The
+//   database guard increments `revision` on every write and never reuses one
+//   for a row, so the higher revision is the later truth, whichever response
+//   happened to arrive last.
+// - Absence ("no row") carries no revision, so it is ordered by time instead.
+//   Every piece of knowledge is stamped with a local sequence number when it
+//   is applied. A database read that BEGAN after we learned something may
+//   remove it (the row is genuinely gone); a read that began earlier may not.
+//   A server render's start is unknown here, so its absences only remove
+//   records we learned from the database, never a newer local write or
+//   broadcast. Those are cleared by the next re-read, a fresh render, or the
+//   home leaving the list.
+// - State belongs to one context (user + search). A different context starts
+//   from its own snapshot, and a read that began in another context is
+//   ignored when it lands.
 
 const seenRenders = new Set();
 
@@ -14,3 +34,77 @@ export function isReplayedRender(renderId) {
 export const revisionOf = (record) => Number(record?.revision) || 0;
 // Revisions only grow (the database guard), so a newer one is the later truth.
 export const isNewerRecord = (next, current) => revisionOf(next) > revisionOf(current);
+
+let sequence = 0;
+// A tab-wide logical clock (not persisted): stamps knowledge and read starts.
+export const nextTourSequence = () => { sequence += 1; return sequence; };
+
+const SOURCE_DB = 'db';       // a server render or a database read
+const SOURCE_LOCAL = 'local'; // this view's write or another tab's broadcast
+
+const toMap = (records) => (records instanceof Map ? records : new Map(Object.entries(records || {})));
+
+// A fresh state for a context from the server's snapshot.
+export function createTourRecordState(context, snapshot, seq = 0) {
+  const entries = {};
+  for (const [homeId, record] of toMap(snapshot)) if (record) entries[homeId] = { record, seenAt: seq, source: SOURCE_DB };
+  return { context, entries };
+}
+
+// A server payload (fresh render or a newer layout render) for `context`.
+export function applyServerSnapshot(state, context, snapshot, homeIds, seq) {
+  if (!state || state.context !== context) return createTourRecordState(context, snapshot, seq);
+  const incoming = toMap(snapshot);
+  const scope = new Set(homeIds || []);
+  const entries = {};
+  for (const [homeId, entry] of Object.entries(state.entries)) {
+    if (!scope.has(homeId)) continue; // the home left this list
+    const next = incoming.get(homeId);
+    if (next) entries[homeId] = isNewerRecord(next, entry.record) ? { record: next, seenAt: seq, source: SOURCE_DB } : entry;
+    else if (entry.source === SOURCE_LOCAL) entries[homeId] = entry; // never undone by a payload of unknown age
+  }
+  for (const [homeId, next] of incoming) {
+    if (next && !entries[homeId] && scope.has(homeId)) entries[homeId] = { record: next, seenAt: seq, source: SOURCE_DB };
+  }
+  return { context, entries };
+}
+
+// This view's own write result, or another tab's broadcast.
+export function applyLocalRecord(state, homeId, record, seq) {
+  if (!state || !homeId || !record) return state;
+  const current = state.entries[homeId];
+  if (current && !isNewerRecord(record, current.record)) return state;
+  return { ...state, entries: { ...state.entries, [homeId]: { record, seenAt: seq, source: SOURCE_LOCAL } } };
+}
+
+// Call when a database read starts; pass the token to applyDatabaseRead.
+export function beginTourRead(state, homeIds, seq) {
+  return { context: state?.context ?? null, scope: [...new Set(homeIds || [])], startedAt: seq };
+}
+
+// A database read (Map or object of homeId → record) for token.scope.
+export function applyDatabaseRead(state, token, fetched, seq) {
+  if (!state || !token || token.context !== state.context) return state; // another context's read
+  const rows = toMap(fetched);
+  const entries = { ...state.entries };
+  let changed = false;
+  for (const homeId of token.scope) {
+    const current = entries[homeId];
+    const next = rows.get(homeId);
+    if (next) {
+      if (!current || isNewerRecord(next, current.record)) { entries[homeId] = { record: next, seenAt: seq, source: SOURCE_DB }; changed = true; }
+    } else if (current && current.seenAt <= token.startedAt) {
+      delete entries[homeId]; // gone in a read that began after we learned it
+      changed = true;
+    }
+  }
+  return changed ? { ...state, entries } : state;
+}
+
+// { [homeId]: record } for the homes currently shown.
+export function visibleTourRecords(state, homeIds) {
+  if (!state) return null;
+  const out = {};
+  for (const homeId of homeIds || []) if (state.entries[homeId]) out[homeId] = state.entries[homeId].record;
+  return out;
+}

@@ -451,7 +451,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   // The caller's own tour records, kept current after Back / Forward and
   // across this browser's tabs (src/lib/tourRecordSync.js).
   const tourHomeIds = useMemo(() => homes.map((home) => home.id), [homes]);
-  const liveTourRecords = useTourRecords(touringBoard ? touring : null, userId, tourHomeIds);
+  const liveTourRecords = useTourRecords(touringBoard ? touring : null, userId, searchId, tourHomeIds);
   const tourRecords = touringBoard ? (liveTourRecords || {}) : null;
   const setHomes = workspace?.setHomes ?? setLocalHomes;
   // Always render from the latest server-authorized criteria. Keeping the first

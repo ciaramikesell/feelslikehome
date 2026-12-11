@@ -9,7 +9,7 @@
 // Toured, no Favorite, no Match change, no location, no reminder in D1.
 // The reflection journey ("I've already toured this home", "Share your
 // impressions") belongs to D2 and is not offered here.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Smartphone } from 'lucide-react';
 import HomePhoto from '@/components/HomePhoto';
@@ -22,7 +22,7 @@ import { isArchivedStatus } from '@/lib/constants';
 import { buildTourPreparation, preparationHeadline } from '@/lib/tourPreparation';
 import { operationFor, runTourOperation } from '@/lib/tourStartFlow';
 import { loadTourRecord } from '@/lib/supabase/tourReflections';
-import { broadcastTourRecord, isNewerRecord, useReplayReconcile, useTourRecordBroadcasts } from '@/lib/tourRecordSync';
+import { broadcastTourRecord, useTourRecordState } from '@/lib/tourRecordSync';
 import './touring.css';
 
 const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap';
@@ -111,16 +111,19 @@ function PreparationList({ preparation, headingLevel = 'h2' }) {
 // `client` is for the development preview only (/dev/touring); the app uses the browser Supabase client.
 export default function BeforeYourVisit({ home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true, userId = null, renderId = null, client: previewClient = null }) {
   const client = useMemo(() => previewClient || createClient(), [previewClient]);
-  const [record, setRecord] = useState(initialRecord);
-  // Back / Forward replays this page's earlier render: re-read the caller's
-  // own record once. Another tab of this browser posts its writes. Either way
-  // only a newer revision replaces what is shown (src/lib/tourRecordSync.js).
-  const adopt = (next) => setRecord((current) => (isNewerRecord(next, current) ? { ...(current || {}), ...next } : current));
-  useReplayReconcile(renderId, () => {
-    if (!recordsAvailable || !userId) return;
-    loadTourRecord(client, userId, home.id).then((fresh) => { if (fresh) adopt(fresh); }).catch(() => {});
+  // The caller's own record, ordered with every other source (server render,
+  // Back / Forward re-read, other tabs, this page's writes) by revision; see
+  // src/lib/tourRecordFreshness.js.
+  const homeIds = useMemo(() => [home.id], [home.id]);
+  const snapshot = useMemo(() => (initialRecord ? { [home.id]: initialRecord } : {}), [home.id, initialRecord]);
+  const loadOwn = useCallback(async (readClient, scope) => {
+    const record = await loadTourRecord(readClient, userId, home.id);
+    return new Map(record && scope.includes(home.id) ? [[home.id, record]] : []);
+  }, [userId, home.id]);
+  const { records, applyLocal } = useTourRecordState({
+    context: `${userId ?? 'preview'}|${home.id}`, userId, snapshot, renderId, available: recordsAvailable, homeIds, load: loadOwn, client,
   });
-  useTourRecordBroadcasts(userId, (homeId, next) => { if (homeId === home.id) adopt(next); });
+  const record = records?.[home.id] ?? null;
   const [busy, setBusy] = useState(null); // 'start' | 'cancel' | null
   const [pending, setPending] = useState(null);
   const [notice, setNotice] = useState(null); // { tone, text, retryActive }
@@ -152,7 +155,8 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
     const outcome = await runTourOperation(client, home.id, operation);
     setBusy(null);
     setPending(outcome.pending);
-    if (outcome.record || outcome.outcome === 'conflict') setRecord(outcome.record ?? record);
+    // A definite answer is the database's row; it wins only if no newer one arrived meanwhile.
+    if (outcome.record) applyLocal(home.id, outcome.record);
     // Tell this browser's other open views (Saved Homes, this page) the result.
     if (outcome.record) broadcastTourRecord(userId, home.id, outcome.record);
     if (outcome.outcome === 'forbidden') { setUnavailable(true); return; }

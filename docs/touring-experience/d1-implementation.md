@@ -163,6 +163,25 @@ a start and a reopened page showed the pre-start state.
   stale view is answered by the database's compare-and-swap (conflict, then
   the current state).
 
+**Ordering (final synchronization review).** A replay re-read is
+asynchronous, so a newer broadcast can arrive while it is in flight. Neither
+the board nor Before Your Visit replaces its records wholesale any more: both
+go through `useTourRecordState` (`tourRecordSync.js`), a small reducer in
+`tourRecordFreshness.js`:
+- a present record replaces what is held only when its `revision` is higher
+  (equal or older is ignored), whether it comes from a re-read, a server
+  render or a broadcast;
+- each held record is stamped with the local sequence number at which it was
+  learned. A re-read takes a token when it *starts*; if the database no longer
+  returns a record, the record is removed only when it was learned before that
+  token (a broadcast that arrives mid-read survives). A server render, whose
+  read time is unknown, removes only records that came from the database and
+  never one learned locally after a write;
+- state belongs to one user + search (`userId|searchId`); a change of either
+  starts over from the new server payload, and a read that began under the
+  previous context is discarded. Homes that leave the list are dropped;
+- nothing is persisted and nothing polls; the flag-off board never mounts it.
+
 ### Home Profile
 With the flag on, "Before your visit" replaces the "My touring guide"
 placeholder and lists up to three of the buyer's **own** Want to Tour homes
@@ -192,6 +211,12 @@ placeholder and lists up to three of the buyer's **own** Want to Tour homes
 - A Saved Homes page left open on **another device** updates on its next
   navigation, not live (no polling by design). Any write from it is answered
   by the database's compare-and-swap.
+- A record that disappears from a fresh server render after this tab learned
+  it from its own write or a broadcast stays shown until the next re-read
+  (Back / Forward), the next fresh render that is newer, or the home leaving
+  the list — the server render's read time is unknown, so it cannot prove it
+  is newer than the local write. Records cannot currently be deleted by the
+  app's own D1 actions; this covers account/property deletion only.
 - The Home Profile section is verified with the development preview and
   source tests only: `/profile` requires `FLH_HOME_DISCOVERY_V9`, which was not
   enabled even locally.
@@ -207,9 +232,9 @@ placeholder and lists up to three of the buyer's **own** Want to Tour homes
 | Suite | Command | Result |
 |---|---|---|
 | Database and privacy (real Postgres sessions) | `FLH_TEST_PGHOST=… FLH_TEST_PGPORT=… node --test test/touring-reflections-db.test.js test/touring-reflections-check-db.test.js` | 26 passed |
-| Unit and source | `node --test test/touring-d1.test.js` | 21 passed |
-| Whole suite with Postgres | `FLH_TEST_PGHOST=… npm test` | 1969 tests: 1967 passed, 0 failed, 2 skipped (pre-existing: no captured RentCast fixtures). Without Postgres: 1634 passed, 335 skipped (database files), 0 failed |
-| **Authenticated, real Postgres** | `scripts/qa/touring-d1-e2e.mjs <standin.json> on` / `off` | flag on 15 passed; flag off 4 passed |
+| Unit and source | `node --test test/touring-d1.test.js` | 28 passed (7 ordering tests) |
+| Whole suite with Postgres | `FLH_TEST_PGHOST=… npm test` | 1976 tests: 1974 passed, 0 failed, 2 skipped (pre-existing: no captured RentCast fixtures). Without Postgres: 1641 passed, 335 skipped (database files), 0 failed |
+| **Authenticated, real Postgres** | `scripts/qa/touring-d1-e2e.mjs <standin.json> on` / `off` | flag on 16 passed (incl. the held-read race); flag off 4 passed |
 | Browser (development preview) | `node scripts/visual/touring-e2e.mjs <baseUrl>` | 17 passed |
 | Screenshots | `node scripts/visual/touring-screens.mjs <baseUrl> <outDir>` | 320 / 375 / 390 / 430 / 768 / 1280 / 1440 px |
 
@@ -231,7 +256,9 @@ RLS, grants, triggers and the D1 functions). It covers: Want to Tour through
 the existing card action and the personal view; the real Before Your Visit
 route; `start_home_tour` persisted with `home_member_state` unchanged; the
 card after returning by link and by Back / Forward; reload; cancel; a second
-tab updating live; a second device producing a conflict instead of an
+tab updating live; a replay re-read held in flight (request intercepted)
+while another tab starts the tour, then released with the older row — the
+board keeps the newer state; a second device producing a conflict instead of an
 overwrite; the co-buyer's own list; a co-buyer with an empty document (intent
 from the owner) seeing "Tell us what matters to you first."; listing-only
 unknowns; the Realtor and a rental search denied (the 404 page; HTTP 200 as for
