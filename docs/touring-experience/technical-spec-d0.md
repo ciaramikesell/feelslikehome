@@ -154,7 +154,7 @@ Read-only displays (no write): `CompareBoard.jsx`, `RealtorWorkspace.jsx`, the R
 | Emotional response | **new** `feeling`, `reflected_at`, `reflection_updated_at` | hms is Realtor-readable (D-8) |
 | Private notes | **new** `notes` | `homes.notes` is shared (D-7) |
 | Sharing | **new** `shared_with_user_id`, `share_feeling`, `share_notes` | Item-level, revocable, bound to one person (D-2) |
-| Concurrency | **new** `revision`, `last_op_id` | Compare-and-swap and lost-response recovery, as in `home_discovery_drafts` |
+| Concurrency | **new** `revision`, `applied_ops` | Database-enforced compare-and-swap on every write, and lost-response recovery that stays correct after later writes (§10.1) |
 
 ### `public.home_tour_reflections`: one editable record per participant per property (Requirement, D-1)
 
@@ -174,8 +174,8 @@ A home belongs to exactly one search, so `unique (home_id, user_id)` is one reco
 | `shared_with_user_id` | uuid null → `auth.users(id)` on delete set null | The specific co-buyer (or owner) shared with. Null = nothing shared |
 | `share_feeling` | boolean not null default false | |
 | `share_notes` | boolean not null default false | |
-| `revision` | integer not null default 1 | Bumped by trigger on every update |
-| `last_op_id` | uuid null | Client operation id of the last successful write |
+| `revision` | integer not null default 1 | Every update must set it to exactly `old.revision + 1`; the guard trigger rejects anything else (§10.1) |
+| `applied_ops` | jsonb not null default '[]', check `jsonb_array_length(applied_ops) <= 16` | Bounded ledger of the most recent function writes, each `{op, rev}` (the op id and the revision it produced). Written only by the two functions; never granted to clients (§10.1) |
 | `created_at`, `updated_at` | timestamptz | `set_updated_at` |
 
 **Constraints:**
@@ -186,8 +186,8 @@ A home belongs to exactly one search, so `unique (home_id, user_id)` is one reco
 **Indexes:** the unique index serves per-home reads. Add `(search_id, user_id)` for the board and `(search_id, shared_with_user_id) where shared_with_user_id is not null` for the projection.
 
 **Write surface (so lifecycle rules cannot be bypassed):**
-- Clients get **`select`** and a column-level **`update (share_feeling, share_notes, shared_with_user_id)`**.
-- There is no `insert`, no `delete`, and no update of any other column.
+- Clients get **`select`** and a column-level **`update (share_feeling, share_notes, shared_with_user_id, revision)`**. `revision` is in the grant only so that a sharing update can carry its compare-and-swap; the guard accepts nothing but `old.revision + 1` (§10.1).
+- There is no `insert`, no `delete`, and no update of any other column (`applied_ops` included).
 - `tour_started_at`, `feeling`, `notes` and the timestamps are written **only** by the two security-definer functions in §10. So a reflection can never change without its Favorite and Toured consequences.
 
 **Why not hms columns:** hms's select policy deliberately lets the search's Realtor read buyer rows, and three Realtor screens render them. Private columns there would need column revokes respected by every hms reader, or a Realtor policy change. Both are riskier than a separate own-only table.
@@ -204,14 +204,14 @@ All transitions are the **caller's own**. Nothing writes another participant's r
 |---|---|---|---|---|
 | L1 | Active, not WTT | Want to Tour | `hms.status = 'Want to Tour'` (existing personal save) | Strip "Get ready for your visit" |
 | L2 | WTT | Remove from tour list | `hms.status = 'Saved'` (existing `removeFromTour`). Cancels a pending reminder | Back to standard |
-| L3 | Any active | I'm starting my tour | `start_home_tour(home, op, true)`: `tour_started_at = now()`; repeat taps update the same row. Native: schedule one reminder (§8, D2) | Tour-started state. Strip "Touring today · Share your impressions" |
-| L3b | Tour started, not reflected | Cancel tour ("Not touring after all?") | `start_home_tour(home, op, false)`: `tour_started_at = null`. Cancels the reminder | Back to the previous strip |
+| L3 | Any active | I'm starting my tour | `start_home_tour(home, rev, op, true)`: `tour_started_at = now()`; repeat taps update the same row (each with the current `revision`). Native: schedule one reminder (§8, D2) | Tour-started state. Strip "Touring today · Share your impressions" |
+| L3b | Tour started, not reflected | Cancel tour ("Not touring after all?") | `start_home_tour(home, rev, op, false)`: `tour_started_at = null`. Cancels the reminder | Back to the previous strip |
 | L4 | Any active | I've already toured this home **(D2)** | None until the reflection is saved | Opens the reflection |
 | L5 | Any | Complete reflection **(D2)** | `complete_home_reflection` (§3.2, §10): one transaction | Outcome by feeling |
 | L6 | After a `not_home` outcome | Archive this home | Existing `archiveHome` (caller's hms only). Cancels the reminder | In the caller's Archived list only |
 | L7 | After a `not_home` outcome | Keep in my homes for now | None | Negative reflection preserved. Home stays active, under Toured |
 | L8 | Reflected | Edit reflection **(D2)** | `complete_home_reflection` with the current `revision` | Favorite per §3.2 |
-| L9 | Reflected | Change sharing **(D2)** | Column update of share fields (CAS on `revision`) | Never touches Favorite or Toured |
+| L9 | Reflected | Change sharing **(D2)** | Direct column update of the share fields that also sets `revision = expected + 1`; the guard enforces the compare-and-swap (§10.1) | Never touches Favorite or Toured |
 | L10 | Favorite | Remove from Favorites | `hms.is_favorite = false` (existing personal save) | Reflection untouched. Not restored later unless the feeling changes to `home` from something else |
 | L11 | Any active | Archive (with or without a tour) | Existing `archiveHome`. Cancels the reminder | Reflection, `toured_at`, `is_favorite` untouched |
 | L12 | Archived | Restore | Existing `restoreHome`: `status = 'Saved'` | **Want to Tour not restored** (D-9). Reflection, `toured_at`, `is_favorite` preserved; no new dates. May be marked WTT again explicitly (L1) |
@@ -222,7 +222,7 @@ All transitions are the **caller's own**. Nothing writes another participant's r
 `complete_home_reflection` runs in **one transaction**:
 1. Lock the caller's hms row (`select … for update`, inserting `status = 'Saved'` if absent).
 2. Read and lock the reflection row.
-3. Check `p_expected_revision` (or that no row exists for a first save) and `last_op_id`.
+3. Apply the §10.1 rules: a `p_op_id` already in `applied_ops` returns success with the current row and writes nothing; otherwise the row's `revision` must equal `p_expected_revision` (0 = no row yet), or the call returns `CONFLICT` with the current row and writes nothing.
 4. Write the reflection.
 5. Apply the rules below to hms.
 6. Commit.
@@ -235,16 +235,16 @@ Any error rolls back both tables. The client never reports "saved" without a def
 
 | prev → next | `is_favorite` | Outcome screen |
 |---|---|---|
-| none → `home` (first positive) | set true | "A little closer to home." |
+| none → `home` (first positive) | set true (a legacy Favorite is retained) | "A little closer to home." |
 | `unsure` / `not_home` → `home` | set true | same |
 | `home` → `unsure` | set false | "Take your time." |
 | `home` → `not_home` | set false | "Every visit teaches you something." + archive offer |
-| none → `unsure` / `not_home` | unchanged (a legacy Favorite is preserved) | per feeling |
+| none → `unsure` / `not_home` | **set false**, even though `prev` is null: a legacy Favorite is preserved only until the first reflection (§5) | per feeling. If a legacy Favorite was removed, the outcome says "Removed from Favorites". `not_home` also offers archiving |
 | `unsure` ↔ `not_home` | unchanged | per feeling |
 | same → same (notes-only edit) | **unchanged**, so a manually removed Favorite is not restored | "Your reflection is updated." |
 | sharing change (L9) | unchanged (not this function) | — |
 
-**Archive:** never set by this function. A `not_home` reflection on a legacy Favorite still offers archiving; the Favorite stays until the buyer removes it or archives.
+**Archive:** never set by this function. A `not_home` reflection always offers archiving (L6), including on a home that was a legacy Favorite; the Favorite has already been removed by the reflection itself, whether or not the buyer archives.
 
 ### 3.3 Derived states and filters (Requirement, D-4)
 
@@ -293,7 +293,10 @@ Pure helpers in `src/lib/lifecycle.js`:
 
 ## 5. Legacy Favorites compatibility (Requirement, D-6)
 
-1. **Preserve** every existing `is_favorite = true`. No reflection row is created, no `toured_at` is set, and no `feeling` is inferred from the legacy `reaction`. Nothing is migrated, deleted or reclassified.
+1. **Preserve until the first reflection.** Every existing `is_favorite = true` is kept as is until that buyer completes their **first** Touring Experience reflection for that home. No reflection row is created, no `toured_at` is set, no historical tour record is fabricated, and no `feeling` is inferred from the legacy `reaction`. Nothing is migrated, deleted or reclassified in advance.
+   - **First reflection positive (`home`):** the Favorite is retained.
+   - **First reflection `unsure` or `not_home`:** the Favorite is removed in the same transaction (§3.2), even though there was no earlier reflection. `not_home` also offers archiving; declining keeps the home active under Toured.
+   - The first reflection sets `toured_at = coalesce(toured_at, now())` like any reflection: the real completion time, never a back-dated one.
 2. **Display:** a legacy Favorite shows the Favorite mark without an excerpt. It appears under Favorites, and under Toured only if `toured_at` already exists. No tour date is shown when none exists.
 3. **Eligibility (D2, flag on):** a Favorite can be **added** only by a positive reflection (§3.2). **Removing** is always available (L10).
 4. **Entry points under the flag (D2):**
@@ -320,6 +323,7 @@ Pure helpers in `src/lib/lifecycle.js`:
 | Feeling and notes shared independently | `share_feeling`, `share_notes` |
 | Tied to the specific co-buyer | `shared_with_user_id`. The identity trigger requires it to be a current decision-maker of the search other than the author. The projection returns a row only when `shared_with_user_id = auth.uid()` |
 | Revocable | Clearing a flag. When both are false the trigger nulls `shared_with_user_id`. Takes effect on the next read (live projection, no copies) |
+| Concurrent sharing changes | Database-enforced compare-and-swap: every update must set `revision = old.revision + 1` or the guard raises `FLH_REFLECTION_CONFLICT` (§10.1). The column grant alone does not provide this |
 | No transfer on removal or replacement | A trigger on `search_members` delete (same pattern as `withdraw_departed_realtor_suggestions`) clears `share_*` and `shared_with_user_id` for shares targeting the departed user in that search. A replacement co-buyer has a different `user_id`, and a returning one starts with nothing shared |
 | No editing others' reflections | Column update only on own rows (RLS). Writes to content go only through the caller-scoped functions |
 | Existing signals unchanged | `resolve_cobuyer_lifecycle_signals` and Compare are not modified |
@@ -431,14 +435,15 @@ The screen is entirely optional.
 | Plugin | `@capacitor/local-notifications` (v8). Installed in D2 only, after the iOS build dependency (§1.7) is understood |
 | Permission | Requested at the first "I'm starting my tour" tap, with a one-line explanation. Never at launch |
 | iOS | 15.0 minimum (current target) |
-| Schedule | After `start_home_tour` succeeds: `at = now + 30 min`, `id = stable 31-bit hash(userId, homeId)`, `extra = { userId, searchId, homeId }`. Restarting replaces (same id) |
-| Content | Title "So, what did you think?". Body per the approved design (includes the address) |
+| Schedule | After `start_home_tour` succeeds: `at = now + 30 min`, `id = stable 31-bit hash(userId, homeId)`, `extra` per the Payload row. Restarting replaces (same id) |
+| Content | Generic, with **no property address or other property detail**: title "So, what did you think?", body "How did your visit go? Capture your first impressions while they’re still fresh." |
+| Payload | `extra = { userId, searchId, homeId }` (identifiers only, never shown) so the tap can deep-link |
 | Actions | One category: **Share my thoughts** (opens the app) and **Later** (dismiss only; nothing scheduled) |
-| Tap routing | `/tour/{homeId}/reflect?search={searchId}`. On open: if the session user ≠ `extra.userId`, or the user can't read the home or search, open `/homes` with no property details. If the search ≠ the active search and is accessible, switch with the existing `setActiveSearch` |
+| Tap routing | `/tour/{homeId}/reflect?search={searchId}`. **Revalidate before showing any property detail:** the session user must equal `extra.userId` and must still be a current decision-maker who can read that home and search (a fresh server read, not cached data). If any check fails, open `/homes` with no property details. If the search ≠ the active search and is accessible, switch with the existing `setActiveSearch` |
 | Cancel | On reflection completed, tour canceled (L3b), Want to Tour removed (L2), archived (L6, L11), deleted, sign-out (`AppShell.signOut`, `AccountSettings`) |
 | Reconcile | On app start and resume: `getPending()`. Cancel any reminder whose `userId` ≠ the session user (account switch or expired session), whose home is no longer readable (access lost or deleted), or whose reflection is already completed (e.g. on the web) |
 | Backgrounded / terminated | iOS delivers scheduled local notifications in any app state. A tap cold-starts the remote-hosted WebView. **Verify** the action event is retained until the listener registers in `AppShell` |
-| Residual (Verify) | If access is lost and the app isn't opened before the reminder fires, the scheduled text (with the address) can still appear once. Reconciliation removes it on the next launch. If the founder prefers zero residual, the body could omit the address — a copy choice, not a blocker |
+| Residual | If access is lost and the app isn't opened before the reminder fires, the generic reminder can still appear once. It reveals no property detail, and the tap is revalidated. Reconciliation removes pending reminders on the next launch |
 | Web | No background delivery promised |
 
 ---
@@ -489,27 +494,28 @@ The migration is additive: it creates no rows, changes no existing table, policy
 3. **Trigger function** `home_tour_reflections_guard` (before insert/update; not callable):
    - derives `search_id` from `homes` and rejects a staged suggestion or a missing home;
    - rejects identity changes;
-   - bumps `revision`;
+   - enforces the compare-and-swap: on every update `new.revision` must equal `old.revision + 1`, otherwise it raises `FLH_REFLECTION_CONFLICT` (errcode `40001`) and nothing is written (§10.1);
+   - rejects any change to `applied_ops` other than by the two functions (clients have no grant on it);
    - validates `shared_with_user_id` (current decision-maker, not the author) and nulls it when both flags are false.
 4. **Trigger function** `revoke_departed_reflection_shares` (after delete on `search_members`; not callable). It clears shares targeting the departed user in that search.
 5. **Callable functions** (the approved three; security definer, `search_path = ''`; revoke from `public`, `anon`; grant to `authenticated`):
-   - `start_home_tour(p_home_id uuid, p_op_id uuid, p_active boolean)`:
+   - `start_home_tour(p_home_id uuid, p_expected_revision integer, p_op_id uuid, p_active boolean)`:
      - the caller must be a current decision-maker of the home's search;
      - upserts the caller's row, setting or clearing `tour_started_at`;
-     - idempotent on `last_op_id`.
+     - §10.1 idempotency and compare-and-swap, so an old start can never be replayed after a later cancel (or the reverse).
    - `complete_home_reflection(p_home_id uuid, p_expected_revision integer, p_op_id uuid, p_feeling text, p_notes text)`:
      - the §3.2 transaction;
-     - returns the row, or `CONFLICT` with the current row;
-     - a replayed `p_op_id` returns the stored row as success.
+     - §10.1 idempotency and compare-and-swap;
+     - returns `{ result: 'applied' | 'already_applied' | 'conflict', row }`.
    - `resolve_shared_tour_reflections(p_search_id uuid, p_home_ids uuid[])`: §6.2.
 
 **Lifecycle safeguards:**
 
 | Event | Behavior |
 |---|---|
-| Duplicate saves | `unique (home_id, user_id)`; op-id idempotency |
-| Concurrent edits | `revision` compare-and-swap. The loser sees both versions and chooses (the WPC pattern) |
-| Lost response | Retry with the same op id returns the stored row. Never "saved" before a definite answer |
+| Duplicate saves | `unique (home_id, user_id)`; the `applied_ops` ledger (§10.1) |
+| Concurrent edits | Database-enforced `revision` compare-and-swap on every write path. The loser sees both versions and chooses (the WPC pattern) |
+| Lost response | Per §10.1: confirmed only from a definite answer; an older operation is never re-applied as a new write. Never "saved" before a definite answer |
 | Search switching | Rows are keyed by home (one search each) |
 | Property deletion | Cascade |
 | Archive / restore | Untouched (§3.1) |
@@ -517,6 +523,26 @@ The migration is additive: it creates no rows, changes no existing table, policy
 | Co-buyer replacement | New `user_id`; nothing transfers |
 | Revocation | Immediate (live projection) |
 | Account deletion | Cascade on `user_id`; `shared_with_user_id` set null, flags cleared by the guard |
+
+### 10.1 Compare-and-swap and lost-response recovery (Requirement)
+
+**Compare-and-swap is enforced in the database, on every update path.** Column-level privileges limit *which* columns a client may change; they do not stop two writers from overwriting each other. So:
+- `home_tour_reflections_guard` (before update) requires `new.revision = old.revision + 1`. A missing revision (unchanged) or a stale one raises `FLH_REFLECTION_CONFLICT` (errcode `40001`), and the statement writes nothing.
+- Postgres takes the row lock before the trigger runs and re-reads the row if a concurrent update committed first. So of two updates sent with the same expected revision, the second sees the new `old.revision` and fails. No new function, policy or permission is needed: the existing column grant only gains `revision`.
+- Sharing updates (L9) are a direct update `set share_feeling, share_notes, shared_with_user_id, revision = expected + 1 where id = … and revision = expected`. Zero rows updated, or the conflict error, means "changed elsewhere": re-read and show the current state.
+- The two functions follow the same rule and set `revision = old.revision + 1` themselves.
+
+**Function idempotency: a bounded ledger, not a single last-op id.** A single `last_op_id` is lost as soon as another write succeeds after the original. Every function call therefore carries `(p_op_id, p_expected_revision)`, and `applied_ops` keeps the last 16 `{op, rev}` entries (oldest dropped). Inside the locked transaction:
+1. **`p_op_id` is in `applied_ops`:** the original call succeeded. Return `already_applied` with the current row, and write nothing. If the current `revision` is higher than the entry's `rev`, a later write superseded it; the client shows the current row (for example, another tab's edit) as the state, not its own retried values.
+2. **Otherwise, `revision = p_expected_revision`** (0 = no row yet): apply the write, set `revision = old + 1`, append `{op, rev}`.
+3. **Otherwise:** return `conflict` with the current row and write nothing.
+
+So an older operation is **never retried as a new write**: once anything else has succeeded, its expected revision is stale and only rules 1 or 3 can apply. If its ledger entry has aged out (16 later writes), rule 3 answers `conflict` and the client re-reads; the worst case is a conflict prompt, never a duplicate or an overwrite.
+
+**Client rules:**
+- A retry after a lost response reuses the **same** op id and expected revision. A new user action gets a new op id and the current revision.
+- **Sharing (direct updates, no ledger):** after a lost response, do not resend. Re-read the row; if the share fields equal the intended values, treat the change as confirmed; otherwise show the current state and let the buyer choose again.
+- "Saved" appears only after `applied` or `already_applied`.
 
 **Verify:**
 - That a column-level `update` grant plus RLS behaves as intended through PostgREST in this project's Supabase version. There is existing precedent: `homes` column grants in pass 3C.3.
@@ -528,7 +554,7 @@ The migration is additive: it creates no rows, changes no existing table, policy
 
 **Unit tests (`npm test`):**
 - lifecycle derivations and the five filters and counts, personal only (a co-buyer's WTT never adds a home);
-- the §3.2 Favorite table, every row;
+- the §3.2 Favorite table, every row, including legacy Favorites: first reflection `home` retains the Favorite; first `unsure` and first `not_home` remove it (with `prev` null), and `not_home` offers archiving; no `toured_at` back-dating or invented tour record;
 - notes-only and sharing-only edits never touch Favorite;
 - restore never restores WTT or sets `toured_at`;
 - `tourPreparation`:
@@ -543,7 +569,8 @@ The migration is additive: it creates no rows, changes no existing table, policy
   - Unsure and blank omitted;
   - `false` never written;
   - numeric never offered;
-- reminder id and payload; reconcile decisions (user mismatch, access lost, completed).
+- reminder id and payload; the notification title and body contain no address or property detail; reconcile decisions (user mismatch, access lost, completed); tap revalidation (user mismatch or lost access opens `/homes` with no property details);
+- lost-response client logic: same op id on retry; `already_applied` with a superseded row shows the current state; sharing reconciles by value and never resends.
 
 **Real-PG tests:**
 - **RLS:**
@@ -554,13 +581,18 @@ The migration is additive: it creates no rows, changes no existing table, policy
   - `anon` denied;
   - direct insert, delete and update of `feeling`/`notes` denied.
 - **Guard:** identity immutability; staged and missing home rejected; the share target must be the other current decision-maker (a Realtor and the author are rejected).
+- **Sharing compare-and-swap:** a direct update without a revision change, or with a stale one, raises `FLH_REFLECTION_CONFLICT` and writes nothing; of two concurrent sessions updating with the same expected revision, exactly one succeeds; clients cannot write `applied_ops`, `feeling`, `notes` or `tour_started_at`.
 - **`complete_home_reflection`:**
   - atomic with hms (forced failure leaves both unchanged);
   - every §3.2 transition;
   - `toured_at` never overwritten;
-  - op-id replay;
-  - revision conflict.
-- **`start_home_tour`:** start, cancel, replay.
+  - legacy Favorite: first `home` keeps `is_favorite`, first `unsure`/`not_home` clears it in the same transaction;
+  - op-id replay with no intervening write (`already_applied`, nothing written);
+  - **lost response after another write:** op A applies, op B (other tab) applies, A is retried with its original expected revision → `already_applied` with B's row; nothing re-applied;
+  - a ledger-evicted op (17 later writes) retried → `conflict`, nothing written;
+  - a fresh op with a stale revision → `conflict`;
+  - `applied_ops` never exceeds 16 entries.
+- **`start_home_tour`:** start, cancel, replay; a retried old start after a later cancel → `already_applied`, `tour_started_at` stays null.
 - **Projection:** per-item flags; revocation immediate; removal clears shares; a replacement co-buyer sees nothing; a re-invited co-buyer sees nothing until re-shared.
 - **D-8:** after reflections exist, hms `reaction`/`ratings`, `homes.notes`, `resolve_cobuyer_compare_perspectives` and the Realtor context reads are byte-identical.
 - **Cascades:** home delete and user delete.
@@ -573,7 +605,8 @@ The migration is additive: it creates no rows, changes no existing table, policy
 - every outcome, including declining the archive offer (home stays under Toured);
 - answers partial failure (reflection retained, Retry);
 - lost-response replay with no duplicate;
-- two-tab conflict;
+- lost response followed by a save in another tab: the retry shows the other tab's state and never overwrites it;
+- two-tab conflict, for reflections and for sharing toggles;
 - independent share toggles and revoke;
 - legacy entry points absent with the flag on and present with it off;
 - Favorite add affordances absent with the flag on;
@@ -637,13 +670,15 @@ The migration is additive: it creates no rows, changes no existing table, policy
 | D-3 | Participant-specific archiving only. A negative reflection never auto-archives. An explicit archive offer; declining keeps the reflection and the home active. Delete unchanged. No master-list archive | §1.4, §3.1 (L6, L7, L11), §4 |
 | D-4 | Want to Tour = the caller's own marks, for filters, counts, `/tour`, the Home Profile section and empty states. Co-buyer signals preserved but never used for membership | §3.3, §9 |
 | D-5 | Post-tour answers are personal Match answers through the existing infrastructure, with the approved copy, type-appropriate controls and shared-fact exceptions excluded | §7.2 |
-| D-6 | Favorite requires a positive reflection (D2). Explicit transition table. Manual removal is preserved. Atomic boundary. Legacy Favorites untouched. Entry points audited | §1.5, §3.2, §5 |
+| D-6 | Favorite requires a positive reflection (D2). Explicit transition table. Manual removal is preserved. Atomic boundary. Legacy Favorites preserved until the buyer's first reflection: kept if positive, removed if undecided or negative (refined in review, see the note below). Entry points audited | §1.5, §3.2, §5 |
 | D-7 | Legacy Record your take retired when the flag is on, unchanged when off. No writes to `homes.notes`, `reaction` or `ratings` | §1.5, §9, §12 |
 | D-8 | Historical takes keep their existing Realtor and Compare visibility. New reflections never appear there | §6.4, §11 |
 | D-9 | Restore never restores Want to Tour. Reflection and toured data preserved. No invented dates | §3.1 (L12) |
-| D-10 | Later dismisses only. One reminder, no repeats, cancellation and reconciliation rules | §8 |
+| D-10 | Later dismisses only. One reminder, no repeats, cancellation and reconciliation rules. Generic copy with no address; access revalidated on tap (refined in review) | §8 |
 
-**No founder decision remains open.** Remaining items are implementation verifications (marked **Verify**): the PostgREST column grant, retention of the native action event, the conditional personal-save helper, coexistence with the `search_members` trigger, and the notification residual copy choice in §8. None blocks D1. The iOS build dependency (§1.7) blocks only the native step of D2.
+**No founder decision remains open.** Remaining items are implementation verifications (marked **Verify**): the PostgREST column grant, retention of the native action event, the conditional personal-save helper and coexistence with the `search_members` trigger. None blocks D1. The iOS build dependency (§1.7) blocks only the native step of D2.
+
+**Review refinements (documentation only).** Two rows above were refined after approval at review: the legacy-Favorite rule in D-6 (previously "untouched" after a first nonpositive reflection) and the reminder body in D-10 (previously included the address). Concurrency was also specified in full (§10.1): the `applied_ops` ledger replaces `last_op_id`, `revision` joins the existing column grant, and `start_home_tour` gains `p_expected_revision`. That stays within D-1's unapplied table and its three functions: no new table, function, policy or permission.
 
 ---
 
@@ -655,9 +690,9 @@ The approved 30-frame design stays the visual reference. No new design round is 
 |---|---|
 | 1 Saved Homes | Want to Tour filter membership and **count** are personal. Empty states are personal. The "Co-Buyer wants to tour" card label may still appear |
 | 3 Tour started | Add a quiet "Not touring after all? Cancel tour" text action (L3b) |
-| 4 Notification | **Later** dismisses only; no reschedule copy anywhere |
+| 4 Notification | **Later** dismisses only; no reschedule copy anywhere. Body becomes the generic §8 copy with **no address** |
 | 6 Answers | Replace the copy with §7.2's approved copy. Primary **Save my answers** (was "Confirm answers & finish"). Remove "update Home Facts" wording. Only personal-answerable criteria appear, with type-appropriate controls; the "Must Have" tag is kept |
-| 5 / 10 Reflection and editing | Two independent sharing controls (feeling, notes) replace the single "Share this note" checkbox. Editing a positive reflection to unsure or negative shows "Removed from Favorites" on the outcome |
+| 5 / 10 Reflection and editing | Two independent sharing controls (feeling, notes) replace the single "Share this note" checkbox. Editing a positive reflection to unsure or negative, or a first unsure or negative reflection on a legacy Favorite, shows "Removed from Favorites" on the outcome |
 | 9 Negative outcome | The archive applies to **your** homes only ("Archive this home from your list"). Declining keeps it under Toured |
-| 1 / 10 Favorites | Favorite cards without a reflection (legacy) show no excerpt and no tour date. No "add to Favorites" control anywhere when the flag is on; "Remove from Favorites" stays |
+| 1 / 10 Favorites | Favorite cards without a reflection (legacy) show no excerpt and no tour date, and stay Favorites until the buyer's first reflection. No "add to Favorites" control anywhere when the flag is on; "Remove from Favorites" stays |
 | Home Profile | The section appears only with the buyer's own Want to Tour homes |
