@@ -1,17 +1,29 @@
 # The Touring Experience — Work Package D0: technical specification
 
-**Status:** audit and specification only. Nothing here is implemented. No runtime code, no migration file under `supabase/migrations/`, no flag, no Production change. The migration in §10 is a **proposal for founder approval** and must be applied separately, after review, the same way the drafts and garage-capacity migrations were.
+**Status:** **final, for independent review.**
+- All ten product decisions (D-1 to D-10) were **approved by the founder on 2026-12-11** and are built into the sections below. §13 maps each decision to where it lives.
+- This is documentation only. Nothing here is implemented: no runtime code, no file under `supabase/migrations/`, no flag, no native change, no Production change.
+- The migration in §10 is approved in principle (D-1). It is written in D1, reviewed separately, and applied to Production manually only after explicit founder approval.
 
-**Baseline:** `main` at `f4f737d` (PR #217, Work Package C, merged; Production deployment for that commit is READY). `FLH_HOME_DISCOVERY_V9` stays off.
+**Baseline:** `main` at `f4f737d` (PR #217 merged; Production deployment READY). `FLH_HOME_DISCOVERY_V9` stays off.
 
-**Inputs reviewed:** `docs/home-discovery-v9/*` (spec, design system, drafts, WPA–WPC), `docs/product/subscription-model-v1.0.md`, the approved Touring Experience frames (30 frames: Desktop 1440, Mobile 390, Compact 320, Neighborhood Desk), and the earlier tour work: `docs/tour-feedback-integration.md`, `docs/tour-evaluated-criteria-audit.md`, `docs/my-search-post-tour-v2-audit.md`, `docs/realtor-notes-tours-invitations.md`.
+**Inputs reviewed:**
+- `docs/home-discovery-v9/*`, `docs/product/subscription-model-v1.0.md`;
+- the approved 30-frame Touring Experience design (Desktop 1440, Mobile 390, Compact 320, Neighborhood Desk);
+- the earlier tour work: `docs/tour-feedback-integration.md`, `docs/tour-evaluated-criteria-audit.md`, `docs/my-search-post-tour-v2-audit.md`, `docs/realtor-notes-tours-invitations.md`.
+
+**How to read this document:**
+- **Requirement** = founder-approved product behavior. Implementation may not change it without a new decision.
+- **Verify** = a technical detail believed correct from the code audit that still needs implementation-time verification (on device, against Production schema, or by test).
 
 **The short version:**
-- Most of the participant lifecycle already exists and is already per participant: Want to Tour, toured date, Favorite and Archive all live in `home_member_state`, one row per person per home.
-- The Touring Experience should **reuse** those fields, not copy them.
-- One small new table is still needed, for two reasons:
-  1. **Realtors can read every buyer's `home_member_state` row**, including `reaction` and `ratings`. Today's post-tour notes go into the shared `homes.notes`, which Realtors and co-buyers also read. A private-by-default reflection therefore can't live in either place.
-  2. Nothing stores "tour started at" or a shareable reflection.
+- Want to Tour, Toured, Favorite and Archive already exist **per participant** in `home_member_state`. The Touring Experience reuses them.
+- One small new table, `home_tour_reflections`, holds what has no safe home today: tour start, the emotional response, private notes, and item-level sharing. It is needed because:
+  - Realtors can read buyers' `home_member_state` rows;
+  - the old post-tour note goes into the shared `homes.notes`.
+- Reflection and lifecycle changes happen in one database transaction.
+- Realtors never see new reflections.
+- The whole experience sits behind a new flag, `FLH_TOURING_EXPERIENCE`, and flag-off behavior is unchanged.
 
 ---
 
@@ -22,11 +34,11 @@
 | Table | Owner | Touring-relevant columns | Read access (RLS) | Write access |
 |---|---|---|---|---|
 | `searches` | Account holder (`user_id`) | `id`, `user_id` (`priorities` is legacy and revoked from clients) | Column grants `id, user_id, created_at, updated_at`. Access through `can_access_search` | Owner |
-| `search_members` | Search | `search_id`, `user_id`, `role ∈ {co_buyer, realtor}` (`2026-09-16-realtor-role-foundation.sql`) | Self or owner | Acceptance RPCs only (the owner insert policy was dropped). Self or owner may delete (leave/remove) |
-| `homes` | **Shared property** in one search | Shared facts (address, price, beds, baths, garage, layout, basement, laundry …), shared free text `notes`, `pros`, `cons`. `user_id` is the adder. `search_id` is immutable (`enforce_home_shared_identity`). Legacy personal columns (`status`, `reaction`, `toured_at`, `is_favorite`, `rejection_reason`, `ratings`, `checks`) remain but are **revoked from clients** (`2026-09-09-pass-3c3-lock-legacy-privacy.sql`) | `homes_select_member`: current owner or member of the search, **Realtors included** | Decision-makers update shared columns. Delete: see §1.4 |
+| `search_members` | Search | `search_id`, `user_id`, `role ∈ {co_buyer, realtor}` (`2026-09-16-realtor-role-foundation.sql`). V1 allows one co-buyer | Self or owner | Acceptance RPCs only (the owner insert policy was dropped). Self or owner may delete (leave/remove) |
+| `homes` | **Shared property** in one search | Shared facts (address, price, beds, baths, garage, layout, basement, laundry, the rental booleans `pets_allowed`, `utilities_included`, `in_unit_laundry` …) and shared free text `notes`, `pros`, `cons`. `user_id` is the adder. `search_id` is immutable (`enforce_home_shared_identity`). Legacy personal columns remain but are **revoked from clients** (`2026-09-09-pass-3c3-lock-legacy-privacy.sql`) | `homes_select_member` = `can_access_search`: owner or **any member, Realtors included** | Decision-makers update shared columns. Delete: §1.4 |
 | `home_member_state` (hms) | **Participant** | `home_id`, `user_id`, `status`, `reaction`, `toured_at`, `is_favorite`, `rejection_reason`, `ratings`, `checks`, `updated_at`; `unique (home_id, user_id)` | `hms_participant_or_realtor_select`: own row, **or a current Realtor of the search reading a current decision-maker's row** (`2026-10-12-realtor-access-and-home-ownership.sql`). Co-buyers cannot read each other's rows | Own row, decision-makers only (`hms_decision_maker_insert/update`) |
 | `search_member_priorities` | Participant | `priorities` (the confirmed preferences Match reads) | Own row, or a Realtor reading a current decision-maker's | Own row |
-| `tour_suggestions` | Realtor → search | `home_id`, `suggested_by` | Decision-makers and the search's Realtor | `suggest_home_tour` RPC (Realtor). Eligibility checks for a non-archived hms row |
+| `tour_suggestions` | Realtor → search | `home_id`, `suggested_by` | Decision-makers and the search's Realtor | `suggest_home_tour` RPC. Eligibility requires a non-archived hms row |
 | `realtor_notes` | Realtor | Professional notes | Decision-makers and the Realtor | Realtor RPCs |
 | `match_reveals` | Participant | One-time Match reveal claim | Own | `claim_match_reveal` |
 
@@ -34,480 +46,618 @@
 
 | Concept | Where it lives today | Shared or participant | Code |
 |---|---|---|---|
-| Saved / in the list | A `homes` row in the search | **Shared** (the property) | `getHomesForUser` |
+| Saved / in the list | A `homes` row in the search | **Shared** | `getHomesForUser` |
 | Want to Tour | `hms.status = 'Want to Tour'` | **Participant** | `lifecycle.hasOutstandingWantToTour` (WTT and not toured) |
-| Toured | `hms.toured_at` (plus legacy `status = 'Toured'`) | **Participant** | `lifecycle.hasToured` |
-| Favorite | `hms.is_favorite` (an independent flag; legacy `reaction = 'love'` was folded into it by `2026-09-09-add-participant-lifecycle-fields.sql`) | **Participant** | `toggleFavorite`, `isFavoriteHome` |
+| Toured | `hms.toured_at` (plus legacy `status = 'Toured'`). Legacy rows were back-filled to the 2026-09-09 migration time ("known toured by", per the column comment) | **Participant** | `lifecycle.hasToured` |
+| Favorite | `hms.is_favorite`, a free toggle today (legacy `reaction = 'love'` was folded in by `2026-09-09-add-participant-lifecycle-fields.sql`) | **Participant** | `toggleFavorite`, `isFavoriteHome` |
 | Archived | `hms.status = 'Archived'` (legacy `'Passed'` reads the same, `isArchivedStatus`), with `hms.rejection_reason` | **Participant** | `archiveHome`, `restoreHome` (`src/lib/lifecycle.js`) |
-| "Globally archived" | Derived: every current participant archived it | Derived, never stored | `resolve_cobuyer_lifecycle_signals` → `all_participants_archived`; `isGloballyArchived` |
-| Post-tour verdict | `hms.reaction ∈ {love, considering, not_for_me}` | **Participant**, but **readable by the Realtor** | `PostTourModal`, `applyPostTourVerdict` |
-| Post-tour in-person answers | `hms.ratings['tour-v2:*']`, `ratings['tour:overall']` | Participant. Realtor-readable. A co-buyer sees `overall_feeling` and "different takes" through `resolve_cobuyer_compare_perspectives` | `TourFeedback.jsx`, `CompareBoard.jsx` |
-| Post-tour note | **Appended to shared `homes.notes`** (`appendPostTourNote`) | **Shared**: co-buyer and Realtor read it | `applyPostTourVerdict` |
-| Match Criteria answers | `hms.checks[key]` (`true` / `'no'`), or a shared fact | Participant (with a shared Home Facts fallback) | `criterionAnswerPatch`, `homeFactCriteria.js` |
+| "Globally archived" | Derived: every current participant archived it | Derived | `resolve_cobuyer_lifecycle_signals.all_participants_archived`, `isGloballyArchived` |
+| Legacy post-tour verdict | `hms.reaction ∈ {love, considering, not_for_me}` | Participant, **Realtor-readable** | `PostTourModal`, `applyPostTourVerdict` |
+| Legacy in-person answers | `hms.ratings['tour-v2:*']`, `ratings['tour:overall']` | Participant, Realtor-readable. A co-buyer sees `overall_feeling` and "different takes" through `resolve_cobuyer_compare_perspectives` | `TourFeedback.jsx`, `CompareBoard.jsx` |
+| Legacy post-tour note | **Appended to shared `homes.notes`** (`appendPostTourNote`) | **Shared**: co-buyer and Realtor read it | `applyPostTourVerdict` |
+| Match Criteria answers | `hms.checks[key]` (`true` / `'no'`). Three rental booleans live in shared `homes` columns instead (§7.2) | Participant, with exceptions | `criterionAnswerPatch`, `homeFactCriteria.js` |
 
-**Conclusion:** the proposed touring lifecycle maps onto existing **participant** fields for Want to Tour, Toured, Favorite and Archive. It does **not** map onto anything for tour start, a private reflection or sharing. The existing "reaction" and post-tour note are not private, so they must not be reused for the new reflection (§6).
+**Conclusion:**
+- The touring lifecycle maps onto existing **participant** fields for Want to Tour, Toured, Favorite and Archive.
+- Nothing stores tour start, a private reflection or sharing.
+- The legacy reaction, ratings and post-tour note are not private and **must not be reused** for new reflections (D-7, D-8).
 
-### 1.3 Co-buyer signals (privacy-preserving projections)
+### 1.3 Co-buyer signals
 
-`resolve_cobuyer_lifecycle_signals(search, home_ids)` (security definer, `2026-09-09-pass-3c1a-privacy-foundation.sql`) returns only four booleans per home: `co_buyer_wants_to_tour`, `co_buyer_favorited`, `co_buyer_archived` and `all_participants_archived`. Raw participant rows never reach the client. `addCoBuyerPersonalSignals` and `deriveWantToTourState` turn them into labels ("Co-Buyer wants to tour", "Favorited by Co-Buyer"). **This is the established pattern** for showing a narrow, approved projection of another participant's state. Shared reflections should follow it (§6).
+`resolve_cobuyer_lifecycle_signals(search, home_ids)` (security definer, `2026-09-09-pass-3c1a-privacy-foundation.sql`) returns four booleans per home: `co_buyer_wants_to_tour`, `co_buyer_favorited`, `co_buyer_archived` and `all_participants_archived`. `addCoBuyerPersonalSignals` and `deriveWantToTourState` turn them into labels ("Co-Buyer wants to tour", "Favorited by Co-Buyer", "Archived by Co-Buyer"). **These signals stay exactly as they are** (D-2, D-4). Shared reflections follow the same pattern: a narrow security-definer projection, never raw rows (§6).
 
-### 1.4 Delete, archive and restore
+### 1.4 Delete, archive and restore (today)
 
-- **Archive** is personal: it writes only the caller's `hms.status = 'Archived'` and a `rejection_reason`. A co-buyer's list is unaffected. Their card shows "Archived by Co-Buyer" (via the signals RPC).
-- **Restore** is personal: `restoreHome` sets `status = 'Saved'` and clears `rejection_reason`. `toured_at`, `is_favorite`, `reaction`, `ratings` and `checks` are preserved. A Want to Tour intent from before the archive is **not** restored.
-- **Delete** is the only action on the shared property:
+- **Archive** is personal: it writes only the caller's `hms.status = 'Archived'` and a `rejection_reason`. A co-buyer's list is unaffected.
+- **Restore** is personal: `restoreHome` sets `status = 'Saved'` and clears `rejection_reason`. `toured_at`, `is_favorite`, `reaction`, `ratings` and `checks` are preserved. A Want to Tour from before the archive is not restored.
+- **Delete** is the only shared removal:
   - `homes_delete_own`: the adder, while a current decision-maker;
   - `homes_delete_departed_adder`: any decision-maker, when the adder has left.
   
   Deleting cascades every participant's hms row, Realtor notes and tour suggestions.
-- **Owner-only archive of the master list does not exist.** The subscription model (§2 of `subscription-model-v1.0.md`) describes the account holder managing the master list, but that is future entitlements work and is not implemented.
+- **There is no owner-managed master-list archive**, and the Touring Experience does not add one (D-3).
 
-### 1.5 Screens and components
+### 1.5 Screens, components and legacy entry points
 
 | Area | Route / component | Notes |
 |---|---|---|
-| Saved Homes | `src/app/(app)/homes/(board)/layout.js` + `HomesBoard` (`mode='homes'`); cards in `HomesBoard.jsx` (`hh-home-card`, native `hh-native-card-summary`) | Card anatomy: identity → photo → price/specs → Match → facts → commute → actions. A `WANT TO TOUR` badge (`hh-card-status`) and a native "Want to Tour" tag already exist |
-| Want to Tour | `src/app/(app)/tour/page.js` → `HomesBoard mode='tour'` | Lists homes where **either** participant wants to tour (`currentUserWantsToTour(h) || h.coBuyerWantsToTour`) |
-| Favorites | `src/app/(app)/favorites/page.js` → `mode='favorites'` | `activeHomes.filter(isFavoriteHome)`: no tour requirement |
+| Saved Homes | `src/app/(app)/homes/(board)/layout.js` + `HomesBoard` (`mode='homes'`); cards `HomeCard` in `HomesBoard.jsx` (desktop `hh-home-card`, native `hh-native-card-summary`) | Anatomy: identity → photo → price/specs → Match → facts → commute → actions. A `WANT TO TOUR` badge (`hh-card-status`) and a native "Want to Tour" tag |
+| Want to Tour | `src/app/(app)/tour/page.js` → `HomesBoard mode='tour'` | Lists the **union**: `currentUserWantsToTour(h) \|\| h.coBuyerWantsToTour` (`HomesBoard.jsx` `tourHomes`) |
+| Favorites | `src/app/(app)/favorites/page.js` → `mode='favorites'` | `activeHomes.filter(isFavoriteHome)` |
 | Archived | `src/app/(app)/archive/page.js` → `mode='archive'` | Personal archive |
 | Navigation | `PRIMARY_TABS` / `MOBILE_PRIMARY_TABS` (`src/lib/constants.js`) | Homes · Want to Tour · Compare · Map · Archived |
-| Home detail | `/homes/[homeId]` overlay (`HomeOverlay.jsx`), `HomeDetail.jsx`, `TourFeedback.jsx` | Favorite heart, Record your take (`PostTourModal`), archive and restore, co-buyer's take, Realtor read-only view |
-| Realtor home view | `src/app/(app)/people/[searchId]/homes/[homeId]/page.js` | Reads the owner's and co-buyer's hms `reaction`, `ratings` and `checks` and renders their takes |
+| Home detail | `/homes/[homeId]` overlay (`HomeOverlay.jsx`), `HomeDetail.jsx`, `TourFeedback.jsx` | Favorite heart, Record your take, archive and restore, co-buyer's take |
+| Realtor home view | `src/app/(app)/people/[searchId]/homes/[homeId]/page.js`, `RealtorWorkspace.jsx`, `people/[searchId]/compare/page.js` | Read buyers' hms `reaction`, `ratings`, `is_favorite`, `status` |
 | Home Profile | `src/components/profile/HomeProfile.jsx` (behind `FLH_HOME_DISCOVERY_V9`) | `nd-profile-soon` placeholder "My touring guide · Coming later" |
+
+**Favorite entry points that write `is_favorite` (D-6 audit):**
+
+| # | Entry point | Location |
+|---|---|---|
+| F1 | Header heart toggle | `HomeDetail.jsx` (`flh-icon-button`, `savePersonal(toggleFavorite(home))`) |
+| F2 | "Favorite / Favorited" button in Tour Feedback, via `onToggleFavorite` | `TourFeedback.jsx`, wired from `HomeDetail.jsx` |
+| F3 | The same Tour Feedback button, wired from the overlay | `HomeOverlay.jsx` (`applyChange({ ...home, ...toggleFavorite(home) })`) |
+| F4 | Copy that tells users to favorite | `HomesBoard.jsx` Favorites empty state ("Favorite a home from its details page…"); `AppShell.jsx` tutorial step ("Favorite the standouts…") |
+| F5 | Direct API | The hms own-row update policy accepts `is_favorite` from the participant's own client, as it does today |
+
+Read-only displays (no write): `CompareBoard.jsx`, `RealtorWorkspace.jsx`, the Realtor compare page, the co-buyer signal labels. `applyPostTourVerdict` does **not** set `is_favorite` (it writes `reaction` only).
+
+**Legacy Record your take entry points and mutation paths (D-7 audit):**
+
+| # | Entry point | Location |
+|---|---|---|
+| R1 | Card post-tour buttons (`onOpenPostTour`) | `HomesBoard.jsx` `HomeCard` (`hh-card-tour-action`, primary and quiet variants) |
+| R2 | Native card actions sheet "Edit my thoughts" | `HomesBoard.jsx` `HomeCard` (`hh-native-card-actions`) |
+| R3 | Board modal render | `HomesBoard.jsx` `postTourTarget` → `<PostTourModal>` → `handleVerdict` |
+| R4 | Tour Feedback "Record your take / Edit your take" and "I've toured it — record my take" (`onRecordTake`) | `TourFeedback.jsx` |
+| R5 | Detail wiring and mobile sticky button "Record your take / Edit your take" | `HomeDetail.jsx` (`setReflecting(true)`, `<PostTourModal>`, `handleVerdict`) |
+| R6 | Overlay wiring | `HomeOverlay.jsx` (`setReflecting(true)`, `<PostTourModal>`, `applyAndConfirm(applyPostTourVerdict(...))`) |
+| M1 | Mutation | `applyPostTourVerdict` (`src/lib/lifecycle.js`) → `hms.reaction`, `hms.ratings['tour-v2:*']`, `hms.toured_at`, and **appends to shared `homes.notes`** via `appendPostTourNote` and the shared save |
+
+`TourFeedback`'s in-person Match answers (`onAnswerInPerson`, rental only) are Match Criteria, not the legacy form, so they stay.
 
 ### 1.6 Subscription model
 
-`docs/product/subscription-model-v1.0.md` is direction only, with nothing implemented. Touring is not an entitlement. Sharing reflections requires a co-buyer, who exists only on FLH++ in the future model. No billing work is in scope.
+`docs/product/subscription-model-v1.0.md` is direction only, with nothing implemented. Touring is not an entitlement. Co-buyer sharing applies wherever a co-buyer exists. No billing work is in scope.
 
-### 1.7 Native shell
+### 1.7 Native shell and the iOS build dependency
 
 - Capacitor 8 in remote-hosted mode (`capacitor.config.js`, `server.url = https://feelslikehome.app`).
 - Plugins: `@capacitor/app`, `@capacitor/haptics`, `@capacitor/ios`.
 - Minimum iOS **15.0** (`IPHONEOS_DEPLOYMENT_TARGET`).
-- There is **no notification plugin** (local or push) and no notification code.
-- Universal Links and the Share Extension exist (`docs/universal-links.md`, `docs/ios-share-extension.md`).
+- There is **no notification plugin** and no notification code.
+
+**Engineering dependency: the existing iOS build failure.** It is not addressed in D0 and blocks only the native part of D2 (§8, §12).
+
+| Field | Value |
+|---|---|
+| Check run | Xcode Cloud, **"App \| Default \| Build - iOS"**, conclusion `action_required` |
+| Commit status | **"App \| Default"**, state `failure` ("failed") |
+| Commit | `f4f737d1e711649c3f58dd8f1db51c84904a1585` (also `action_required` on the previous merge `a008988`, so it predates #217) |
+| Build | App Store Connect → Xcode Cloud build `a2da9457-78a0-4875-8c78-0a2a2c6826ff` (requires founder sign-in; not readable from this environment) |
+| Known context | `docs/testflight-readiness.md`: uploads require Xcode 26 / iOS 26 SDK; signing and Xcode steps are founder steps |
+| Treatment | Diagnose before native notification work. D0 changes no native configuration and installs no plugin |
 
 ---
 
-## 2. Proposed data model
+## 2. Data model
 
-**Principles:** reuse participant fields that already exist. Add only what has no home. Keep the new data private and caller-owned by default, readable by nobody else except through one narrow projection.
+**Principle:** reuse existing participant fields. Add only what has no safe home. Keep new data private and caller-owned, readable by no one else except through one narrow projection.
 
-| Need | Store in | Why |
+| Need | Stored in | Why |
 |---|---|---|
-| Want to Tour | `hms.status = 'Want to Tour'` (existing) | Already participant-owned and read by `/tour`, the signals RPC and Realtor tour eligibility. A second copy would drift |
-| Toured | `hms.toured_at` (existing) | Same. Set by a completed reflection or "I've already toured this home" |
-| Favorite | `hms.is_favorite` (existing) | Same. Eligibility changes, storage doesn't (§5) |
-| Archive / restore | `hms.status`, `hms.rejection_reason` (existing) | Same |
+| Want to Tour | `hms.status = 'Want to Tour'` (existing) | Already participant-owned. Feeds `/tour`, the signals RPC and Realtor tour eligibility |
+| Toured | `hms.toured_at` (existing) | Set once by the first completed reflection, never overwritten |
+| Favorite | `hms.is_favorite` (existing) | Storage unchanged. Eligibility changes in D2 (§5) |
+| Archive / restore | `hms.status`, `hms.rejection_reason` (existing) | Unchanged (D-3, D-9) |
 | Tour start | **new** `home_tour_reflections.tour_started_at` | Nothing stores it |
-| Reflection | **new** `feeling`, `reflected_at` | Must be invisible to Realtors. hms is Realtor-readable |
-| Private notes | **new** `notes` | `homes.notes` is shared |
-| Sharing | **new** `shared_with_user_id`, `share_feeling`, `share_notes` | Per item, revocable, bound to one person (§6) |
-| Concurrency | **new** `revision`, `last_op_id` | Same compare-and-swap and lost-response pattern as `home_discovery_drafts` (WPC §3a) |
+| Emotional response | **new** `feeling`, `reflected_at`, `reflection_updated_at` | hms is Realtor-readable (D-8) |
+| Private notes | **new** `notes` | `homes.notes` is shared (D-7) |
+| Sharing | **new** `shared_with_user_id`, `share_feeling`, `share_notes` | Item-level, revocable, bound to one person (D-2) |
+| Concurrency | **new** `revision`, `last_op_id` | Compare-and-swap and lost-response recovery, as in `home_discovery_drafts` |
 
-**`public.home_tour_reflections`**: one editable record per participant per property. A home belongs to exactly one search, so `(home_id, user_id)` is "per participant per property within a search".
+### `public.home_tour_reflections`: one editable record per participant per property (Requirement, D-1)
+
+A home belongs to exactly one search, so `unique (home_id, user_id)` is one record per participant per property within a search.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | |
-| `search_id` | uuid not null → `searches(id)` on delete cascade | Copied from `homes.search_id` by trigger; immutable. Used by RLS and the sharing projection |
+| `search_id` | uuid not null → `searches(id)` on delete cascade | Copied from `homes.search_id` by trigger; immutable |
 | `home_id` | uuid not null → `homes(id)` on delete cascade | |
 | `user_id` | uuid not null → `auth.users(id)` on delete cascade | Always `auth.uid()`; immutable |
-| `tour_started_at` | timestamptz null | Last explicit "I'm starting my tour" |
+| `tour_started_at` | timestamptz null | Set by "I'm starting my tour", cleared by "Cancel tour" |
 | `feeling` | text null, check in (`home`, `unsure`, `not_home`) | `home` = "Yes, I could see myself here." · `unsure` = "I'm still thinking about it." · `not_home` = "It didn't feel like home." |
-| `notes` | text not null default '', check length ≤ 4000 | Private by default |
-| `reflected_at` | timestamptz null | First completed reflection. Not reset on edit |
+| `notes` | text not null default '', check length ≤ 4000 | Private unless shared |
+| `reflected_at` | timestamptz null | First completed reflection; never reset |
 | `reflection_updated_at` | timestamptz null | Last reflection edit |
-| `favorite_from_reflection` | boolean not null default false | True when this reflection set `hms.is_favorite`. A later edit away from `home` may clear only that Favorite (D-6). A legacy Favorite stays false and is never cleared |
-| `shared_with_user_id` | uuid null → `auth.users(id)` on delete set null | The co-buyer the owner shared with. Null means nothing is shared |
+| `shared_with_user_id` | uuid null → `auth.users(id)` on delete set null | The specific co-buyer (or owner) shared with. Null = nothing shared |
 | `share_feeling` | boolean not null default false | |
 | `share_notes` | boolean not null default false | |
 | `revision` | integer not null default 1 | Bumped by trigger on every update |
-| `last_op_id` | uuid null | Client operation id of the last successful write, for lost-response recovery |
-| `created_at`, `updated_at` | timestamptz | `set_updated_at` trigger |
+| `last_op_id` | uuid null | Client operation id of the last successful write |
+| `created_at`, `updated_at` | timestamptz | `set_updated_at` |
 
 **Constraints:**
 - `unique (home_id, user_id)`;
 - `check (feeling is not null or reflected_at is null)`;
 - `check ((share_feeling or share_notes) = (shared_with_user_id is not null))`.
 
-**Indexes:** the unique index above serves per-home lookups. Add `(search_id, user_id)` for loading the board, and `(search_id, shared_with_user_id) where shared_with_user_id is not null` for the sharing projection.
+**Indexes:** the unique index serves per-home reads. Add `(search_id, user_id)` for the board and `(search_id, shared_with_user_id) where shared_with_user_id is not null` for the projection.
 
-**Why not columns on hms?**
-- hms's select policy deliberately lets the search's Realtor read buyer rows, and the Realtor home view renders them.
-- Adding private columns to hms would mean either column-level revokes, which every hms reader (`getHomesForUser`, the Realtor view, the Compare RPC) would have to respect, or changing the Realtor policy, which would broaden or narrow existing permissions.
-- A separate table with an own-only policy is smaller and safer.
+**Write surface (so lifecycle rules cannot be bypassed):**
+- Clients get **`select`** and a column-level **`update (share_feeling, share_notes, shared_with_user_id)`**.
+- There is no `insert`, no `delete`, and no update of any other column.
+- `tour_started_at`, `feeling`, `notes` and the timestamps are written **only** by the two security-definer functions in §10. So a reflection can never change without its Favorite and Toured consequences.
+
+**Why not hms columns:** hms's select policy deliberately lets the search's Realtor read buyer rows, and three Realtor screens render them. Private columns there would need column revokes respected by every hms reader, or a Realtor policy change. Both are riskier than a separate own-only table.
 
 ---
 
-## 3. Lifecycle transition table
+## 3. Lifecycle (Requirement unless marked)
 
-All transitions are the **caller's own**. Nothing here writes another participant's rows.
+All transitions are the **caller's own**. Nothing writes another participant's rows. Rows marked **(D2)** belong to D2; everything else can ship in D1.
 
-| # | From (caller's state) | Action | Writes | Result |
+### 3.1 Transitions
+
+| # | From (caller) | Action | Writes | Result |
 |---|---|---|---|---|
-| L1 | Saved, not archived | Want to Tour | `hms.status = 'Want to Tour'` (existing `saveHomePersonalState`) | Card strip "Get ready for your visit" |
-| L2 | Want to Tour | Remove from tour list | `hms.status = 'Saved'` (existing `removeFromTour`) | Back to standard |
-| L3 | Any active (Want to Tour or not) | I'm starting my tour | Upsert reflection: `tour_started_at = now()` (repeat taps update it; one row). Native: schedule one reminder (§8) | Card strip "Touring today · Share your impressions" while `tour_started_at` is set, `reflected_at` is null and the tour started within 24 hours. After that, the strip reads "Share your impressions" |
-| L4 | Any active | I've already toured this home | None until the reflection is saved | Opens the reflection directly |
-| L5 | Any active | Complete reflection, `home` | One transaction (§10 RPC): reflection `feeling`, `notes`, `reflected_at`; hms `toured_at = coalesce(toured_at, now())`, `is_favorite = true` | Outcome "A little closer to home." Home is in Favorites and Toured |
-| L6 | Any active | Complete reflection, `unsure` | Reflection; hms `toured_at = coalesce(...)`. `is_favorite` unchanged on a first reflection | "Take your time." Listed under Toured |
-| L7 | Any active | Complete reflection, `not_home` | Reflection; hms `toured_at = coalesce(...)`. **No archive** | "Every visit teaches you something." with an archive offer |
-| L8 | After L7 | Archive this home | Existing `archiveHome` (caller's hms only) | In the caller's Archived list. Co-buyer unaffected apart from the existing "Archived by Co-Buyer" signal |
-| L9 | After L7 | Keep in my homes | None | Stays under Toured |
-| L10 | Toured | Edit reflection | Reflection CAS update, `reflection_updated_at`. Favorite follows the edit (Decision D-6): to `home` sets Favorite; away from `home` clears a Favorite **that this reflection created**, after inline confirmation | |
-| L11 | Archived | Restore | Existing `restoreHome` (`status = 'Saved'`); reflection, `toured_at` and `is_favorite` untouched | Returns under Toured or Favorites if those still hold. A pending Want to Tour from before the archive is not restored (D-9) |
-| L12 | Any | Archive without touring | Existing `archiveHome` | Allowed. No reflection required |
-| L13 | Favorite (legacy or new) | Remove from Favorites | `hms.is_favorite = false` | Always allowed. The reflection stays |
-| L14 | Shared home deleted | (decision-maker delete) | Cascade deletes every participant's hms row and reflection | Pending reminders resolve to "This home is no longer in your search" |
+| L1 | Active, not WTT | Want to Tour | `hms.status = 'Want to Tour'` (existing personal save) | Strip "Get ready for your visit" |
+| L2 | WTT | Remove from tour list | `hms.status = 'Saved'` (existing `removeFromTour`). Cancels a pending reminder | Back to standard |
+| L3 | Any active | I'm starting my tour | `start_home_tour(home, op, true)`: `tour_started_at = now()`; repeat taps update the same row. Native: schedule one reminder (§8, D2) | Tour-started state. Strip "Touring today · Share your impressions" |
+| L3b | Tour started, not reflected | Cancel tour ("Not touring after all?") | `start_home_tour(home, op, false)`: `tour_started_at = null`. Cancels the reminder | Back to the previous strip |
+| L4 | Any active | I've already toured this home **(D2)** | None until the reflection is saved | Opens the reflection |
+| L5 | Any | Complete reflection **(D2)** | `complete_home_reflection` (§3.2, §10): one transaction | Outcome by feeling |
+| L6 | After a `not_home` outcome | Archive this home | Existing `archiveHome` (caller's hms only). Cancels the reminder | In the caller's Archived list only |
+| L7 | After a `not_home` outcome | Keep in my homes for now | None | Negative reflection preserved. Home stays active, under Toured |
+| L8 | Reflected | Edit reflection **(D2)** | `complete_home_reflection` with the current `revision` | Favorite per §3.2 |
+| L9 | Reflected | Change sharing **(D2)** | Column update of share fields (CAS on `revision`) | Never touches Favorite or Toured |
+| L10 | Favorite | Remove from Favorites | `hms.is_favorite = false` (existing personal save) | Reflection untouched. Not restored later unless the feeling changes to `home` from something else |
+| L11 | Any active | Archive (with or without a tour) | Existing `archiveHome`. Cancels the reminder | Reflection, `toured_at`, `is_favorite` untouched |
+| L12 | Archived | Restore | Existing `restoreHome`: `status = 'Saved'` | **Want to Tour not restored** (D-9). Reflection, `toured_at`, `is_favorite` preserved; no new dates. May be marked WTT again explicitly (L1) |
+| L13 | Shared home deleted | (existing delete rules) | Cascade removes every participant's hms row and reflection | Stale reminder → neutral screen (§8) |
 
-**Derived states (pure, in `src/lib/lifecycle.js`, D1):**
+### 3.2 Reflection → Favorite and Toured (Requirement, D-6). The atomic boundary
+
+`complete_home_reflection` runs in **one transaction**:
+1. Lock the caller's hms row (`select … for update`, inserting `status = 'Saved'` if absent).
+2. Read and lock the reflection row.
+3. Check `p_expected_revision` (or that no row exists for a first save) and `last_op_id`.
+4. Write the reflection.
+5. Apply the rules below to hms.
+6. Commit.
+
+Any error rolls back both tables. The client never reports "saved" without a definite success answer.
+
+**Toured:** `toured_at = coalesce(toured_at, now())` on any completed reflection. An existing (even back-filled) value is never overwritten. Restore never sets it.
+
+**Favorite.** `prev` = the stored `feeling` before this save (null if none); `next` = the new feeling.
+
+| prev → next | `is_favorite` | Outcome screen |
+|---|---|---|
+| none → `home` (first positive) | set true | "A little closer to home." |
+| `unsure` / `not_home` → `home` | set true | same |
+| `home` → `unsure` | set false | "Take your time." |
+| `home` → `not_home` | set false | "Every visit teaches you something." + archive offer |
+| none → `unsure` / `not_home` | unchanged (a legacy Favorite is preserved) | per feeling |
+| `unsure` ↔ `not_home` | unchanged | per feeling |
+| same → same (notes-only edit) | **unchanged**, so a manually removed Favorite is not restored | "Your reflection is updated." |
+| sharing change (L9) | unchanged (not this function) | — |
+
+**Archive:** never set by this function. A `not_home` reflection on a legacy Favorite still offers archiving; the Favorite stays until the buyer removes it or archives.
+
+### 3.3 Derived states and filters (Requirement, D-4)
+
+Pure helpers in `src/lib/lifecycle.js`:
 - `isToured = Boolean(toured_at) || status === 'Toured'`;
 - `isFavorite = is_favorite`;
-- `isWantToTour = hasOutstandingWantToTour`;
-- `isTouring = tour_started_at && !reflected_at`;
-- `reflectionOutcome = feeling`.
+- `isWantToTour = hasOutstandingWantToTour(mine)`;
+- `isTouring = tour_started_at && !reflected_at && !archived`.
 
-**Filters:**
-- All homes = active (not archived);
-- Want to Tour = mine outstanding (D-4);
-- Toured = active and `isToured` (includes Favorites);
-- Favorites = active and `is_favorite`;
-- Archived = mine archived.
+| Filter | Membership (caller's own state only) |
+|---|---|
+| All homes | Not archived by me |
+| Want to Tour | **I** marked it WTT, haven't toured it, and haven't archived it. A co-buyer's interest never adds a home |
+| Toured | Not archived by me, and `isToured` (Favorites included) |
+| Favorites | Not archived by me, and `is_favorite` |
+| Archived | Archived by me |
 
-**Model check against the brief:**
-- Want to Tour, start, Toured and Favorite are participant-specific ✓.
-- A Favorite is a toured home ✓ for new favorites. Legacy favorites may not be toured (§5).
-- Toured without Favorite ✓. Archive without tour ✓.
-- Archive preserves reflections and shared facts ✓ (nothing deletes them).
-- Restore preserves touring data ✓.
-- A negative reflection never archives for anyone automatically ✓ (`handleVerdict` already never archives implicitly).
-- No blended status or Match ✓. The `/tour` household union is a list view, not a stored status; see D-4.
-
-**Incompatibility:** the brief says "archiving a property from the shared master list follows existing owner permissions". **Existing archive is per participant, not an owner action.** The only shared, permissioned removal is delete. Recommendation: keep the existing per-participant archive for the Touring Experience (it already satisfies "never archives for the co-buyer") and leave any owner-managed master-list archive to the entitlements work (D-3).
+- **Counts** use the same predicates.
+- **Empty states** are personal ("You haven't marked any homes Want to Tour yet."). They never mention or count a co-buyer's homes.
+- The co-buyer's "Co-Buyer wants to tour" label stays on cards where it shows today.
+- The same Want to Tour predicate drives the Saved Homes filter, its count, `/tour` (when the flag is on, §9) and the Home Profile section.
 
 ---
 
-## 4. Participant permissions matrix
+## 4. Participant permissions matrix (Requirement, D-2, D-3, D-8)
 
-"Own" means the caller's own records. "Co-buyer's" means the other decision-maker's.
-
-| Capability | Owner (account holder) | Co-buyer | Realtor | Removed participant |
+| Capability | Owner | Co-buyer | Realtor | Removed participant |
 |---|---|---|---|---|
-| See shared home and facts | ✓ | ✓ | ✓ (existing) | ✗ (existing) |
-| Set own Want to Tour / Favorite / archive | ✓ own | ✓ own | ✗ (existing hms write policy) | ✗ |
-| See co-buyer's Want to Tour / Favorite / archived **signal** | ✓ (existing RPC) | ✓ (existing RPC) | Existing Realtor views read hms directly (unchanged) | ✗ |
-| Start tour, write own reflection and notes | ✓ own | ✓ own | ✗ | ✗ |
-| Read own reflection | ✓ | ✓ | n/a | ✗ (select also requires current decision-maker; data kept) |
-| Read co-buyer's **raw** reflection row | ✗ | ✗ | ✗ | ✗ |
-| Read co-buyer's feeling / notes **when shared with me** | ✓ via projection RPC | ✓ via projection RPC | ✗ (**never**, shared or not) | ✗ |
-| Edit another person's reflection | ✗ | ✗ | ✗ | ✗ |
-| Share / revoke own items | ✓ (to the current co-buyer only) | ✓ (to the current owner only) | ✗ | ✗ |
-| Post-tour Match Criteria answers | Own `checks` (existing) | Own `checks` (existing) | ✗ | ✗ |
-| Post-tour shared Home Fact (pets, utilities, in-unit laundry) | ✓ (existing decision-maker update) | ✓ (existing) | ✗ | ✗ |
-| Delete shared home | Existing rules (§1.4) | Existing rules | ✗ | ✗ |
+| See shared home and facts | ✓ | ✓ | ✓ (existing) | ✗ |
+| Own Want to Tour / Favorite removal / archive / restore | ✓ own | ✓ own | ✗ | ✗ |
+| Add a Favorite (flag on, D2) | Only via a positive reflection | Same | ✗ | ✗ |
+| Co-buyer lifecycle **signals** | ✓ (existing) | ✓ (existing) | Existing Realtor views unchanged | ✗ |
+| Start/cancel tour, write own reflection and notes | ✓ own (functions) | ✓ own (functions) | ✗ | ✗ |
+| Read own reflection | ✓ | ✓ | n/a | ✗ (row kept, hidden) |
+| Read another buyer's **raw** reflection row | ✗ | ✗ | ✗ | ✗ |
+| Read items shared **with me** | ✓ projection | ✓ projection | ✗ **never** | ✗ |
+| Edit another person's reflection or sharing | ✗ | ✗ | ✗ | ✗ |
+| Share / revoke own items | ✓ to the current co-buyer | ✓ to the owner | ✗ | ✗ |
+| Personal Match answers after a tour | Own `checks` (existing) | Own `checks` (existing) | ✗ | ✗ |
+| Archive the shared property for everyone | ✗ (no such action, D-3) | ✗ | ✗ | ✗ |
+| Delete shared home | Existing rules | Existing rules | ✗ | ✗ |
 
-**New permission requiring approval (D-2):** "a decision-maker may read the specific reflection items another current decision-maker explicitly shared with them". It is read-only, item-scoped, revocable and excludes Realtors. No existing permission is broadened.
-
----
-
-## 5. Legacy Favorites compatibility
-
-**Today:**
-- `hms.is_favorite` is a free toggle (the heart in `HomeDetail`, `TourFeedback` and `HomeOverlay`).
-- The 2026-09-09 migration set it for every legacy `reaction = 'love'` row.
-- `toured_at` was back-filled to the migration time for legacy `status = 'Toured'`. Those timestamps are "known toured by", not real tour times (column comment).
-
-**Recommendation (no data change):**
-1. **Preserve** every existing `is_favorite = true`. They stay in Favorites with no tour record and no reflection. No `home_tour_reflections` row is created for them. Nothing is fabricated or reclassified.
-2. **Display:**
-   - A legacy Favorite card shows the Favorite mark without a reflection excerpt.
-   - If it isn't toured, it shows under Favorites only, not Toured.
-   - Its legacy verdict, if any, stays visible only where it is today (Tour Feedback's existing take block).
-3. **Eligibility after activation:**
-   - The heart toggle is hidden when the flag is on.
-   - The only way to **add** a Favorite is a completed `home` reflection (L5, L10).
-   - **Removing** a Favorite is always allowed (L13).
-4. **Enforcement is client-side plus RPC-side.** The reflection RPC is the sanctioned setter. The existing hms update policy still technically allows a direct `is_favorite = true` write, as it does today. Tightening hms writes is out of scope, because it would affect the flag-off path. Activation documentation lists this as an accepted residual.
-5. **The legacy `reaction` and `PostTourModal`:**
-   - The modal is not shown when the flag is on (Record your take is replaced by the reflection).
-   - Existing `reaction`, `tour-v2:*` and `tour:overall` values are never converted into a `feeling`.
-   - They remain read by Tour Feedback, Compare and the Realtor view exactly as today.
+**The one new permission (approved, D-2):** a current decision-maker may read the specific reflection items that the other current decision-maker explicitly shared with **them**. It is read-only, item-scoped, revocable and never available to Realtors. No existing permission is broadened.
 
 ---
 
-## 6. Reflection privacy and sharing
+## 5. Legacy Favorites compatibility (Requirement, D-6)
 
-**Can existing infrastructure support it?**
-- Only partially.
-- The building blocks exist: own-only RLS, security-definer projection RPCs scoped to current decision-makers (`resolve_cobuyer_lifecycle_signals`, `is_search_decision_maker`, `is_search_realtor`).
-- No existing table can hold private reflections, because hms is Realtor-readable and `homes.notes` is shared.
+1. **Preserve** every existing `is_favorite = true`. No reflection row is created, no `toured_at` is set, and no `feeling` is inferred from the legacy `reaction`. Nothing is migrated, deleted or reclassified.
+2. **Display:** a legacy Favorite shows the Favorite mark without an excerpt. It appears under Favorites, and under Toured only if `toured_at` already exists. No tour date is shown when none exists.
+3. **Eligibility (D2, flag on):** a Favorite can be **added** only by a positive reflection (§3.2). **Removing** is always available (L10).
+4. **Entry points under the flag (D2):**
+   - F1 (header heart) becomes "remove only": a filled mark with "Remove from Favorites", and no add affordance.
+   - F2 and F3 (the Tour Feedback button) are replaced by the Your reflection block (§9) and its remove action.
+   - F4 copy changes to "Homes you loved after a visit appear here." (empty state) and the tutorial line "Visit, then tell us if it felt like home."
+   - All add paths are removed from the UI and from client lifecycle helpers when the flag is on: `toggleFavorite` is not called for adding.
+5. **F5, direct API (Verify / accepted residual):**
+   - The hms own-row update policy still lets a participant set their **own** `is_favorite` through a hand-crafted API call, exactly as today.
+   - Enforcing it in the database would change flag-off behavior, since the flag is an app setting, not a database one. Impact is limited to that participant's own list, with no privacy or cross-user effect.
+   - Re-evaluate at activation.
+6. **D1 changes no Favorite entry point.** The rule takes effect only in D2, with the replacement experience.
 
-**Model:**
-- **Private by default.** RLS on `home_tour_reflections`:
-  - `select`: `auth.uid() = user_id and is_search_decision_maker(search_id, auth.uid())`;
-  - `insert` / `update`: same, plus the identity trigger;
-  - no `delete` policy (deleting a home cascades).
-  
-  There is no Realtor branch, so **Realtors cannot read any reflection**, shared or not.
-- **Item-level sharing:**
-  - `share_feeling` and `share_notes` are independent.
-  - Both are bound to `shared_with_user_id`, the person who was the current co-buyer (or owner) when the buyer chose to share.
-- **Projection RPC `resolve_shared_tour_reflections(p_search_id, p_home_ids)`** (security definer, stable, `search_path = ''`, batch ≤ 200, the same validation as the signals RPC). For each home and each other **current decision-maker** whose row has `shared_with_user_id = auth.uid()`, it returns:
+---
+
+## 6. Reflection privacy and sharing (Requirement, D-2, D-8)
+
+### 6.1 Enforcement
+
+| Boundary | Enforced by |
+|---|---|
+| Private by default | RLS `htr_own_select`: `auth.uid() = user_id and is_search_decision_maker(search_id, auth.uid())`. `share_*` default false |
+| Realtors never read | No Realtor branch in any policy. The projection raises `42501` unless the caller is a current decision-maker. New data is never written to hms `reaction`/`ratings` or `homes.notes`, the sources the Realtor screens and Compare read |
+| Feeling and notes shared independently | `share_feeling`, `share_notes` |
+| Tied to the specific co-buyer | `shared_with_user_id`. The identity trigger requires it to be a current decision-maker of the search other than the author. The projection returns a row only when `shared_with_user_id = auth.uid()` |
+| Revocable | Clearing a flag. When both are false the trigger nulls `shared_with_user_id`. Takes effect on the next read (live projection, no copies) |
+| No transfer on removal or replacement | A trigger on `search_members` delete (same pattern as `withdraw_departed_realtor_suggestions`) clears `share_*` and `shared_with_user_id` for shares targeting the departed user in that search. A replacement co-buyer has a different `user_id`, and a returning one starts with nothing shared |
+| No editing others' reflections | Column update only on own rows (RLS). Writes to content go only through the caller-scoped functions |
+| Existing signals unchanged | `resolve_cobuyer_lifecycle_signals` and Compare are not modified |
+
+### 6.2 The projection
+
+`resolve_shared_tour_reflections(p_search_id, p_home_ids)`: security definer, stable, `search_path = ''`, batch ≤ 200, the same input validation as the signals RPC.
+
+- **Caller:** must be a current decision-maker.
+- **Returns,** per home, for the other current decision-maker whose row has `shared_with_user_id = auth.uid()`:
   - `display_name`;
   - `reflected_at`;
-  - `feeling` **only if** `share_feeling`;
-  - `notes` **only if** `share_notes`.
-  
-  The caller must be a current decision-maker; a Realtor gets `42501`.
-- **Revocation:** clearing a flag (or both, which nulls `shared_with_user_id`) takes effect on the next read. The projection is live and nothing is copied.
-- **Co-buyer replacement:** a new co-buyer is a different `user_id`, so earlier shares (bound to the old co-buyer) are invisible to them until the buyer shares again. The removed co-buyer stops seeing anything because they fail `is_search_decision_maker`.
-- **No editing others':** writes are own-row only. The RPC is read-only.
-- **No blending:** the UI lists each buyer separately (frame 10). No combined feeling, no combined Match.
-- **UI rule:** a buyer's own notes are labelled "private to you" unless shared. Shared items say "Shared with {name}". A shared note shows "Shared by {name}" on the recipient's side.
+  - `feeling` only if `share_feeling`;
+  - `notes` only if `share_notes`.
 
-**Existing exposures this work does not change:**
-- Realtors read buyers' legacy `reaction` and `ratings`.
-- Co-buyers see `tour:overall` and "different takes" in Compare.
-- Post-tour notes appended to the shared `homes.notes` stay shared.
+### 6.3 UI rules
 
-These are existing behaviors. D-8 asks whether to keep them once the new experience is on.
+- Own notes are labelled "Private to you" unless shared.
+- Two independent controls: "Share how I felt with {name}" and "Share my notes with {name}".
+- Recipient labels: "Shared by {name}".
+- Each buyer's reflection is shown separately, with no combined feeling and no combined Match.
+
+### 6.4 Compatibility (D-8)
+
+Existing exposures of **historical** data stay as they are: Realtors read legacy `reaction`/`ratings`; Compare shows `tour:overall` and different takes; old notes remain in `homes.notes`. New reflections never appear in any of those surfaces. Showing deliberately shared reflections in Compare would need a separate product approval.
 
 ---
 
-## 7. Before Your Visit generation and Home Facts integration
+## 7. Before Your Visit and post-tour Match answers
 
-### 7.1 Preparation model (D1). Deterministic, no new Match semantics
+### 7.1 Before Your Visit (D1). Deterministic, no new Match semantics
 
-Inputs:
+**Inputs:**
 - the shared home;
 - the **caller's** resolved personal state (`getHomesForUser`);
 - the **caller's** confirmed priorities (`resolvePriorities`, i.e. `search_member_priorities`);
-- the caller's commute evaluation (as the card uses).
+- the caller's commute evaluation.
 
-Algorithm (`src/lib/tourPreparation.js`, pure):
+**Algorithm** (`src/lib/tourPreparation.js`, pure):
 1. `match = computeMatch(home, priorities, commuteEvaluation)`.
-2. `unknown = match.allSelected.filter(c => !c.evaluated)`. This is exactly the set Match treats as Unknown. Nothing is re-derived, so **Unknown never becomes a mismatch** and no score changes.
-3. Keep only criteria **observable during a visit**, using a static allow-list keyed by canonical criterion key.
-   - **Boolean or categorical:** every check-kind feature, exterior and location item that `isYesNoCriterion` accepts, plus Home Fact concepts (garage, basement, laundry, first-floor primary, central air) and layout and condition.
-   - **Numerical, include:** `beds`, `baths` (countable in person).
-   - **Numerical, exclude:**
-     - `budget`, `sqft`, `lotSize` — listing facts that can't be checked by eye, so the Home Facts editor is where to add them;
-     - `preferredPropertyTypes`;
-     - `location:Commute` (comes from saved places);
-     - `location:No HOA`.
-   - **In-person experiential criteria** (`isExperientialCriterion`, active in rental searches): include.
-   - **Custom priorities** (`source: custom`): include with a generic hint ("You added this yourself. See how it looks in person."). The label is never parsed and nothing is inferred.
-4. **Groups:**
-   - **Must Haves**: all unknown `must` items;
-   - **Also worth noticing**: unknown `important` items, capped at 5.
-   
-   Nice-to-haves are omitted. Order follows `computeMatch` order (the buyer's own board order), so the list is stable.
-5. **Hints** come from a static catalog keyed by canonical key (the three approved hints, plus one line per supported criterion). With no hint, show the label alone. No hint states or implies a fact about the property.
-6. **Empty state:** "You already know a lot about this home." The start-tour actions stay.
-7. **Per participant:** a co-buyer sees a list built from their own priorities. There is no Realtor surface.
+2. `unknown = match.allSelected.filter(c => !c.evaluated)`. This is exactly Match's Unknown set, so Unknown is never shown or treated as a mismatch, and no score changes.
+3. Keep criteria **observable during a visit** (static allow-list by canonical key):
+   - **Yes/No criteria** (`isYesNoCriterion`): check-kind features, exterior and location items, and the buyer's own custom priorities.
+   - **Home Fact concepts:** garage, finished/walkout basement, first-floor laundry, first-floor primary, central air.
+   - **Layout and condition.**
+   - **Countable numbers:** `beds`, `baths`.
+   - **Excluded:** `budget`, `sqft`, `lotSize`, `preferredPropertyTypes`, `location:Commute`, `location:No HOA`. These are listing or place facts, not visit observations.
+   - **Rental in-person criteria** (`isExperientialCriterion`) are included only where active (rental searches). Retired purchase built-ins (`RETIRED_PURCHASE_BUILT_INS`) are already excluded by `computeMatch`, so Home to Buy shows no rental criteria.
+4. **Groups:** "Your Must Haves" = all unknown `must`; "Also worth noticing · Important to you" = unknown `important`, max 5. Nice-to-haves omitted. Order follows `computeMatch` (the buyer's own board order).
+5. **Hints:** a static catalog keyed by canonical key (the three approved hints, plus one per supported criterion). Custom priorities get the generic "You added this yourself. See how it looks in person." Nothing is parsed from labels and no hint implies a fact about the property.
+6. **Empty state:** "You already know a lot about this home." The start actions stay.
+7. **Per participant:** co-buyers get their own list. There is no Realtor surface.
 
-It is informational only: no checkboxes, counts, percentages or persistence of "checked" items.
+It is informational only: no checkboxes, percentages, counts or persistence.
 
-### 7.2 Optional post-tour answers (D2)
+### 7.2 Post-tour answers (D2). Personal Match answers (Requirement, D-5)
 
-**Which items:** the preparation items that `answerableCriteriaKeys(priorities)` accepts (boolean Yes/No criteria) **and** that are still Unknown when the screen opens. Numeric and categorical facts are not asked; a "Update Home Facts" link opens the existing editor. Controls: Yes / No / Unsure radios. Unsure and blank are omitted.
+**Copy (approved):**
+- Title "Did you find any answers?"
+- Body "There were a few things we weren’t sure about before your visit. Tell us what you discovered to help refine your Match."
+- Supporting "Your confirmed answers help personalize your Match. Anything you’re unsure about stays unchanged."
+- Primary **Save my answers**; secondary **Skip for now**.
 
-**Write path:** reuse `criterionAnswerPatch(home, key, value, searchType)` per answered item. It already returns one of two paths:
-- **personal** (`{ personal: { checks } }`): the buyer's own Match Criteria answer in their hms row. This covers most criteria, including Home Fact concepts, where the existing rule is "the buyer's own Yes/No overrides the fact for that buyer only" (`homeFactCriteria.js`).
-- **shared** (`{ shared: { field } }`): only the shared boolean fields (pets, utilities, in-unit laundry, `SHARED_BOOLEAN_FACT_FIELDS`), saved through `saveHomeSharedFields` with `expected` set to the value read when the screen opened (the existing compare-and-swap).
+The screen is entirely optional.
 
-Shared Home Facts (garage type, laundry location …) are **not** written from this screen. Their controls are not Yes/No, and writing them would change the shared fact the co-buyer's Match reads. See D-5 for the wording "update Home Facts".
+**Which criteria and which control:**
 
-**Provenance:**
-- Personal answers carry the existing provenance ("Your answer", `criterionResolution.source = 'answer'`).
-- Shared boolean fields use the existing shared save, which records "Added by you" per `homeProvenance.js`.
-- Notes are never parsed into facts.
+| Criterion type | Shown? | Control | Write |
+|---|---|---|---|
+| Personal Yes/No criteria (features, exterior, location checks; custom priorities) still Unknown | Yes | Yes / No / Unsure | `criterionAnswerPatch` → `{ personal: { checks } }` |
+| Home Fact concepts (garage, basement, laundry floor, first-floor primary, central air) still Unknown | Yes | Yes / No / Unsure | Same personal `checks`, the existing "your answer overrides the fact for you only" rule. The shared fact is untouched |
+| Rental in-person criteria (rental searches only) | Yes | Existing tour responses (e.g. Too noisy / Noticeable / Comfortable) + Unsure | `inPersonAnswerPatch` → own `ratings[key]` (existing Match semantics) |
+| **Shared-fact exceptions:** `features:Pets Allowed`, `features:Utilities Included`, `features:In-Unit Laundry` (`SHARED_BOOLEAN_FACT_FIELDS`) | **No** | — | `criterionAnswerPatch` would write the shared `homes` column, so they are excluded to avoid a silent shared write. They are rental/attached-only (`PROPERTY_TYPE_APPLICABILITY`) and retired for purchase searches, so Home to Buy never sees them. In rental searches they stay editable in Home Facts / Match Criteria as today |
+| Numeric (`beds`, `baths`, `sqft`, lot, price) and categorical facts (layout, condition, garage type) | **No** | — | Never forced into Yes/No. A quiet "Edit Home Facts" link opens the existing shared editor; any change there is that editor's own explicit, existing action |
+
+**Rules:**
+- **Unsure and blank** are omitted from the patch. Nothing is written, existing values are untouched, and `false` is never written (Unknown ≠ No).
+- **General notes** are never parsed into answers or facts.
+- **Provenance, permissions and scoring:** existing ones only. Personal answers show as "Your answer" (`criterionResolution.source = 'answer'`).
 
 **Sequence and recovery:**
-1. The reflection is saved first by the atomic RPC (§10). Only after success does the facts screen appear, so a later failure can never lose the reflection.
-2. **Confirm answers & finish:**
-   - one personal write: re-read the caller's hms row, merge only the answered keys into `checks`, write with an `updated_at` guard, and retry on conflict up to 3 times;
-   - then any shared writes, each guarded.
+1. The reflection is already saved (§3.2) before this screen appears.
+2. **Save my answers:**
+   - re-read the caller's hms row;
+   - merge only the answered keys into `checks` (and `ratings` for in-person);
+   - write conditionally on the read `updated_at`, retrying up to 3 times.
    
-   Re-reading protects against another tab's edits. `upsertPersonalState` writes the whole `checks` object, so a blind write could drop a concurrent answer.
-3. **Partial failure:**
-   - Items that saved show as saved; failed items show "Not saved — Retry" in place.
-   - The reflection is never retried or touched.
-   - A shared conflict (`SharedNotesConflictError`-style) shows the current value with "Keep theirs / Use mine", the same pattern as the existing shared-notes conflict.
-4. **Skip for now** writes nothing.
-5. **Match recalculation** is immediate on the client (`computeMatch` over the updated home). A Match Reveal crossing goes through the existing `claimMatchReveal` path after the save. The co-buyer's Compare perspective is recomputed on read.
+   This protects other tabs' answers, because `upsertPersonalState` writes whole objects. **Verify:** no existing helper does a conditional personal write, so add one beside `saveHomePersonalState`.
+3. **Failure:**
+   - "Your answers weren’t saved. Your reflection is safe." with Retry.
+   - The reflection is never re-sent or altered.
+   - Answers stay filled in for the retry.
+4. **Success:** `computeMatch` recomputes on the client. The existing Match Reveal path (`claimMatchReveal`) runs if the threshold is crossed.
+5. **Skip for now** writes nothing.
 
 ---
 
-## 8. Notification feasibility (native iOS)
+## 8. Notification lifecycle (Requirement, D-10; native details Verify)
 
-**Feasible, with modest complexity, using local (not push) notifications.**
+**Approved behavior:**
+- One local reminder about 30 minutes after explicit tour start.
+- No GPS, geofence or inferred location. No repeats, no snooze, no rescheduling.
+- **Later** only dismisses.
+- Permission denial never blocks touring.
+- The card's "Share your impressions" action is always available, with or without notifications (and on the web).
 
-| Topic | Finding / proposal |
+| Topic | Design (native details are Verify) |
 |---|---|
-| Plugin | `@capacitor/local-notifications` (v8, matching Capacitor 8). Not installed. D2 adds it, plus an iOS build and TestFlight. No push and no APNs server work |
-| iOS permission | Request `UNUserNotificationCenter` authorization **at the first "I'm starting my tour" tap**, never at launch. Explain inline before the system prompt |
-| Minimum iOS | 15.0 (current target). Local notifications and categories are supported |
-| Scheduling | `schedule({ at: now + 30 min })` after the start RPC succeeds. The id is derived from `hash(userId, homeId)`, a stable 32-bit int, so re-starting replaces rather than duplicates |
-| Cancellation | Cancel that id when: the reflection is completed (any route, including web on another device, reconciled when the app next opens by listing pending notifications); the home is archived or deleted; the user signs out; or the user is no longer a participant |
-| Duplicate prevention | Stable id per home and user, plus `getPending()` reconciliation on app resume. One reminder only, no snooze chain |
-| Deep link | `extra: { searchId, homeId, userId }` → route `/tour/{homeId}/reflect?search={searchId}` |
-| Backgrounded or terminated | iOS delivers a scheduled local notification regardless of app state. A tap cold-launches the remote-hosted WebView. The plugin retains the action event until a listener attaches (to verify on device in D2). Register the listener early in `AppShell` |
-| Permission denied | No reminder. The card's "Share your impressions" strip is the fallback (also the web behavior). Show no error |
-| Logout / account switch | Cancel all pending FLH tour reminders on sign-out (`AppShell.signOut`, `AccountSettings`). On tap, if `extra.userId` ≠ the current user, open Saved Homes with no reflection screen |
-| Search switching | On tap, if `searchId` ≠ the active search and the user can access it, switch with the existing `setActiveSearch`. Otherwise show "This home is no longer in your search" |
-| Deleted or archived home | Cancel on archive. A stale tap lands on the neutral message above |
-| Completed before firing | Cancel on reflection save. The resume reconciliation catches web completions |
-| Location | None. No GPS, geofence or background location |
-| "Later" action | Feasible: register one action type with `share` and `later`. **Later only dismisses** (no reschedule), so the cost is a category registration. Recommended |
-| Web | No background delivery promised. The card strip stays the accessible post-tour action |
+| Plugin | `@capacitor/local-notifications` (v8). Installed in D2 only, after the iOS build dependency (§1.7) is understood |
+| Permission | Requested at the first "I'm starting my tour" tap, with a one-line explanation. Never at launch |
+| iOS | 15.0 minimum (current target) |
+| Schedule | After `start_home_tour` succeeds: `at = now + 30 min`, `id = stable 31-bit hash(userId, homeId)`, `extra = { userId, searchId, homeId }`. Restarting replaces (same id) |
+| Content | Title "So, what did you think?". Body per the approved design (includes the address) |
+| Actions | One category: **Share my thoughts** (opens the app) and **Later** (dismiss only; nothing scheduled) |
+| Tap routing | `/tour/{homeId}/reflect?search={searchId}`. On open: if the session user ≠ `extra.userId`, or the user can't read the home or search, open `/homes` with no property details. If the search ≠ the active search and is accessible, switch with the existing `setActiveSearch` |
+| Cancel | On reflection completed, tour canceled (L3b), Want to Tour removed (L2), archived (L6, L11), deleted, sign-out (`AppShell.signOut`, `AccountSettings`) |
+| Reconcile | On app start and resume: `getPending()`. Cancel any reminder whose `userId` ≠ the session user (account switch or expired session), whose home is no longer readable (access lost or deleted), or whose reflection is already completed (e.g. on the web) |
+| Backgrounded / terminated | iOS delivers scheduled local notifications in any app state. A tap cold-starts the remote-hosted WebView. **Verify** the action event is retained until the listener registers in `AppShell` |
+| Residual (Verify) | If access is lost and the app isn't opened before the reminder fires, the scheduled text (with the address) can still appear once. Reconciliation removes it on the next launch. If the founder prefers zero residual, the body could omit the address — a copy choice, not a blocker |
+| Web | No background delivery promised |
 
 ---
 
 ## 9. Route and component mapping
 
-Every new route and component is behind a new flag, **`FLH_TOURING_EXPERIENCE`** (off). Flag-off behavior is unchanged. Screens render in the Neighborhood Desk styles inside the existing app shell. `.nd` sets `min-height: 100vh`, so add an `nd-embedded` modifier rather than nesting `NdRoot`.
+Everything is behind **`FLH_TOURING_EXPERIENCE`** (off).
+- With the flag off, every existing route, component and mutation behaves exactly as today, including `/tour`'s union list, the heart and Record your take.
+- Screens use Neighborhood Desk styles inside the existing shell. `.nd` sets `min-height: 100vh`, so add an `nd-embedded` modifier.
 
-| Frame | Route / component | Reuses | New |
-|---|---|---|---|
-| 1 Saved Homes filters | `/homes` (`HomesBoard mode='homes'`) | `activeHomes`, `favoriteHomes`, `archivedHomes`, filter infrastructure | `SavedHomesFilters` (All homes · Want to Tour · Toured · Favorites · Archived), state in `?view=`. `/tour`, `/favorites` and `/archive` keep working and open the board with that view preselected. No navigation redesign |
-| 1 Card status strips | `HomeCard` in `HomesBoard.jsx` (desktop card and native summary) | Existing anatomy; replaces the `hh-card-status` badge and native tag | `TourStatusStrip` (standard, Want to Tour, touring, toured, favorite, archived) rendered after the Match/facts, never above identity |
-| 2 Before Your Visit | `/tour/[homeId]` (new page) | `getHomesForUser({ homeId })`, `resolvePriorities`, `computeMatch` | `BeforeYourVisit`, `tourPreparation.js` |
-| 3 Tour started | Same page, started state | | Start RPC call, reminder scheduling (D2) |
-| 4 Notification | Native only | | `src/lib/tourReminders.js` (capability-checked) |
-| 5 Reflection | `/tour/[homeId]/reflect` (step `feeling`) | ND choice and field styles | `TourReflectionFlow` |
-| 6 Fact answers | Same flow, step `answers` | `criterionAnswerPatch`, `saveHomeSharedFields` | `PostTourAnswers` |
-| 7–9 Outcomes | Same flow, step `outcome` | `archiveHome` for "Archive this home" | `ReflectionOutcome` |
-| 10 Returning and editing | `HomeDetail` → `TourFeedback` section; edit = `/tour/[homeId]/reflect?edit=1` | Existing Tour Feedback layout | `YourReflection`, `SharedReflections` (D2) |
-| Home Profile section | `HomeProfile.jsx`: replaces the `nd-profile-soon` span | Profile page loader | `ProfileVisitSection`, rendered **only** when the caller has ≥ 1 outstanding Want to Tour home (max 3 listed) |
+| Frame | Route / component | Reuses | New | Package |
+|---|---|---|---|---|
+| 1 Filters | `/homes` (`HomesBoard mode='homes'`) | Board lists, filter infrastructure | `SavedHomesFilters` (All homes · Want to Tour · Toured · Favorites · Archived; personal counts §3.3), `?view=` | D1 |
+| 1 Want to Tour page | `/tour` | | With the flag on, it opens the board with `view=tour` (personal). With the flag off it is unchanged | D1 |
+| 1 `/favorites`, `/archive` | Existing pages | | With the flag on, open with that view preselected | D1 |
+| 1 Card strips | `HomeCard` (desktop and native summary) | Anatomy; replaces the `hh-card-status` badge and native tag only | `TourStatusStrip`: standard, WTT, touring, toured, favorite, archived. After Match/facts, never above identity | D1 (Favorite excerpt in D2) |
+| 2 Before Your Visit | `/tour/[homeId]` | `getHomesForUser({ homeId })`, `resolvePriorities`, `computeMatch` | `BeforeYourVisit`, `tourPreparation.js` | D1 |
+| 3 Tour started | Same page | | Start / Cancel tour | D1 (reminder D2) |
+| 4 Notification | Native | | `src/lib/tourReminders.js` | D2, last |
+| 5 Reflection | `/tour/[homeId]/reflect` (step `feeling`) | ND choice and field styles | `TourReflectionFlow` | D2 |
+| 6 Personal answers | Same flow, step `answers` | `criterionAnswerPatch`, `inPersonAnswerPatch` | `PostTourAnswers` + conditional personal save | D2 |
+| 7–9 Outcomes | Same flow, step `outcome` | `archiveHome` | `ReflectionOutcome` | D2 |
+| 10 Returning, editing, sharing | `HomeDetail` → `TourFeedback` section; edit = `/tour/[homeId]/reflect?edit=1` | Tour Feedback layout | `YourReflection`, `SharedReflections`, sharing controls | D2 |
+| Legacy form retirement | R1–R6, M1 (§1.5) | | Flag on: entry points become links to the reflection route, `PostTourModal` is not rendered, `applyPostTourVerdict` is not called. Legacy takes stay readable | D2 |
+| Favorite entry points | F1–F4 (§1.5) | | Flag on: add affordances removed, remove kept, copy updated | D2 |
+| Home Profile | `HomeProfile.jsx` (replaces the `nd-profile-soon` span) | Profile loader | `ProfileVisitSection`, shown **only** when the caller personally has ≥ 1 outstanding WTT home (§3.3), max 3 listed | D1 |
 
-The Realtor view (`/people/[searchId]/homes/[homeId]`) gets **no** reflection UI.
+The Realtor views get **no** reflection UI and read nothing new.
 
 ---
 
-## 10. Migration proposal (not applied)
+## 10. Migration (approved in principle, D-1; written in D1, applied manually after approval)
 
-**Needed:** yes, one additive migration. It creates no rows, changes no existing policy, grant or column, and backfills nothing. Proposed file name: `supabase/migrations/2026-12-xx-home-tour-reflections.sql`, plus read-only `supabase/home-tour-reflections-check.sql`. Both are written in D1 and applied to Production manually only after founder approval.
+**Proposed files:**
+- `supabase/migrations/2026-12-xx-home-tour-reflections.sql`;
+- read-only `supabase/home-tour-reflections-check.sql`.
 
-Contents:
-1. `create table public.home_tour_reflections` (§2), with RLS enabled. Grant `select, insert, update` to `authenticated`, and nothing to `anon`.
-2. Trigger `home_tour_reflections_identity` (before insert/update):
-   - sets `search_id` from `homes` and rejects a staged suggestion or a missing home;
-   - forces `user_id = auth.uid()` on insert;
-   - rejects changes to `id`, `home_id`, `user_id`, `search_id` and `created_at`;
+The migration is additive: it creates no rows, changes no existing table, policy or grant, and backfills nothing.
+
+**Contents:**
+1. **Table** `public.home_tour_reflections` (§2), with RLS enabled.
+   - Grants to `authenticated`: `select`, plus `update (share_feeling, share_notes, shared_with_user_id)`.
+   - Nothing to `anon`.
+2. **Policies:**
+   - `htr_own_select` (own row and current decision-maker);
+   - `htr_own_update` (same, for the share columns);
+   - no insert or delete policy.
+3. **Trigger function** `home_tour_reflections_guard` (before insert/update; not callable):
+   - derives `search_id` from `homes` and rejects a staged suggestion or a missing home;
+   - rejects identity changes;
    - bumps `revision`;
-   - validates `shared_with_user_id` is a current decision-maker of the search other than the owner of the row (reject otherwise).
-3. Policies:
-   - `htr_own_select`, `htr_own_insert`, `htr_own_update`: own row and current decision-maker;
-   - no delete policy.
-4. `complete_home_reflection(p_home_id, p_expected_revision, p_op_id, p_feeling, p_notes, p_clear_favorite)`, security definer:
-   - **one transaction**: upsert the reflection with compare-and-swap on `revision` (null expected = insert-only), set `reflected_at` on first completion;
-   - update the caller's hms row: `toured_at = coalesce(toured_at, now())`. When `feeling = 'home'` and the home isn't already a Favorite, set `is_favorite = true` and `favorite_from_reflection = true`. When the feeling moves away from `home` and `p_clear_favorite` is true (the client's inline confirmation), clear only a Favorite with `favorite_from_reflection`. Insert the hms row if absent, with `status = 'Saved'`;
-   - if `last_op_id = p_op_id`, return the stored row as success, so a lost response is idempotent and causes no duplicate writes;
-   - a stale revision returns `CONFLICT` with the current row.
-5. `start_home_tour(p_home_id, p_op_id)`: upsert `tour_started_at`. Idempotent per op id.
-6. `resolve_shared_tour_reflections(p_search_id, p_home_ids)` (§6). Revoke from `public` and `anon`; grant to `authenticated`.
-7. Sharing updates go through the own-row update policy (trigger-validated).
+   - validates `shared_with_user_id` (current decision-maker, not the author) and nulls it when both flags are false.
+4. **Trigger function** `revoke_departed_reflection_shares` (after delete on `search_members`; not callable). It clears shares targeting the departed user in that search.
+5. **Callable functions** (the approved three; security definer, `search_path = ''`; revoke from `public`, `anon`; grant to `authenticated`):
+   - `start_home_tour(p_home_id uuid, p_op_id uuid, p_active boolean)`:
+     - the caller must be a current decision-maker of the home's search;
+     - upserts the caller's row, setting or clearing `tour_started_at`;
+     - idempotent on `last_op_id`.
+   - `complete_home_reflection(p_home_id uuid, p_expected_revision integer, p_op_id uuid, p_feeling text, p_notes text)`:
+     - the §3.2 transaction;
+     - returns the row, or `CONFLICT` with the current row;
+     - a replayed `p_op_id` returns the stored row as success.
+   - `resolve_shared_tour_reflections(p_search_id uuid, p_home_ids uuid[])`: §6.2.
 
-**Lifecycle behavior:**
+**Lifecycle safeguards:**
 
 | Event | Behavior |
 |---|---|
-| Duplicate saves | `unique (home_id, user_id)` plus op-id idempotency |
-| Concurrent edits (two tabs or devices) | `revision` compare-and-swap. The loser sees "Your reflection changed on another device", with both versions, and chooses one (WPC pattern) |
-| Lost save response | Retry with the same `op_id` returns the stored row. The client never says "saved" before a definite answer |
-| Search switching | Records are keyed by home, which is in one search, so they are naturally scoped |
+| Duplicate saves | `unique (home_id, user_id)`; op-id idempotency |
+| Concurrent edits | `revision` compare-and-swap. The loser sees both versions and chooses (the WPC pattern) |
+| Lost response | Retry with the same op id returns the stored row. Never "saved" before a definite answer |
+| Search switching | Rows are keyed by home (one search each) |
 | Property deletion | Cascade |
-| Archive / restore | Untouched |
-| Participant removal | Row kept. Hidden from its author by the decision-maker select clause, never shown to anyone else, and visible again if re-invited |
-| Co-buyer replacement | Shares are bound to the old co-buyer's id, so the new co-buyer sees nothing until the buyer re-shares. A deleted account nulls `shared_with_user_id`; the trigger then also clears the share flags |
-| Sharing revocation | Immediate (live projection) |
-| Account deletion | Cascade on `user_id` |
+| Archive / restore | Untouched (§3.1) |
+| Participant removal | Row kept but hidden by the select clause. Shares targeting them are cleared |
+| Co-buyer replacement | New `user_id`; nothing transfers |
+| Revocation | Immediate (live projection) |
+| Account deletion | Cascade on `user_id`; `shared_with_user_id` set null, flags cleared by the guard |
+
+**Verify:**
+- That a column-level `update` grant plus RLS behaves as intended through PostgREST in this project's Supabase version. There is existing precedent: `homes` column grants in pass 3C.3.
+- That the `search_members` delete trigger coexists with `withdraw_departed_realtor_suggestions`.
 
 ---
 
-## 11. Testing and regression plan
+## 11. Testing and regression
 
 **Unit tests (`npm test`):**
-- lifecycle derivations and filters (Toured includes Favorites; legacy Favorite not toured; archived excluded);
-- the L1–L14 pure helpers;
-- `tourPreparation` (must first; important capped at 5; numeric include/exclude; custom generic hint; Unknown-only; per-participant priorities; no score change, by asserting `computeMatch` output is identical before and after);
-- post-tour answer patching (Unsure and blank omitted; shared vs personal split via `criterionAnswerPatch`);
-- the reminder id and payload builder.
+- lifecycle derivations and the five filters and counts, personal only (a co-buyer's WTT never adds a home);
+- the §3.2 Favorite table, every row;
+- notes-only and sharing-only edits never touch Favorite;
+- restore never restores WTT or sets `toured_at`;
+- `tourPreparation`:
+  - Must first, Important capped at 5;
+  - includes and excludes per §7.1;
+  - Home to Buy shows no rental criteria;
+  - custom priorities get the generic hint;
+  - `computeMatch` output is identical before and after;
+- post-tour answers:
+  - control per type;
+  - shared exceptions excluded;
+  - Unsure and blank omitted;
+  - `false` never written;
+  - numeric never offered;
+- reminder id and payload; reconcile decisions (user mismatch, access lost, completed).
 
-**Real-PG tests (`FLH_TEST_PG*`):**
-- RLS:
+**Real-PG tests:**
+- **RLS:**
   - own select only;
   - co-buyer cannot read raw rows;
-  - **Realtor cannot read any row** and gets `42501` from the projection;
+  - **Realtor reads nothing and gets `42501` from the projection**;
   - a removed participant loses access;
-  - an `anon` call is denied.
-- Identity trigger: rejects `search_id`, `user_id` and `home_id` changes and a staged suggestion; enforces the sharing target.
-- `complete_home_reflection`:
-  - atomic with hms (simulate a failure, and neither table changes);
-  - op-id idempotency;
-  - revision conflict;
-  - Favorite is set only for `home`;
-  - `toured_at` is preserved.
-- Projection: item flags respected; revoke takes effect immediately; replacement hides old shares; current decision-maker only.
-- Cascades on home delete.
+  - `anon` denied;
+  - direct insert, delete and update of `feeling`/`notes` denied.
+- **Guard:** identity immutability; staged and missing home rejected; the share target must be the other current decision-maker (a Realtor and the author are rejected).
+- **`complete_home_reflection`:**
+  - atomic with hms (forced failure leaves both unchanged);
+  - every §3.2 transition;
+  - `toured_at` never overwritten;
+  - op-id replay;
+  - revision conflict.
+- **`start_home_tour`:** start, cancel, replay.
+- **Projection:** per-item flags; revocation immediate; removal clears shares; a replacement co-buyer sees nothing; a re-invited co-buyer sees nothing until re-shared.
+- **D-8:** after reflections exist, hms `reaction`/`ratings`, `homes.notes`, `resolve_cobuyer_compare_perspectives` and the Realtor context reads are byte-identical.
+- **Cascades:** home delete and user delete.
 
-**End-to-end (Playwright, dev preview pattern as in `/dev/profile`):**
-- card strips by state;
+**Browser (Playwright, dev-preview pattern as in `/dev/profile`):**
+- card strips in all six states;
+- the personal Want to Tour filter and count with a co-buyer signal present;
 - the Before Your Visit content;
-- start, reflect and each outcome;
-- a facts partial failure, where the reflection is retained and Retry works;
-- a lost response on reflection save, with no duplicate;
-- two-tab edit conflict;
-- the Home Profile section appearing only with Want to Tour homes;
+- start and cancel;
+- every outcome, including declining the archive offer (home stays under Toured);
+- answers partial failure (reflection retained, Retry);
+- lost-response replay with no duplicate;
+- two-tab conflict;
+- independent share toggles and revoke;
+- legacy entry points absent with the flag on and present with it off;
+- Favorite add affordances absent with the flag on;
+- Home Profile section only with personal WTT homes;
 - 320/390/1440 screenshot audit.
 
 **Regression:**
-- `test/lifecycle.test.js`, `test/tour-feedback-integration.test.js`, `test/tour-evaluated-criteria.test.js`, `test/realtor-notes-tours-invitations.test.js`, the home-fact parity tests and the Compare parity tests all unchanged;
-- flag-off: `/tour/[homeId]` returns 404 and the boards are byte-identical in behavior;
-- `FLH_HOME_DISCOVERY_V9` still off;
-- the full PG suite.
+- `test/lifecycle.test.js`, `test/tour-feedback-integration.test.js`, `test/tour-evaluated-criteria.test.js`, `test/realtor-notes-tours-invitations.test.js`, the home-fact parity tests, the Compare parity tests and the full PG suite;
+- flag-off: `/tour/[homeId]` returns 404, `/tour` is the union list, the heart and `PostTourModal` work as today;
+- `FLH_HOME_DISCOVERY_V9` still off.
 
-**Native (D2):**
-- a device QA checklist added to `docs/native-device-qa.md`: permission prompt timing; delivery in the background and after termination; tap deep link; Later; sign-out cancellation; reflection-completed cancellation.
+**Native (D2, last):** device QA added to `docs/native-device-qa.md`:
+- permission timing;
+- delivery in the background and after termination;
+- tap routing;
+- Later dismisses with nothing rescheduled;
+- cancellation on each trigger;
+- reconciliation after an account switch;
+- denial fallback.
 
 ---
 
-## 12. D1 and D2 implementation boundaries
+## 12. Implementation boundaries
 
-**D1 — Lifecycle and preparation (all dark behind `FLH_TOURING_EXPERIENCE`)**
-- The migration file and check script (applied separately after approval), plus `start_home_tour`.
-- Lifecycle derivations and the Toured filter. `SavedHomesFilters`, `TourStatusStrip` (all six states, read from the new table and hms).
-- `tourPreparation.js` and Before Your Visit (`/tour/[homeId]`), with tour initiation (web) and the tour-started state.
-- The Home Profile Before Your Visit section.
-- Tests as in §11 for these parts.
+**D1 — Lifecycle and preparation** (merged dark; the flag stays off)
+- The complete migration and check script (§10), including all three functions and both trigger functions, so Production needs **one** planned touring migration, applied manually after separate approval.
+- Lifecycle derivations; the personal Want to Tour filter and counts; `SavedHomesFilters`; `/tour`, `/favorites` and `/archive` view preselection under the flag.
+- `TourStatusStrip` (all states; the Favorite excerpt arrives in D2).
+- `tourPreparation.js`, Before Your Visit, start and cancel tour.
+- The Home Profile section.
+- Feature-flag gating; database, unit and browser regression coverage for these parts.
+- **Not in D1:**
+  - any change to Favorite entry points (F1–F5) or the legacy form (R1–R6, M1);
+  - reflection UI;
+  - sharing UI;
+  - native work.
+  
+  Links to the reflection route ("Share your impressions", "I've already toured this home") target a D2 route and stay unreachable because the flag is off.
 
-**D2 — Reflection and reminders**
-- `complete_home_reflection`; the reflection, notes and outcomes; Favorite eligibility (hide the heart, Favorite only via `home`); archive offer; editing.
-- Optional post-tour answers.
-- Sharing (`resolve_shared_tour_reflections`, share controls, Shared reflections), **only if D-2 is approved**. Otherwise D2 ships private-only.
-- Native local notifications (plugin, iOS build, reconciliation, sign-out cancellation).
+**D2 — Reflection experience**
+- The reflection, notes and outcomes, with the atomic Favorite and Toured updates (§3.2).
+- The archive prompt; editing; personal Match answers (§7.2).
+- Narrow sharing and Shared reflections (§6).
+- Legacy Favorites compatibility and entry-point changes (§5).
+- Legacy form retirement (§9).
+- Full end-to-end verification.
+- **Last:** native local notifications (§8), after the web experience is stable and the iOS build dependency (§1.7) is understood.
 
 **Sequencing notes:**
-1. **The whole migration ships in D1**, including `complete_home_reflection` and the projection RPC, so Production is migrated once. D2 adds no schema. The RPCs are inert until called.
-2. **Favorite eligibility belongs in D2**, not D1. Hiding the heart before reflections exist would leave no way to favorite. D1 only adds the predicate.
-3. **The flag is not activated after D1 alone:** the "Share your impressions" strip and "I've already toured" need D2's reflection. D1 merges dark.
-4. **Native notifications are the last step of D2**, because they depend on an App Store/TestFlight build cycle. The web D2 can be complete and reviewed first, and the reminder is capability-checked.
+- D2 adds no schema.
+- Neither package activates `FLH_TOURING_EXPERIENCE`. Activation needs separate founder approval.
 
 ---
 
-## 13. Founder decisions needed
+## 13. Founder decisions: all approved 2026-12-11
 
-| # | Decision | Recommendation |
+| # | Approved decision | Where it lives |
 |---|---|---|
-| D-1 | Approve one new table and three functions (§10), applied manually after review | Approve. hms is Realtor-readable and `homes.notes` is shared, so private reflections can't be stored safely without it |
-| D-2 | Approve the new, narrowly scoped collaboration permission: decision-makers can read reflection items explicitly shared with them (feeling and notes separately), bound to that specific co-buyer, revocable, never Realtors | Approve. Otherwise D2 ships private-only |
-| D-3 | Archive semantics. The brief assumes an owner-permissioned master-list archive; today's archive is per participant and only delete is shared | Keep the per-participant archive. Leave master-list management to the entitlements work |
-| D-4 | The Want to Tour filter today lists homes **either** buyer wants to tour (the `/tour` household union) | Want to Tour filter = mine. Keep the existing quiet "Co-Buyer wants to tour" label on cards |
-| D-5 | The fact-answers screen writes the buyer's **own** Match Criteria answers (and only the three shared boolean fields), not shared Home Facts such as garage type | Approve, and reword the frame copy to "Only answers you confirm are saved to this home." |
-| D-6 | Editing a positive reflection to undecided or negative: remove the Favorite it created? | Yes, with an inline confirmation. Legacy Favorites are never auto-removed |
-| D-7 | When the flag is on, retire Record your take (`PostTourModal`) and the post-tour append to shared notes | Yes. Legacy values stay readable where they are today |
-| D-8 | Keep the existing exposures (Realtor reads the legacy reaction and ratings; co-buyer sees overall feeling and different takes in Compare)? | Keep for now (out of scope). Revisit in a privacy pass |
-| D-9 | Restoring an archived home returns it to Saved (a pre-archive Want to Tour is not restored) | Keep the existing behavior. Toured, Favorite and the reflection are preserved |
-| D-10 | The notification "Later" action only dismisses (no snooze) | Approve |
+| D-1 | `home_tour_reflections` and three narrowly scoped functions. One record per participant per property. Written in D1, applied manually after approval | §2, §10, §12 |
+| D-2 | Narrow, revocable, item-level sharing to the specific co-buyer. Private by default. No transfer on removal or replacement. Never Realtors. No editing others'. Existing signals unchanged | §4, §6, §10 |
+| D-3 | Participant-specific archiving only. A negative reflection never auto-archives. An explicit archive offer; declining keeps the reflection and the home active. Delete unchanged. No master-list archive | §1.4, §3.1 (L6, L7, L11), §4 |
+| D-4 | Want to Tour = the caller's own marks, for filters, counts, `/tour`, the Home Profile section and empty states. Co-buyer signals preserved but never used for membership | §3.3, §9 |
+| D-5 | Post-tour answers are personal Match answers through the existing infrastructure, with the approved copy, type-appropriate controls and shared-fact exceptions excluded | §7.2 |
+| D-6 | Favorite requires a positive reflection (D2). Explicit transition table. Manual removal is preserved. Atomic boundary. Legacy Favorites untouched. Entry points audited | §1.5, §3.2, §5 |
+| D-7 | Legacy Record your take retired when the flag is on, unchanged when off. No writes to `homes.notes`, `reaction` or `ratings` | §1.5, §9, §12 |
+| D-8 | Historical takes keep their existing Realtor and Compare visibility. New reflections never appear there | §6.4, §11 |
+| D-9 | Restore never restores Want to Tour. Reflection and toured data preserved. No invented dates | §3.1 (L12) |
+| D-10 | Later dismisses only. One reminder, no repeats, cancellation and reconciliation rules | §8 |
+
+**No founder decision remains open.** Remaining items are implementation verifications (marked **Verify**): the PostgREST column grant, retention of the native action event, the conditional personal-save helper, coexistence with the `search_members` trigger, and the notification residual copy choice in §8. None blocks D1. The iOS build dependency (§1.7) blocks only the native step of D2.
+
+---
+
+## 14. Design handoff
+
+The approved 30-frame design stays the visual reference. No new design round is needed. Implementation applies these adjustments; the design file is not modified in D0.
+
+| Frame(s) | Adjustment |
+|---|---|
+| 1 Saved Homes | Want to Tour filter membership and **count** are personal. Empty states are personal. The "Co-Buyer wants to tour" card label may still appear |
+| 3 Tour started | Add a quiet "Not touring after all? Cancel tour" text action (L3b) |
+| 4 Notification | **Later** dismisses only; no reschedule copy anywhere |
+| 6 Answers | Replace the copy with §7.2's approved copy. Primary **Save my answers** (was "Confirm answers & finish"). Remove "update Home Facts" wording. Only personal-answerable criteria appear, with type-appropriate controls; the "Must Have" tag is kept |
+| 5 / 10 Reflection and editing | Two independent sharing controls (feeling, notes) replace the single "Share this note" checkbox. Editing a positive reflection to unsure or negative shows "Removed from Favorites" on the outcome |
+| 9 Negative outcome | The archive applies to **your** homes only ("Archive this home from your list"). Declining keeps it under Toured |
+| 1 / 10 Favorites | Favorite cards without a reflection (legacy) show no excerpt and no tour date. No "add to Favorites" control anywhere when the flag is on; "Remove from Favorites" stays |
+| Home Profile | The section appears only with the buyer's own Want to Tour homes |
