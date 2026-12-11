@@ -183,7 +183,7 @@ function HowToUseModal({ onClose }) {
 // header shows as text links: who this search is with, search switching,
 // invitations, Account & Settings, Realtor links and Sign out. Nothing here is
 // new behavior; each row reuses the existing destination or component.
-function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut }) {
+function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut, showHomeProfile = false }) {
   const [inviting, setInviting] = useState(false);
   const active = accessibleSearches?.find((search) => search.id === activeSearchId) || accessibleSearches?.[0] || null;
   const isOwner = active?.relationshipType === 'owner';
@@ -211,6 +211,7 @@ function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, a
           {isCollaborative && (
             <li><Link href="/search" onClick={onClose}><Users size={18} aria-hidden="true" /><span>People in this search</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           )}
+          {showHomeProfile && <li><Link href="/profile" onClick={onClose}><HomeIcon size={18} aria-hidden="true" /><span>My Home Profile</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           <li><Link href="/archive" onClick={onClose}><ArchiveIcon size={18} aria-hidden="true" /><span>Archived homes</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           {showRealtorLinks && <li><Link href="/realtor" onClick={onClose}><Compass size={18} aria-hidden="true" /><span>Realtor Home</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           {showRealtorLinks && <li><Link href="/people" onClick={onClose}><Users size={18} aria-hidden="true" /><span>My Clients</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
@@ -282,7 +283,7 @@ function NameCompletionPrompt({ userId, onSaved }) {
   );
 }
 
-export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null }) {
+export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, homeProfileEnabled = false }) {
   const pathname = usePathname();
   const router = useRouter();
   const [howToOpen, setHowToOpen] = useState(false);
@@ -294,6 +295,9 @@ export default function AppShell({ children, userEmail, userId, firstName = null
   const vocabulary = homeVocabulary(priorities);
   const hasRealtorRelationships = accessibleSearches?.some((search) => search.relationshipType === 'realtor');
   const isRealtorWorkspace = workspace === 'realtor';
+  // The Home Profile (Home Discovery V9, off in Production) for a Home to Buy
+  // search. With the flag off nothing here changes.
+  const showHomeProfile = homeProfileEnabled && workspace === 'buyer' && searchIntent === 'purchase';
   // Search-scoped chrome (tabs, switcher, My Search) only renders with a buyer
   // search; Realtor workspaces and a search-less Account page have none.
   const hasBuyerSearch = workspace === 'buyer';
@@ -356,6 +360,12 @@ export default function AppShell({ children, userEmail, userId, firstName = null
                 aria-current={pathname === '/search' ? 'page' : undefined}
               >
                 My Search
+              </Link>}
+              {showHomeProfile && <Link
+                href="/profile"
+                className="hh-shell-action hh-shell-action-primary"
+              >
+                Home Profile
               </Link>}
               <Link href="/account" className={`hh-shell-action hh-account-entry ${pathname === '/account' ? 'active' : ''}`} aria-label="Account & Settings" aria-current={pathname === '/account' ? 'page' : undefined}>
                 <span className="hh-account-entry-label">Account</span>
@@ -430,7 +440,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
       {hasBuyerSearch && pathname === '/homes' && (
         <NativeSearchContextSheet
           open={contextOpen} onClose={() => setContextOpen(false)} userId={userId} accessibleSearches={accessibleSearches}
-          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut}
+          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut} showHomeProfile={showHomeProfile}
         />
       )}
       <BetaFeedback userId={userId} searchId={activeSearchId || undefined} searchType={searchIntent || undefined} appVersion={appVersion} />

@@ -102,32 +102,43 @@ export default function FinalReviewScreen({ draft, confirmed, privateContext, on
 }
 
 // One competing edit. `conflict` is a planHomeDiscoveryConfirmation conflict.
-export function ConflictChoice({ conflict, index, total, busy, onKeep, onBack }) {
+// `copy` lets the Home Profile reuse the same choice for an edit that
+// competes with one saved elsewhere (src/components/profile/HomeProfile.jsx).
+const DISCOVERY_CONFLICT_COPY = Object.freeze({
+  eyebrow: (index, total) => (total > 1 ? `Final review · Change ${index + 1} of ${total}` : 'Final review · Returning buyer'),
+  lead: (what) => `Your confirmed preferences changed while you were in Discovery. Choose which ${what} to keep; the rest of your answers stay as they are.`,
+  current: 'Confirmed Home Profile',
+  mine: 'Discovery draft',
+  back: 'Back to review',
+  note: 'This choice is applied only when you confirm your Home Profile.',
+});
+
+export function ConflictChoice({ conflict, index, total, busy, onKeep, onBack, copy = DISCOVERY_CONFLICT_COPY }) {
   const [choice, setChoice] = useState(null);
   const titleRef = useRef(null);
   useEffect(() => { setChoice(null); titleRef.current?.focus(); }, [conflict.id]);
   const what = conflict.type === 'essential' ? conflict.label.toLowerCase() : `“${conflict.label}”`;
   return (
     <section className="nd-conflict" aria-labelledby="conflict-title">
-      <p className="nd-conflict-eyebrow">{total > 1 ? `Final review · Change ${index + 1} of ${total}` : 'Final review · Returning buyer'}</p>
+      <p className="nd-conflict-eyebrow">{copy.eyebrow(index, total)}</p>
       <h2 id="conflict-title" className="nd-conflict-title" ref={titleRef} tabIndex={-1}>Choose which change to keep</h2>
-      <p className="nd-lead">{`Your confirmed preferences changed while you were in Discovery. Choose which ${what} to keep; the rest of your answers stay as they are.`}</p>
+      <p className="nd-lead">{copy.lead(what)}</p>
       <ChoiceGroup
         legend={<span className="nd-sr-only">{`Which ${what} to keep`}</span>}
         legendClassName="nd-legend"
         name={`conflict-${conflict.id}`}
         options={[
-          { key: 'keep_current', label: <><span className="nd-conflict-source">Confirmed Home Profile</span><span className="nd-conflict-value">{conflictValueText(conflict, conflict.current)}</span></> },
-          { key: 'use_discovery', label: <><span className="nd-conflict-source">Discovery draft</span><span className="nd-conflict-value">{conflictValueText(conflict, conflict.discovery)}</span></> },
+          { key: 'keep_current', label: <><span className="nd-conflict-source">{copy.current}</span><span className="nd-conflict-value">{conflictValueText(conflict, conflict.current)}</span></> },
+          { key: 'use_discovery', label: <><span className="nd-conflict-source">{copy.mine}</span><span className="nd-conflict-value">{conflictValueText(conflict, conflict.discovery)}</span></> },
         ]}
         value={choice}
         onChange={setChoice}
       />
       <div className="nd-form-actions">
         <NdButton onClick={() => onKeep(choice)} disabled={!choice} busy={busy}>Keep selected value</NdButton>
-        <NdButton variant="quiet" onClick={onBack} disabled={busy}>Back to review</NdButton>
+        <NdButton variant="quiet" onClick={onBack} disabled={busy}>{copy.back}</NdButton>
       </div>
-      <p className="nd-helper">This choice is applied only when you confirm your Home Profile.</p>
+      <p className="nd-helper">{copy.note}</p>
     </section>
   );
 }

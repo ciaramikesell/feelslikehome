@@ -254,7 +254,15 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
   const readers = sourceFiles(src).filter((path) => !own(path))
     .filter((path) => /components\/discovery\/|neighborhood-desk|homeDiscoveryFlow|homeDiscoveryDraft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
-  assert.deepEqual(readers.sort(), ['app/dev/discovery/page.js', 'app/discovery/page.js', 'app/onboarding/page.js']);
+  // Work package C adds the flag-gated Home Profile, which reuses the
+  // Discovery screens and the Neighborhood Desk (/profile, a 404 while the
+  // flag is off; /dev/profile, development only), and the two server
+  // components that read the flag only to show its entry point.
+  assert.deepEqual(readers.sort(), [
+    'app/(app)/layout.js', 'app/(app)/search/page.js', 'app/dev/discovery/page.js', 'app/discovery/page.js', 'app/onboarding/page.js', 'app/profile/page.js',
+    'components/profile/HomeProfile.jsx', 'components/profile/ProfilePreview.jsx', 'components/profile/profileServices.js',
+    'lib/homeProfile.js', 'lib/supabase/homeProfile.js',
+  ]);
 });
 
 // Splits a selector list on commas outside parentheses (:where(a, b)).

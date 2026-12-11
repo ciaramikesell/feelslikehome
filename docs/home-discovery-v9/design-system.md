@@ -69,7 +69,7 @@ Every photograph is inspiration, never evidence: no image implies that a home ha
 | Use | Asset | Status |
 |---|---|---|
 | Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Temporary, approved by the founder as the temporary Welcome image** (PR #215 review). The approved design shows a brick house in an arch; that photograph has not been delivered as a file, and this PR does not wait for it. No screenshot-extracted or unlicensed photograph is used. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
-| Home Profile hero | — | Not delivered (Work package C). |
+| Home Profile hero | `public/images/Warm Cottage.png` (the same existing licensed photograph) | **Temporary (Work package C).** The Figma hero (a living room) has not been delivered as a file; nothing was extracted. Captioned “A little inspiration for your search. This home is not a listing.” A delivered licensed photograph, or one per theme, is a prelaunch requirement. |
 | Neighborhood settings (6) | Line icons on oat tiles | **Temporary fallback, approved (PR #216 review); licensed photography is a prelaunch requirement.** Not delivered as files; the Figma photographs are screenshot exports. A delivered photo replaces an icon without code changes beyond the catalog entry. |
 | 33 property presets | 21 existing founder photos in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 12 needed | See `catalog.md` §3.5. The Figma shows photographs for all 33, but only as screenshot exports, which are too low-resolution to ship and carry no licensing record. |
 

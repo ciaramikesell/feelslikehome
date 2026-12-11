@@ -149,7 +149,7 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
 
 export default function HomeCollection({
   view, summary, variant = 'disclosure', compact = false, draggable = false, onMove, onRemove, onUndo, undo = null,
-  announcement = '', headingLevel = 2, children, memory = null,
+  announcement = '', headingLevel = 2, children, memory = null, actions = null, hint = null,
 }) {
   // `memory` (optional, a ref owned by the screen) keeps whether the compact
   // collection was open, and which levels were collapsed, from step to step.
@@ -234,7 +234,8 @@ export default function HomeCollection({
             <Heading className="nd-collection-heading">Home Collection</Heading>
             <span className="nd-collection-total">{`${summary.total} ${summary.total === 1 ? 'feature' : 'features'}`}</span>
           </div>
-          {summary.total > 0 && <p className="nd-helper nd-collection-hint">Choose a feature to move or remove it{draggable ? ', or drag it to a level' : ''}. Sorting is optional.</p>}
+          {actions}
+          {summary.total > 0 && <p className="nd-helper nd-collection-hint">{hint || `Choose a feature to move or remove it${draggable ? ', or drag it to a level' : ''}. Sorting is optional.`}</p>}
           <div className="nd-collection-panel-body">{body}</div>
         </>
       ) : (

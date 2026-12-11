@@ -239,7 +239,9 @@ test('screens: approved copy, no Skip on the review, and the post-confirmation h
   const review = read('src/components/discovery/FinalReviewScreen.jsx');
   assert.match(review, /Any Fresh Picks you leave unsorted become Important when you reveal your Home Profile\./);
   assert.match(review, /This choice is applied only when you confirm your Home Profile\./);
-  assert.equal(DISCOVERY_COMPLETION.href, '/homes');
+  // Work package C: confirmation opens the permanent Home Profile, as its reveal.
+  assert.equal(DISCOVERY_COMPLETION.href, '/profile?reveal=1');
+  assert.match(flow, /leave\(DISCOVERY_COMPLETION\.href\)/);
   // Confirmation goes through the shared, tested runDiscoveryConfirmation.
   assert.match(flow, /runDiscoveryConfirmation\(\{ services, flush, attempt: confirmation\.current \}\)/);
   assert.match(flow, /const reveal = async \(\) => \{\s*if \(busy\) return;/, 'a second click while confirming does nothing');

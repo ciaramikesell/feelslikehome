@@ -475,7 +475,13 @@ test('flag: off by default, and only the flag-gated Discovery route (and its dev
     'components/discovery/DiscoveryPreview.jsx', 'components/discovery/FeatureStepScreen.jsx', 'components/discovery/FinalReviewScreen.jsx',
     'components/discovery/HomeDiscovery.jsx', 'components/discovery/NeighborhoodScreen.jsx', 'components/discovery/SearchEssentialsScreen.jsx',
     'components/discovery/discoveryServices.js', 'components/discovery/useDiscoveryDraft.js',
-  ]);
+    // Work package C: the flag-gated Home Profile (/profile, a 404 while the
+    // flag is off) and its development preview, model and persistence; and
+    // the two server components that read the flag only to show its entry.
+    'app/(app)/layout.js', 'app/(app)/search/page.js', 'app/profile/page.js',
+    'components/profile/HomeProfile.jsx', 'components/profile/ProfilePreview.jsx', 'components/profile/profileServices.js',
+    'lib/homeProfile.js', 'lib/supabase/homeProfile.js',
+  ].sort());
   // Neither foundation module reads the flag or the environment itself.
   for (const file of foundation.slice(1, 3)) assert.ok(!/process\.env|homeDiscoveryV9Enabled|featureFlags/.test(read(file)), file);
   // The live onboarding and Match paths are exactly as before.

@@ -301,7 +301,13 @@ test('flag-gated: only the Discovery route, its dev preview and the onboarding r
   const readers = sourceFiles(src).filter((path) => !foundations.some((file) => path.endsWith(file)) && !path.includes('/components/discovery/'))
     .filter((path) => /homeDiscoveryCatalog|homeDiscoveryV9Enabled|FLH_HOME_DISCOVERY_V9/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
-  assert.deepEqual(readers.sort(), ['app/discovery/page.js', 'app/onboarding/page.js']);
+  // Work package C: the flag-gated Home Profile (/profile, a 404 while the flag
+  // is off; its model and persistence), and the two server components that
+  // read the flag only to show its entry point to Home to Buy searches.
+  assert.deepEqual(readers.sort(), [
+    'app/(app)/layout.js', 'app/(app)/search/page.js', 'app/discovery/page.js', 'app/onboarding/page.js', 'app/profile/page.js',
+    'lib/homeProfile.js',
+  ]);
   // Live onboarding and Match are untouched: the live flow version and the
   // (app) feature map are exactly as before.
   assert.match(read('src/lib/onboardingFlow.js'), /export const CURRENT_ONBOARDING_VERSION = 1;/);

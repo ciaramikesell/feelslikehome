@@ -28,12 +28,13 @@ export function Wordmark({ as: Tag = 'p' }) {
   return <Tag className="nd-wordmark">Feels Like Home<span className="nd-wordmark-dot" aria-hidden="true">.</span></Tag>;
 }
 
-export function Masthead({ context = 'Home Discovery' }) {
+export function Masthead({ context = 'Home Discovery', children = null }) {
   return (
     <header className="nd-masthead">
       <div className="nd-masthead-inner">
         <Wordmark />
-        {context && <span className="nd-masthead-context">{context}</span>}
+        {children}
+        {context && !children && <span className="nd-masthead-context">{context}</span>}
       </div>
     </header>
   );
