@@ -7,6 +7,7 @@ import { homeVocabulary } from '@/lib/homePresentation';
 import { normalizePriorities } from '@/lib/constants';
 import { floorPlansEnabled } from '@/lib/featureFlags';
 import { loadFloorPlanCardState } from '@/lib/homeFloorPlans';
+import { loadBoardTourRecords, resolveTouringAccess } from '@/lib/supabase/touringAccess';
 import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getCommuteDestinations, getSuggestions, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
 
 // My Homes is a layout so it stays mounted under the home overlay
@@ -40,6 +41,11 @@ export default async function HomesLayout({ children }) {
     ]);
     const homesWithSignal = addCoBuyerPersonalSignals(homes, statusesByHome, user.id);
     const normalizedPriorities = normalizePriorities(priorities);
+    // The Touring Experience (FLH_TOURING_EXPERIENCE, off by default): null
+    // unless the flag is on and this is a Home to Buy owner or co-buyer, in
+    // which case the board gets its personal views and card strips.
+    const touringAccess = await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities });
+    const touring = touringAccess ? await loadBoardTourRecords(supabase, user.id, homes.map((home) => home.id)) : null;
     const outstandingSuggestions = suggestions.filter((item) => item.status === 'pending' && !item.dispositions.some((row) => row.userId === user.id));
 
     return (
@@ -51,7 +57,7 @@ export default async function HomesLayout({ children }) {
           {outstandingSuggestions.length > 0 && <a className="hh-suggestions-entry" href="/homes/suggestions"><strong>{outstandingSuggestions[0].suggestedByName} suggested {outstandingSuggestions.length} {outstandingSuggestions.length === 1 ? 'home' : 'homes'} →</strong></a>}
           <HomesBoard
             mode="homes" userId={user.id} searchId={search.id} initialHomes={homesWithSignal} initialPriorities={normalizedPriorities} initialCommuteDestinations={commuteDestinations}
-            sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} floorPlans={floorPlans}
+            sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} floorPlans={floorPlans} touring={touring}
             collaborationSlot={<CoBuyerHomesLine searchId={search.id} userId={user.id} isOwner={isOwner} isCollaborative={isCollaborative} collaboratorName={collaboratorContext?.displayName || null} />}
           />
           <section className="hh-match-editorial">

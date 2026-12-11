@@ -34,3 +34,16 @@ export function onboardingV3Enabled(env = process.env) {
 export function homeDiscoveryV9Enabled(env = process.env) {
   return isFlagOn(env.FLH_HOME_DISCOVERY_V9);
 }
+
+//   FLH_TOURING_EXPERIENCE=on  The Touring Experience
+//                        (docs/touring-experience/). On, for Home to Buy owners
+//                        and co-buyers: Saved Homes filters and card strips,
+//                        Before Your Visit (/tour/[homeId]), start / cancel tour
+//                        and the Home Profile section. Off: every existing
+//                        route, component and mutation behaves exactly as
+//                        before, and nothing reads the touring table. Keep it
+//                        off in Production until the founder approves
+//                        activation.
+export function touringExperienceEnabled(env = process.env) {
+  return isFlagOn(env.FLH_TOURING_EXPERIENCE);
+}

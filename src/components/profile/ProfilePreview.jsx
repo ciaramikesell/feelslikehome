@@ -132,7 +132,7 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 let clock = Date.parse('2026-12-10T12:00:00Z');
 const stamp = () => { clock += 1000; return new Date(clock).toISOString(); };
 
-export default function ProfilePreview({ state = 'returning', shared = false }) {
+export default function ProfilePreview({ state = 'returning', shared = false, touringVisits = null }) {
   const data = useMemo(() => fixture(state), [state]);
   const initial = useMemo(() => ({
     confirmed: data.confirmed, updatedAt: '2026-12-10T11:00:00.000Z', privateContext: data.privateContext,
@@ -275,6 +275,7 @@ export default function ProfilePreview({ state = 'returning', shared = false }) 
       discoveryPath="/dev/discovery"
       homesHref="#homes"
       leave={(href) => { document.documentElement.dataset.ndPreviewLeft = href; }}
+      touringVisits={touringVisits}
     />
   );
 }

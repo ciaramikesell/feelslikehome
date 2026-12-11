@@ -7,10 +7,14 @@ import {
   resolveActiveSearch, resolveCollaboratorSearchContext,
 } from '@/lib/supabase/collaboration';
 import { loadHomeProfileState } from '@/lib/supabase/homeProfile';
-import { homeDiscoveryV9Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryV9Enabled, touringExperienceEnabled } from '@/lib/featureFlags';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 import { PROFILE_REVEAL_PARAM } from '@/lib/homeProfile';
 import ProfileApp from '@/components/profile/ProfileApp';
+import { loadProfileVisits, resolveTouringAccess } from '@/lib/supabase/touringAccess';
+import { getHomesForUser } from '@/lib/supabase/collaboration';
+import { normalizePriorities } from '@/lib/constants';
+import { buildTourPreparation, preparationSummary } from '@/lib/tourPreparation';
 
 // The permanent Home Profile (Home Discovery V9, work package C;
 // docs/home-discovery-v9/work-package-c.md). Released behind
@@ -62,6 +66,14 @@ export default async function ProfilePage({ searchParams }) {
       getSearchPeople(supabase, search.id).catch(() => null),
       listRealtorInvitations(supabase, search.id).catch(() => []),
     ]);
+    // The Touring Experience (off by default): "Before your visit" replaces the
+    // "My touring guide" placeholder; null keeps the placeholder exactly as is.
+    const touringVisits = touringExperienceEnabled() && await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities: { searchType: intent } })
+      ? await loadProfileVisits(supabase, {
+        userId: user.id, searchId: search.id, priorities: normalizePriorities(state.confirmed),
+        getHomes: getHomesForUser, buildSummary: (home, priorities) => preparationSummary(buildTourPreparation(home, priorities)),
+      })
+      : null;
     const searchLabel = searches.length > 1 ? searches.find((entry) => entry.id === search.id)?.label || null : null;
 
     return (
@@ -72,6 +84,7 @@ export default async function ProfilePage({ searchParams }) {
         searchLabel={searchLabel}
         initial={state}
         reveal={params?.[PROFILE_REVEAL_PARAM] === '1'}
+        touringVisits={touringVisits}
         team={{
           search, userId: user.id, isOwner, participantCount: participantIds.length,
           memberUserId: participantIds.find((id) => id !== search.user_id) || null,
