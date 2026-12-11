@@ -38,6 +38,35 @@ checks(phase, check_name, ok, detail) as (
   union all select 'preflight', 'search_members realtor-cleanup trigger present (coexists)',
     exists (select 1 from pg_trigger where tgrelid = 'public.search_members'::regclass and tgname = 'search_members_withdraw_realtor_suggestions' and not tgisinternal),
     'the new share-cleanup trigger is added beside it, not instead of it'
+  union all select 'preflight', 'searches, homes, search_members, auth.users and auth.uid() exist',
+    to_regclass('public.searches') is not null and to_regclass('public.homes') is not null
+      and to_regclass('public.search_members') is not null and to_regclass('auth.users') is not null
+      and to_regprocedure('auth.uid()') is not null, 'foreign keys and the caller identity'
+  union all select 'preflight', 'search_members has search_id, user_id and role',
+    (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'search_members'
+      and column_name in ('search_id', 'user_id', 'role')) = 3, 'read by the share-cleanup trigger'
+  union all select 'preflight', 'home_member_state.status accepts ''Saved''',
+    not exists (
+      select 1 from pg_constraint c where c.conrelid = 'public.home_member_state'::regclass and c.contype = 'c'
+        and pg_get_constraintdef(c.oid) like '%status%' and pg_get_constraintdef(c.oid) not like '%Saved%'
+    ), 'complete_home_reflection creates a missing lifecycle row as Saved, as the app does'
+  union all select 'preflight', 'no conflicting touring object (absent, or exactly this migration''s)',
+    -- A table of the same name in another shape, an overload or a different
+    -- signature would make CREATE TABLE IF NOT EXISTS / CREATE OR REPLACE
+    -- keep or collide with something that is not D1's.
+    ((select oid from htr) is null
+      or exists (select 1 from pg_constraint where conrelid = (select oid from htr) and conname = 'home_tour_reflections_one_per_participant'))
+    and not exists (
+      select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
+        and p.proname in ('start_home_tour', 'complete_home_reflection', 'resolve_shared_tour_reflections', 'home_tour_reflections_guard', 'revoke_departed_reflection_shares')
+        and p.oid not in (coalesce((select oid from start_fn), 0), coalesce((select oid from complete_fn), 0), coalesce((select oid from shared_fn), 0),
+                          coalesce((select oid from guard_fn), 0), coalesce((select oid from revoke_fn), 0))
+    )
+    and not exists (
+      select 1 from pg_trigger t where t.tgrelid = 'public.search_members'::regclass and not t.tgisinternal
+        and t.tgname = 'search_members_revoke_reflection_shares'
+        and t.tgfoid is distinct from (select oid from revoke_fn)
+    ), case when (select oid from htr) is null then 'fresh install' else 're-run: objects already match' end
   union all select 'verification', 'home_tour_reflections exists with RLS on',
     coalesce((select c.relrowsecurity from pg_class c where c.oid = (select oid from htr)), false), 'applied'
   union all select 'verification', 'only own-row select and update policies (no Realtor, co-buyer, insert or delete policy)',
@@ -62,7 +91,8 @@ checks(phase, check_name, ok, detail) as (
         and (has_column_privilege(r.role, (select oid from htr), a.attnum, 'SELECT') or has_column_privilege(r.role, (select oid from htr), a.attnum, 'UPDATE'))
     ), 'including privileges inherited from Supabase default grants'
   union all select 'verification', 'the operation ledger is not client-readable',
-    (select oid from htr) is not null and not has_column_privilege('authenticated', (select oid from htr), 'applied_ops', 'SELECT'), 'internal idempotency state'
+    coalesce((select not has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') from pg_attribute a
+      where a.attrelid = (select oid from htr) and a.attname = 'applied_ops' and not a.attisdropped), false), 'internal idempotency state'
   union all select 'verification', 'ledger bounded to 16 entries; one row per (home, participant)',
     (select oid from htr) is not null
       and exists (select 1 from pg_constraint where conrelid = (select oid from htr) and conname = 'home_tour_reflections_applied_ops' and pg_get_constraintdef(oid) like '%<= 16%')

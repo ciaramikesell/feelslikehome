@@ -438,3 +438,55 @@ test('ordering: both views use the one shared rule; flag off does nothing', () =
   const board = read('src/components/HomesBoard.jsx');
   assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, searchId, tourHomeIds\)/);
 });
+
+test('ordering: a view mounted from a cached older payload starts from what the tab learned (production layout cache)', () => {
+  // Verified with `next start`: a Link back to Saved Homes can reuse the board
+  // layout from the tab's first visit (pre-start records, a seen renderId).
+  const ledger = F.createTabLedger();
+  F.noteLearnedRecord(ledger, 'u1', 'h1', rec(1), 5);                         // started in Before Your Visit
+  let state = F.createTourRecordState('u1|s1', {}, 6);                        // cached layout: no row yet
+  state = F.withTabKnowledge(state, ledger, 'u1', ['h1']);
+  assert.equal(shown(state).h1.revision, 1, 'the first frame already shows the start');
+  // An older cached payload with a row does not win either (cancelled at 1, restarted at 2).
+  F.noteLearnedRecord(ledger, 'u1', 'h1', rec(2), 6);
+  state = F.withTabKnowledge(F.createTourRecordState('u1|s1', { h1: rec(1, false) }, 7), ledger, 'u1', ['h1']);
+  assert.deepEqual(shown(state).h1, rec(2));
+  // An equal revision is the same row: the payload is kept as it is.
+  state = F.withTabKnowledge(F.createTourRecordState('u1|s1', { h1: rec(2) }, 7), ledger, 'u1', ['h1']);
+  assert.equal(state.entries.h1.source, 'db');
+  F.noteLearnedRecord(ledger, 'u1', 'h1', rec(3, false), 8);                  // cancelled later
+  state = F.withTabKnowledge(F.createTourRecordState('u1|s1', { h1: rec(4) }, 9), ledger, 'u1', ['h1']);
+  assert.equal(shown(state).h1.revision, 4, 'a newer payload beats an older ledger entry');
+  // Older knowledge never replaces newer knowledge in the ledger itself.
+  F.noteLearnedRecord(ledger, 'u1', 'h1', rec(2), 10);
+  assert.equal(F.withTabKnowledge(F.createTourRecordState('u1|s1', {}, 11), ledger, 'u1', ['h1']).entries.h1.record.revision, 3);
+});
+
+test('ordering: the tab ledger is per user, scoped to shown homes, and retired by a later read', () => {
+  const ledger = F.createTabLedger();
+  F.noteLearnedRecord(ledger, 'u1', 'h1', rec(2), 3);
+  assert.deepEqual(shown(F.withTabKnowledge(F.createTourRecordState('u2|s1', {}, 4), ledger, 'u2', ['h1']), ['h1']), {}, 'another user sees nothing');
+  assert.deepEqual(shown(F.withTabKnowledge(F.createTourRecordState('u1|s1', {}, 4), ledger, 'u1', ['h2']), ['h1', 'h2']), {}, 'only homes in the list');
+  // A read that began before the entry was learned cannot retire it…
+  F.noteDatabaseRead(ledger, 'u1', { context: 'u1|s1', scope: ['h1'], startedAt: 2 }, {}, 5);
+  assert.equal(F.withTabKnowledge(F.createTourRecordState('u1|s1', {}, 6), ledger, 'u1', ['h1']).entries.h1.record.revision, 2);
+  // …one that began after it does; a newer read result is adopted.
+  F.noteDatabaseRead(ledger, 'u1', { context: 'u1|s1', scope: ['h1'], startedAt: 7 }, {}, 8);
+  assert.deepEqual(shown(F.withTabKnowledge(F.createTourRecordState('u1|s1', {}, 9), ledger, 'u1', ['h1']), ['h1']), {});
+  F.noteDatabaseRead(ledger, 'u1', { context: 'u1|s1', scope: ['h1'], startedAt: 10 }, { h1: rec(6) }, 11);
+  assert.equal(F.withTabKnowledge(F.createTourRecordState('u1|s1', {}, 12), ledger, 'u1', ['h1']).entries.h1.record.revision, 6);
+  // A ledger entry keeps its learned sequence in the view, so a view's later re-read can retire it.
+  let state = F.withTabKnowledge(F.createTourRecordState('u1|s1', {}, 13), ledger, 'u1', ['h1']);
+  state = F.applyDatabaseRead(state, F.beginTourRead(state, ['h1'], 14), {}, 15);
+  assert.deepEqual(shown(state, ['h1']), {});
+});
+
+test('ordering: views start from the tab ledger; it is memory only and listens only with touring on', () => {
+  const sync = read('src/lib/tourRecordSync.js');
+  assert.match(sync, /withTabKnowledge\(createTourRecordState\(context, snapshot, nextTourSequence\(\)\), tabLedger, userId, homeIds\)/);
+  assert.match(sync, /withTabKnowledge\(applyServerSnapshot\(current, context, snapshot, ids\.current, seq\), tabLedger, userId, ids\.current\)/);
+  assert.match(sync, /noteLearnedRecord\(tabLedger, userId, homeId, record, seq\);\n\s*setState\(\(current\) => applyLocalRecord/);
+  assert.match(sync, /noteDatabaseRead\(tabLedger, userId, token, fresh, seq\);\n\s*setState\(\(current\) => applyDatabaseRead/);
+  assert.match(sync, /if \(!userId\) return undefined;\n\s*listenForTourRecords\(\);/, 'the channel opens only for a touring view');
+  assert.doesNotMatch(sync, /localStorage|sessionStorage|indexedDB|setInterval/);
+});

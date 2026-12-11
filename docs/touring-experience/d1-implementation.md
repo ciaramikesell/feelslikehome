@@ -88,11 +88,9 @@ by this package. The migration is **written and tested, not applied**.
 
 ### Applying (after founder approval only)
 
-1. Run `supabase/home-tour-reflections-check.sql` (read-only; one statement).
-   Every `preflight` row must be `ok`; the `info` row says the table is absent.
-2. Apply the migration in the SQL editor.
-3. Run the check again: every row must be `ok`. It never reads table contents.
-4. Only then consider turning the flag on, in Preview first.
+See **§7 Deployment readiness** for the full sequence and the rollback
+conditions. In short: read-only check → apply → check again → merge with the
+flag off → Preview → Production, one flag at a time.
 
 ## 4. Product behavior
 
@@ -182,6 +180,24 @@ go through `useTourRecordState` (`tourRecordSync.js`), a small reducer in
   previous context is discarded. Homes that leave the list are dropped;
 - nothing is persisted and nothing polls; the flag-off board never mounts it.
 
+**Production builds (deployment-readiness review).** Under `next start`, a
+plain Link back to Saved Homes can reuse the board layout from the tab's
+first visit: the RSC payload for `/homes` omitted the layout (verified by
+inspecting the payloads), so the board mounted with pre-start records and a
+seen renderId. The re-read corrected it, but the older state was painted for
+35–90 ms locally (a full network round trip against hosted Supabase).
+`next dev` always re-renders, which is why earlier runs did not show it. Fix:
+a **tab ledger** (`createTabLedger` / `noteLearnedRecord` / `noteDatabaseRead`
+/ `withTabKnowledge`) holds what this tab learned after its server renders —
+its own writes, broadcasts (one listener per tab, opened only by a touring
+view) and re-reads — in memory only, under the same rules (higher revision
+wins; a re-read retires an entry only if it began after the entry was
+learned). Every view starts from server payload + ledger, so the first frame
+is already current. The authenticated run now records the strip's state on
+every animation frame after link-back, Back and Forward, after both start and
+cancel, and requires a single state; with the ledger disabled it fails on the
+production build (`["want","started"]`).
+
 ### Home Profile
 With the flag on, "Before your visit" replaces the "My touring guide"
 placeholder and lists up to three of the buyer's **own** Want to Tour homes
@@ -217,9 +233,10 @@ placeholder and lists up to three of the buyer's **own** Want to Tour homes
   the list — the server render's read time is unknown, so it cannot prove it
   is newer than the local write. Records cannot currently be deleted by the
   app's own D1 actions; this covers account/property deletion only.
-- The Home Profile section is verified with the development preview and
-  source tests only: `/profile` requires `FLH_HOME_DISCOVERY_V9`, which was not
-  enabled even locally.
+- The Home Profile's "Before your visit" labels ("Touring today" or the
+  summary) are a server render: Back / Forward can show the label from before
+  a start or cancel until the next navigation or reload. Each item links to
+  Before Your Visit, which is reconciled.
 - The authenticated run uses the repository's Supabase stand-in (real Postgres
   and the app's real requests; a PostgREST subset and unsigned test sessions),
   not a hosted Supabase project.
@@ -231,10 +248,10 @@ placeholder and lists up to three of the buyer's **own** Want to Tour homes
 
 | Suite | Command | Result |
 |---|---|---|
-| Database and privacy (real Postgres sessions) | `FLH_TEST_PGHOST=… FLH_TEST_PGPORT=… node --test test/touring-reflections-db.test.js test/touring-reflections-check-db.test.js` | 26 passed |
-| Unit and source | `node --test test/touring-d1.test.js` | 28 passed (7 ordering tests) |
-| Whole suite with Postgres | `FLH_TEST_PGHOST=… npm test` | 1976 tests: 1974 passed, 0 failed, 2 skipped (pre-existing: no captured RentCast fixtures). Without Postgres: 1641 passed, 335 skipped (database files), 0 failed |
-| **Authenticated, real Postgres** | `scripts/qa/touring-d1-e2e.mjs <standin.json> on` / `off` | flag on 16 passed (incl. the held-read race); flag off 4 passed |
+| Database and privacy (real Postgres sessions) | `FLH_TEST_PGHOST=… FLH_TEST_PGPORT=… node --test test/touring-reflections-db.test.js test/touring-reflections-check-db.test.js` | 27 passed (incl. the Production preflight refusing conflicting objects) |
+| Unit and source | `node --test test/touring-d1.test.js` | 31 passed (10 ordering tests, incl. the tab ledger) |
+| Whole suite with Postgres | `FLH_TEST_PGHOST=… npm test` | 1980 tests: 1978 passed, 0 failed, 2 skipped (pre-existing: no captured RentCast fixtures). Without Postgres: 1644 passed, 336 skipped (database files), 0 failed |
+| **Authenticated, real Postgres** | `scripts/qa/touring-d1-e2e.mjs <standin.json> on` / `off` / `both` / `profile` | **Production build** (`next build` + `next start`): flags off 4 passed; Home Discovery only (`profile`) 2 passed; touring only 16 passed; both flags `on` 16 + `both` 6 passed. `next dev`, touring on: 16 passed |
 | Browser (development preview) | `node scripts/visual/touring-e2e.mjs <baseUrl>` | 17 passed |
 | Screenshots | `node scripts/visual/touring-screens.mjs <baseUrl> <outDir>` | 320 / 375 / 390 / 430 / 768 / 1280 / 1440 px |
 
@@ -280,6 +297,67 @@ PLAYWRIGHT_CHROMIUM=/opt/pw-browsers/chromium node scripts/visual/touring-e2e.mj
 **Known preview artifact**: the board preview renders without the app shell,
 so the existing quick-filter chip row is 16px wider than a phone window with
 or without touring; the touring views add no overflow (asserted).
+
+## 7. Deployment readiness
+
+### Production checks (operator, read-only)
+Neither check could be run from the review environment: it has no Production
+database or Vercel credentials, and api.supabase.com / api.vercel.com are not
+reachable from it. Both are for the founder or operator to run, and both are
+read-only.
+
+1. **Schema preflight.** In the Supabase SQL Editor for the Production
+   project, run `supabase/home-tour-reflections-check.sql` as it is (one
+   `with … select`; it reads catalog facts only, never table rows). Expected
+   before applying: every `preflight` row `ok = true`, every `verification`
+   row `ok = false`, info "table not present". The preflight covers: the
+   functions and columns the migration calls; `searches`, `homes`,
+   `search_members`, `auth.users`, `auth.uid()`; the one-row-per-participant
+   constraint on `home_member_state`; that `status` accepts `'Saved'`; the
+   Realtor-cleanup trigger it coexists with; and that no object of the same
+   name exists in another shape (a same-named table, an overload or a
+   foreign trigger would be kept or collide). Any `false` preflight row is a
+   stop.
+2. **Flags.** Vercel → the project → Settings → Environment Variables, filter
+   `FLH_`: `FLH_TOURING_EXPERIENCE` and `FLH_HOME_DISCOVERY_V9` must be unset
+   (or not `on` / `true` / `1`) for Production. Only those two names need to
+   be opened; no other value has to be revealed. With the CLI:
+   `vercel env ls production | grep -E 'FLH_(TOURING_EXPERIENCE|HOME_DISCOVERY_V9)'`
+   lists names and targets without values.
+
+### Sequence
+Each step only after the previous one is verified. Every step is reversible
+on its own.
+
+| # | Step | Verify | Stop / roll back if |
+|---|---|---|---|
+| 1 | Read-only preflight (above) and flag check | every preflight row ok; both flags off | any preflight row false → do not apply; a flag on in Production → turn it off first |
+| 2 | Apply `2026-12-11-home-tour-reflections.sql` in the SQL Editor (founder approval) | rerun the check: every row ok; existing behavior unchanged (flags are off, nothing reads the table) | any verification row false → run the rollback SQL below (the table is empty) |
+| 3 | Merge PR #219 with both flags off | Vercel Production deploy succeeds; Saved Homes, `/tour`, `/favorites`, `/archive` unchanged | build or runtime errors → revert the merge commit (the unused migration may stay) |
+| 4 | `FLH_TOURING_EXPERIENCE=on` for **Preview** only, redeploy Preview | the authenticated journey on Preview: views, strips, Before Your Visit, start / cancel, Back / Forward, second tab, Realtor and rental denied | any failure → unset in Preview |
+| 5 | `FLH_TOURING_EXPERIENCE=on` for Production, redeploy | the same journey with a founder account; no 5xx on `/homes` or `/tour/*`; Supabase logs show no `42501` / unexpected `40001` bursts | errors, wrong data or any privacy doubt → unset the flag and redeploy (no data loss: rows stay, unused) |
+| 6 | `FLH_HOME_DISCOVERY_V9` separately, per its own work package | — | — |
+
+Notes:
+- Flags are read at request time, but Vercel applies a changed variable to new
+  deployments only: **redeploy** after every change.
+- Order matters only for honesty, not safety: with the flag on and the
+  migration absent the board still works (no "Touring today") and Before Your
+  Visit says the record is unavailable rather than failing. Migration first
+  anyway.
+- All four flag combinations were exercised on a production build against an
+  isolated database: off/off (the server never reads the table — measured by
+  `pg_stat` scan counts over 24 page loads as owner, co-buyer and Realtor,
+  including `/tour/[homeId]`, `/profile` and home detail), Home Discovery only
+  (the "My touring guide" placeholder stays; no reads), touring only, and both.
+- **Rollback conditions.** Turning the flag off is always the first response
+  and is sufficient for any product problem. Run the migration rollback only
+  for a fault in the schema itself and only before D2 ships anything that
+  depends on it; it deletes the touring rows. The D1 app writes only tour
+  starts. `complete_home_reflection` is granted (so D2 needs no second
+  migration) but no D1 screen calls it; a signed-in participant calling it
+  directly can only write their own reflection and their own Favorite /
+  Toured, which the rollback leaves in `home_member_state` as if set by hand.
 
 ## Rollback
 

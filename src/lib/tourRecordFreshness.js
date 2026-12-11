@@ -101,6 +101,48 @@ export function applyDatabaseRead(state, token, fetched, seq) {
   return changed ? { ...state, entries } : state;
 }
 
+// The tab ledger: what this tab has learned since its server renders — its own
+// writes, other tabs' broadcasts and its re-reads — per user and home, in
+// memory only (gone on reload). Production builds can mount a view from a
+// layout Next kept in its client cache even on a Link navigation, so a view
+// starts from ledger + server payload, never from the payload alone. Same
+// rules: a higher revision wins; a re-read removes an entry only when it began
+// after the entry was learned.
+export const createTabLedger = () => new Map();
+const ledgerKey = (userId, homeId) => `${userId}|${homeId}`;
+
+export function noteLearnedRecord(ledger, userId, homeId, record, seq) {
+  if (!ledger || !userId || !homeId || !record) return;
+  const key = ledgerKey(userId, homeId);
+  const current = ledger.get(key);
+  if (!current || isNewerRecord(record, current.record)) ledger.set(key, { record, seenAt: seq });
+}
+
+export function noteDatabaseRead(ledger, userId, token, fetched, seq) {
+  if (!ledger || !userId || !token) return;
+  const rows = toMap(fetched);
+  for (const homeId of token.scope) {
+    const key = ledgerKey(userId, homeId);
+    const current = ledger.get(key);
+    const next = rows.get(homeId);
+    if (next) { if (!current || isNewerRecord(next, current.record)) ledger.set(key, { record: next, seenAt: seq }); }
+    else if (current && current.seenAt <= token.startedAt) ledger.delete(key);
+  }
+}
+
+// `state` with anything newer the tab already knows for `homeIds`. Ledger
+// entries keep the sequence at which they were learned, so a later re-read
+// can still retire them.
+export function withTabKnowledge(state, ledger, userId, homeIds) {
+  if (!state || !ledger || !userId) return state;
+  let next = state;
+  for (const homeId of homeIds || []) {
+    const known = ledger.get(ledgerKey(userId, homeId));
+    if (known) next = applyLocalRecord(next, homeId, known.record, known.seenAt);
+  }
+  return next;
+}
+
 // { [homeId]: record } for the homes currently shown.
 export function visibleTourRecords(state, homeIds) {
   if (!state) return null;

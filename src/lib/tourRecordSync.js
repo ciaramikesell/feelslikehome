@@ -16,6 +16,12 @@
 // Another device is picked up by the next navigation; a write from a stale
 // view is still answered by the database's compare-and-swap (conflict).
 //
+//   3. Production builds can also mount Saved Homes from a layout kept in the
+//      client router cache on an ordinary Link navigation (verified with
+//      `next start`: the RSC payload omits the board layout). Its renderId has
+//      been seen, so it re-reads like a replay; and to avoid showing the older
+//      payload meanwhile, every view starts from the tab ledger (what this tab
+//      learned since: its writes, broadcasts and re-reads; memory only).
 // All of these answer in any order. Which one is shown is decided by one rule
 // (src/lib/tourRecordFreshness.js): a higher revision wins regardless of
 // arrival order, and a record disappears only when a database read that began
@@ -24,8 +30,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { loadTourRecords } from '@/lib/supabase/tourReflections';
 import {
-  applyDatabaseRead, applyLocalRecord, applyServerSnapshot, beginTourRead, createTourRecordState, isNewerRecord, isReplayedRender,
-  nextTourSequence, revisionOf, visibleTourRecords,
+  applyDatabaseRead, applyLocalRecord, applyServerSnapshot, beginTourRead, createTabLedger, createTourRecordState, isNewerRecord,
+  isReplayedRender, nextTourSequence, noteDatabaseRead, noteLearnedRecord, revisionOf, visibleTourRecords, withTabKnowledge,
 } from '@/lib/tourRecordFreshness';
 
 export { isNewerRecord, isReplayedRender };
@@ -38,17 +44,32 @@ export function broadcastTourRecord(userId, homeId, record) {
   channel.close();
 }
 
+// One tab-wide memory and one channel listener per tab (created on first use,
+// alive while the page is): broadcasts are noted even while no touring view is
+// mounted, so the next view starts from them.
+const tabLedger = createTabLedger();
+const tabListeners = new Set();
+let tabChannel = null;
+function listenForTourRecords() {
+  if (tabChannel || typeof BroadcastChannel === 'undefined') return;
+  tabChannel = new BroadcastChannel(CHANNEL);
+  tabChannel.onmessage = (event) => {
+    const { userId, homeId, record } = event.data || {};
+    if (!userId || !homeId || !record) return;
+    noteLearnedRecord(tabLedger, userId, homeId, record, nextTourSequence());
+    for (const listener of tabListeners) listener(userId, homeId, record);
+  };
+}
+
 function useTourRecordBroadcasts(userId, onRecord) {
   const handler = useRef(onRecord);
   handler.current = onRecord;
   useEffect(() => {
-    if (!userId || typeof BroadcastChannel === 'undefined') return undefined;
-    const channel = new BroadcastChannel(CHANNEL);
-    channel.onmessage = (event) => {
-      const { userId: author, homeId, record } = event.data || {};
-      if (author === userId && homeId && record) handler.current(homeId, record);
-    };
-    return () => channel.close();
+    if (!userId) return undefined;
+    listenForTourRecords();
+    const listener = (author, homeId, record) => { if (author === userId) handler.current(homeId, record); };
+    tabListeners.add(listener);
+    return () => { tabListeners.delete(listener); };
   }, [userId]);
 }
 
@@ -73,18 +94,24 @@ function useReplayReconcile(renderId, reconcile) {
 //   load       (client, homeIds) => Promise<Map<homeId, record>>
 // Returns { records, applyLocal(homeId, record) }.
 export function useTourRecordState({ context, userId, snapshot, renderId, available, homeIds, load, client = null }) {
-  const [state, setState] = useState(() => (context ? createTourRecordState(context, snapshot, nextTourSequence()) : null));
+  const [state, setState] = useState(() => (context
+    ? withTabKnowledge(createTourRecordState(context, snapshot, nextTourSequence()), tabLedger, userId, homeIds)
+    : null));
   const ids = useRef(homeIds);
   ids.current = homeIds;
-  // A new server payload, or another context, for this mounted view.
+  // A new server payload, or another context, for this mounted view; then
+  // anything newer this tab already knows.
   useEffect(() => {
     const seq = nextTourSequence();
-    setState((current) => (context ? applyServerSnapshot(current, context, snapshot, ids.current, seq) : null));
-  }, [context, snapshot]);
+    setState((current) => (context
+      ? withTabKnowledge(applyServerSnapshot(current, context, snapshot, ids.current, seq), tabLedger, userId, ids.current)
+      : null));
+  }, [context, snapshot, userId]);
   const applyLocal = useCallback((homeId, record) => {
     const seq = nextTourSequence();
+    noteLearnedRecord(tabLedger, userId, homeId, record, seq);
     setState((current) => applyLocalRecord(current, homeId, record, seq));
-  }, []);
+  }, [userId]);
   useTourRecordBroadcasts(context ? userId : null, (homeId, record) => {
     if (ids.current.includes(homeId)) applyLocal(homeId, record);
   });
@@ -95,6 +122,7 @@ export function useTourRecordState({ context, userId, snapshot, renderId, availa
     const token = beginTourRead(stateRef.current, ids.current, nextTourSequence());
     load(client || createClient(), token.scope).then((fresh) => {
       const seq = nextTourSequence();
+      noteDatabaseRead(tabLedger, userId, token, fresh, seq);
       setState((current) => applyDatabaseRead(current, token, fresh, seq));
     }).catch(() => { /* keep what is shown; nothing is claimed */ });
   });

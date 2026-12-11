@@ -72,3 +72,22 @@ dbTest('the migration is additive, idempotent and reversible, and the operator c
   assert.deepEqual(snapshot(), beforeApply);
   assert.ok(check().filter((row) => row.phase === 'verification').every((row) => row.ok === false), 'rollback removes it completely');
 });
+
+dbTest('the Production preflight refuses a conflicting object instead of letting the migration keep or overload it', () => {
+  const failing = () => check().filter((row) => row.phase === 'preflight' && row.ok !== true).map((row) => row.check_name);
+  assert.deepEqual(failing(), [], 'clean before');
+
+  db.exec(`create function public.start_home_tour(p_home_id uuid) returns text language sql as $$ select 'x' $$`);
+  assert.deepEqual(failing(), ["no conflicting touring object (absent, or exactly this migration's)"], 'an overload with another signature');
+  db.exec('drop function public.start_home_tour(uuid)');
+
+  db.exec('create table public.home_tour_reflections (id uuid primary key)');
+  assert.deepEqual(failing(), ["no conflicting touring object (absent, or exactly this migration's)"], 'a table of the same name in another shape');
+  db.exec('drop table public.home_tour_reflections');
+
+  db.exec(`alter table public.home_member_state add constraint tmp_status check (status in ('Want to Tour', 'Toured'))`);
+  assert.deepEqual(failing(), ["home_member_state.status accepts 'Saved'"]);
+  db.exec('alter table public.home_member_state drop constraint tmp_status');
+
+  assert.deepEqual(failing(), [], 'clean after');
+});
