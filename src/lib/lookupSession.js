@@ -118,3 +118,128 @@ export function freshDraft(previous = {}, { apartment = false } = {}) {
     propertyType: apartment && previous?.propertyType === 'apartment' ? 'apartment' : null,
   };
 }
+
+/* ------------------------- issue #162: switching properties ------------------------- */
+
+// Plain names for what a carried-over value is, in the "Kept from …" notice.
+const CARRY_LABELS = Object.freeze({
+  price: 'Price', estMonthly: 'Est. monthly payment', beds: 'Beds', baths: 'Baths', sqft: 'Sq ft', lotSize: 'Lot size',
+  yearBuilt: 'Year built', garageSpaces: 'Garage spaces', daysOnMarket: 'Days on market', crossroads: 'Cross streets',
+  hoaFeeMonthly: 'HOA fee', propertyTaxAnnual: 'Property taxes', propertyTaxYear: 'Tax year', listingId: 'Listing ID',
+  heating: 'Heating', cooling: 'Cooling', exterior: 'Exterior', roof: 'Roof', garageType: 'Garage type',
+  basementStyle: 'Basement', basementCondition: 'Basement finish', basementNotes: 'Basement notes', laundryLocation: 'Laundry',
+  homeLayout: 'Home layout', homeCondition: 'Home condition', primaryBedroomLocation: 'Primary bedroom', secondaryBedroomLocation: 'Other bedrooms',
+  schoolDistrict: 'School district', elementarySchool: 'Elementary school', middleSchool: 'Middle school', highSchool: 'High school',
+  schoolsNotes: 'School notes', conditionNotes: 'Condition notes', propertyName: 'Property name',
+  selectedFloorPlanName: 'Floor plan', selectedUnitLabel: 'Unit', availableOn: 'Available on', petsAllowed: 'Pets allowed',
+  utilitiesIncluded: 'Utilities included', inUnitLaundry: 'In-unit laundry', notes: 'Notes', pros: 'Pros', cons: 'Cons',
+  photoUrl: 'Photo', checks: 'Match answers', ratings: 'Ratings',
+});
+// Free text whose value isn't repeated in the notice (it can be long, and it is the buyer's own words).
+const TEXT_ONLY = new Set(['notes', 'pros', 'cons', 'photoUrl', 'basementNotes', 'schoolsNotes', 'conditionNotes', 'checks', 'ratings']);
+const MONEY = new Set(['price', 'estMonthly', 'hoaFeeMonthly', 'propertyTaxAnnual']);
+
+export function carriedLabel(field) {
+  return CARRY_LABELS[field] || String(field).replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+}
+
+/** "Beds: 4", "HOA fee: $0", "Notes". Zero is a value; booleans read Yes / No. */
+export function carriedValueText(field, value) {
+  if (TEXT_ONLY.has(field)) return '';
+  if (Array.isArray(value)) return value.join(', ');
+  if (value === true) return 'Yes';
+  if (value === false) return 'No';
+  if (MONEY.has(field) && /^-?\d+(?:\.\d+)?$/.test(String(value).trim())) return `$${Number(value).toLocaleString('en-US')}`;
+  return String(value);
+}
+
+const blankOf = (blank, key) => (key in blank ? blank[key] : null);
+const fromListingText = (key, value, usedFacts) => Object.values(usedFacts || {})
+  .some((fact) => fact?.field === key && String(fact.value) === String(value));
+
+/**
+ * A different property, keeping what the buyer entered (issue #162). The new
+ * draft is freshDraft() — nothing a lookup or a paste wrote for the previous
+ * property, no coordinates, link, partial-save id or snapshot — plus each value
+ * the buyer typed or changed. A value still holding what a lookup or paste
+ * wrote (`applied`), a shared fact added from pasted text (`usedFacts`, the
+ * previous listing's material) and an answer confirmed from that text
+ * (`confirmedAnswers`) are the previous property's, so they are cleared.
+ * Unknown stays Unknown; 0 and false the buyer chose are values and are kept.
+ *
+ * Returns { draft, kept }: kept lists { field, value } in form order, with the
+ * buyer's own Match answers and ratings as `checks` / `ratings` maps.
+ */
+export function carryOverDraft(previous = {}, { applied = {}, usedFacts = {}, confirmedAnswers = {}, apartment = false } = {}) {
+  const draft = freshDraft(previous, { apartment });
+  const blank = emptyHome();
+  const kept = [];
+  for (const key of Object.keys(previous || {})) {
+    if (IDENTITY_FIELDS.has(key) || key === 'checks' || key === 'ratings' || key === 'listingImport') continue;
+    const value = previous[key];
+    const base = key in (applied || {}) ? applied[key] : blankOf(blank, key);
+    if (same(value, base) || same(value, blankOf(blank, key))) continue;
+    if (fromListingText(key, value, usedFacts)) continue;
+    draft[key] = value;
+    kept.push({ field: key, value });
+  }
+  const checks = Object.fromEntries(Object.entries(previous?.checks || {})
+    .filter(([key, value]) => value !== undefined && !(key in (confirmedAnswers || {}) && same(confirmedAnswers[key], value))));
+  if (Object.keys(checks).length) { draft.checks = checks; kept.push({ field: 'checks', value: checks }); }
+  const ratings = Object.fromEntries(Object.entries(previous?.ratings || {}).filter(([, value]) => Number(value) > 0));
+  if (Object.keys(ratings).length) { draft.ratings = ratings; kept.push({ field: 'ratings', value: ratings }); }
+  return { draft, kept };
+}
+
+const holdsMap = (current = {}, carried = {}) => Object.keys(carried).filter((key) => same(current?.[key], carried[key]));
+
+/** The carried-over values the draft still holds unchanged (the buyer may have edited or cleared some since). */
+export function carriedStillHeld(form = {}, kept = []) {
+  return (kept || []).filter((entry) => (entry.field === 'checks' || entry.field === 'ratings')
+    ? holdsMap(form?.[entry.field], entry.value).length > 0
+    : same(form?.[entry.field], entry.value));
+}
+
+/** "Remove them": back to Unknown, only where the value is still the carried one. */
+export function removeCarriedValues(form = {}, kept = []) {
+  const blank = emptyHome();
+  const next = { ...form };
+  for (const entry of kept || []) {
+    if (entry.field === 'checks' || entry.field === 'ratings') {
+      const map = { ...(next[entry.field] || {}) };
+      holdsMap(map, entry.value).forEach((key) => { delete map[key]; });
+      next[entry.field] = map;
+    } else if (same(next[entry.field], entry.value)) {
+      next[entry.field] = blankOf(blank, entry.field);
+    }
+  }
+  return next;
+}
+
+/**
+ * A lookup whose property is no longer the draft's: the fields that still
+ * hold exactly what that lookup wrote (`applied` ∩ its `fields`). The address
+ * itself is the buyer's and is never one of them.
+ */
+export function staleLookupFields(form = {}, lookupFields = {}, applied = {}) {
+  return Object.keys(applied || {}).filter((key) => key !== 'address' && key in (lookupFields || {})
+    && same(form?.[key], applied[key]) && same(lookupFields[key], applied[key]));
+}
+
+/** Those fields back to Unknown, and the map point no longer claimed as resolved. */
+export function clearLookupFields(form = {}, fields = []) {
+  const blank = emptyHome();
+  const next = { ...form };
+  fields.forEach((key) => { next[key] = blankOf(blank, key); });
+  if (fields.includes('latitude') || fields.includes('longitude')) {
+    Object.assign(next, { latitude: null, longitude: null, coordinateStatus: 'unresolved', coordinateSource: null, coordinateAddressFingerprint: null });
+  }
+  return next;
+}
+
+/** Whether a lookup result describes another property than the draft's current address. */
+export function lookupIsStale(form = {}, lookup = null) {
+  const searched = lookup?.searchedAddress;
+  if (!searched || lookup?.source === 'raw-text') return false;
+  return !sameProperty(form?.address, searched);
+}

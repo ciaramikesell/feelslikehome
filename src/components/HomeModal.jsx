@@ -35,7 +35,7 @@ import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
 import { importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
-import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, draftBuyerContent, draftContentPhrase, findHomeByAddress, findSwitchPlan, freshDraft, lookupCacheKey } from '@/lib/lookupSession';
+import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearLookupFields, draftBuyerContent, draftContentPhrase, findHomeByAddress, findSwitchPlan, freshDraft, lookupCacheKey, lookupIsStale, removeCarriedValues, sameProperty as isSameProperty, staleLookupFields } from '@/lib/lookupSession';
 import { findInputLabel, foundDetailsLine, foundHomeEssentials, foundHomePriceLine, savedHomeSummary } from '@/lib/addHomeSave';
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES, PHOTO_BUCKET, storagePathFromPublicUrl } from '@/lib/homePhoto';
 
@@ -53,6 +53,9 @@ function LikeDislikeInput({ value, onChange }) {
 // A single compact fact input. Filled values look settled (solid border, dark
 // text); empty ones look like an understated invitation to add something (dashed
 // border, muted "Add ___" placeholder) — never alarming, never a blank form field.
+// Never shown to the buyer, so never counted as a detail to keep or remove.
+const COORDINATE_FIELDS = ['latitude', 'longitude'];
+
 function CoBuyerOnlyHelper() {
   return <span className="hh-shared-fact" title="This detail matters to your collaborator"><Users size={11} /> Shared</span>;
 }
@@ -341,7 +344,7 @@ function DuplicateHomeView({ home, priorities, userId, isCollaborative, vocabula
   </div>;
 }
 
-function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null }) {
+function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null }) {
   const [allCriteriaOpen, setAllCriteriaOpen] = useState(false);
   // Add Home on a phone is two steps — review what came through, then how it fits
   // you. Presentation only (see .hh-edit-steps in globals.css): desktop keeps the
@@ -503,6 +506,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
 
       {inspectorOpen && hasInspector && <div className="hh-workspace-inspector" data-step="review"><button type="button" className="hh-btn hh-btn-ghost hh-inspector-close" onClick={() => setInspectorOpen(false)} aria-label="Close listing details"><X size={16} /></button><WhatFlhFound panelRef={inspectorRef} result={inspectorResult} listingUrl={form.listingUrl} /></div>}</div>
       {saveErrorMsg && <div className="hh-edit-save-error" role="alert">{saveErrorMsg}</div>}
+      {notice}
       <footer className={`hh-edit-home-footer hh-edit-steps-footer ${adding ? `is-adding is-step-${step}` : ''}`}>
         {adding && step === 'match'
           ? <button type="button" className="hh-btn hh-btn-ghost flh-step-back" onClick={() => goToStep('review')}><ChevronLeft size={16} aria-hidden="true" /> Back</button>
@@ -665,7 +669,7 @@ function FoundHomePhoto({ src, photo }) {
 // recovery included) and needs nothing but an address: no paste, no Home
 // Facts review, no Match answers, no notes, no photo. When the lookup found
 // nothing, the same card asks only for the address.
-function ImportFoundCard({ form, set, importResult, lookupResult = null, importPhase, importErrorMsg, priorities, vocabulary, saving, saveErrorMsg, onAdd, factReview, deferredAnswers = [], paste, photo }) {
+function ImportFoundCard({ form, set, importResult, lookupResult = null, importPhase, importErrorMsg, priorities, vocabulary, saving, saveErrorMsg, onAdd, factReview, deferredAnswers = [], paste, photo, notice = null }) {
   const found = importPhase === 'success' && !!importResult;
   const { line1, line2 } = splitAddressLines(form.address);
   // "Came with it" counts what the lookup returned; pasted text is reviewed below.
@@ -708,6 +712,7 @@ function ImportFoundCard({ form, set, importResult, lookupResult = null, importP
     </div>}
     {photo.error && <p className="hh-edit-error" role="alert">{photo.error}</p>}
     {saveErrorMsg && <div className="hh-edit-save-error" role="alert">{saveErrorMsg}</div>}
+    {notice}
     <div className="flh-found-actions">
       <button type="button" className="hh-btn flh-found-add" onClick={onAdd} disabled={saving || !form.address.trim()}><Check size={17} aria-hidden="true" /> {saving ? 'Saving…' : 'Save Home'}</button>
       <p className="flh-found-status">Saves it to My Homes. Everything below is optional — now or later.</p>
@@ -727,20 +732,79 @@ function ImportFoundCard({ form, set, importResult, lookupResult = null, importP
 }
 
 // A Find for a different property while the draft holds the buyer's own
-// content: one plain question, before anything is cleared. Start fresh is
-// the safe default (nothing of one home is saved on another); Keep leaves the
-// draft exactly as it is.
-function SwitchPropertyConfirm({ pending, vocabulary, onStartFresh, onKeep }) {
+// content: one plain question, before anything is cleared. Nothing FLH found
+// for the previous property, and no listing text pasted for it, ever carries
+// over. What the buyer entered themselves (issue #162) can: "Bring them
+// along" keeps it, named on the new draft; Start fresh drops it; Keep leaves
+// the draft exactly as it is.
+function SwitchPropertyConfirm({ pending, vocabulary, onBringAlong, onStartFresh, onKeep }) {
   const headingRef = useRef(null);
   useEffect(() => { headingRef.current?.focus(); }, [pending]);
   const from = splitAddressLines(pending.from).line1 || pending.from;
   const to = isLikelyListingUrl(pending.to) ? 'That link' : (splitAddressLines(pending.to).line1 || pending.to);
-  return <section className="flh-switch-confirm" aria-labelledby="flh-switch-title">
+  const own = pending.content.filter((kind) => kind !== 'listing');
+  const pasted = pending.content.includes('listing');
+  if (!own.length) return <section className="flh-switch-confirm" aria-labelledby="flh-switch-title">
     <h2 id="flh-switch-title" ref={headingRef} tabIndex={-1}>Start fresh for a different {vocabulary.singularLower}?</h2>
     <p>{to} is a different {vocabulary.singularLower} from {from}. Your {draftContentPhrase(pending.content)} for {from} won’t carry over.</p>
     <div className="flh-switch-actions">
       <button type="button" className="hh-btn" onClick={onStartFresh}>Start fresh</button>
       <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep {from}</button>
+    </div>
+  </section>;
+  return <section className="flh-switch-confirm" aria-labelledby="flh-switch-title">
+    <h2 id="flh-switch-title" ref={headingRef} tabIndex={-1}>Switch to a different {vocabulary.singularLower}?</h2>
+    <p>{to} is a different {vocabulary.singularLower} from {from}. Nothing FLH found for {from} carries over{pasted ? ', and neither do the listing details you pasted' : ''}. Your {draftContentPhrase(own)} can come along, or you can start fresh.</p>
+    <div className="flh-switch-actions">
+      <button type="button" className="hh-btn" onClick={onBringAlong}>Bring them along</button>
+      <button type="button" className="hh-btn hh-btn-ghost" onClick={onStartFresh}>Start fresh</button>
+      <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep {from}</button>
+    </div>
+  </section>;
+}
+
+// After "Bring them along" (issue #162): every value the buyer brought from the
+// previous property, by name, until they save, change or remove it. Where this
+// home's own lookup says something else, both are shown; the buyer's value
+// stays (imports never overwrite a person's value).
+function CarriedNotice({ carried, form, photoStaged, lookupFields, vocabulary, onRemove }) {
+  const held = carriedStillHeld(form, carried.kept);
+  const photo = carried.photoStaged && photoStaged;
+  if (!held.length && !photo) return null;
+  const items = [
+    ...(photo ? [{ key: 'staged-photo', text: 'Photo' }] : []),
+    ...held.map((entry) => {
+      const value = carriedValueText(entry.field, entry.value);
+      const listing = lookupFields?.[entry.field];
+      const listingText = listing === null || listing === undefined || listing === '' ? '' : carriedValueText(entry.field, listing);
+      return { key: entry.field, text: `${carriedLabel(entry.field)}${value ? `: ${value}` : ''}`, note: listingText && listingText !== value ? `This ${vocabulary.singularLower}’s lookup says ${listingText}` : '' };
+    }),
+  ];
+  return <section className="flh-carried-note" role="status" aria-labelledby="flh-carried-title">
+    <h2 id="flh-carried-title">Kept from {carried.from}</h2>
+    <p>Nothing FLH found for {carried.from} carried over. You entered these there, so they may describe {carried.from}, not this {vocabulary.singularLower}. Check them before you save.</p>
+    <ul>{items.map((item) => <li key={item.key}>{item.text}{item.note && <small>{item.note}</small>}</li>)}</ul>
+    <button type="button" className="hh-btn hh-btn-ghost" onClick={onRemove}>Remove them</button>
+  </section>;
+}
+
+// Save held (issue #162): the address was changed after the lookup, so the
+// details that lookup filled may describe another property. They are removed,
+// or kept knowingly; either way that property's snapshot and map point are
+// never saved on this one.
+function StaleLookupNotice({ from, count, vocabulary, onRemove, onKeep }) {
+  const headingRef = useRef(null);
+  const sectionRef = useRef(null);
+  // The whole notice, answers included, comes into view (the desktop editor
+  // scrolls as one page); focus goes to its heading.
+  useEffect(() => { headingRef.current?.focus({ preventScroll: true }); sectionRef.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
+  const name = splitAddressLines(from).line1 || from;
+  return <section ref={sectionRef} className="flh-switch-confirm flh-stale-lookup" role="alert" aria-labelledby="flh-stale-title">
+    <h2 id="flh-stale-title" ref={headingRef} tabIndex={-1}>This isn’t the address FLH looked up</h2>
+    <p>FLH looked up {name}. {count === 1 ? '1 detail' : `${count} details`} it found there {count === 1 ? 'is' : 'are'} still filled in and may not describe this {vocabulary.singularLower}.</p>
+    <div className="flh-switch-actions">
+      <button type="button" className="hh-btn" onClick={onRemove}>Remove details from {name}</button>
+      <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep them and save</button>
     </div>
   </section>;
 }
@@ -837,6 +901,21 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   const networkLookups = useRef(0);
   const lookupInFlight = useRef(false);
   const cooldownUntil = useRef(0);
+  // Issue #162: which lookup may still write to this draft. Every lookup takes
+  // the next number; abandoning one (Enter manually, a switch) moves it on, so
+  // a late answer for an earlier request is dropped instead of landing on a
+  // draft that has moved on. formRef is the draft as last rendered, so an
+  // answer can check it still names the property it was asked for.
+  const lookupSeq = useRef(0);
+  const mounted = useRef(true);
+  const formRef = useRef(form);
+  formRef.current = form;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // What the buyer chose to bring from the previous property ({ from, kept,
+  // photoStaged }), shown until they save, remove it or change it.
+  const [carried, setCarried] = useState(null);
+  // Save held because the draft's address is no longer the looked-up property.
+  const [staleHold, setStaleHold] = useState(false);
   const [duplicateReason, setDuplicateReason] = useState('listing');
   const [switchNote, setSwitchNote] = useState('');
   // A Find for another property while this draft holds the buyer's own notes,
@@ -947,9 +1026,21 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // stopping, and a new home lands on the saved state instead of its overlay.
   const submit = async (options) => {
     const quickSave = options?.quickSave === true;
+    // Issue #162: the draft's address is no longer the property FLH looked up
+    // (it was edited after the lookup). That lookup is never saved here: its
+    // snapshot and map point describe another property. Details it filled that
+    // nobody changed are not saved silently either: the buyer removes them or
+    // keeps them knowingly (StaleLookupNotice). With none left, the lookup is
+    // just let go and the save runs again without it.
+    if (!savingRef.current && form.address.trim() && lookupIsStale(form, importResult)) {
+      if (staleLookupFields(form, importResult.fields, importApplied.current).some((key) => !COORDINATE_FIELDS.includes(key))) setStaleHold({ quickSave });
+      else { detachLookup(); setQueuedSave({ quickSave }); }
+      return;
+    }
     if (!form.address.trim() || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    setStaleHold(false);
     setPhotoError('');
     setSaveErrorMsg('');
     try {
@@ -1021,6 +1112,35 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       setSaving(false);
     }
   };
+  // A lookup for a property the draft no longer names (issue #162): forget it,
+  // so nothing saves its snapshot, and take back its map point. With
+  // `clearValues` ("Remove details from …") the details it filled that nobody
+  // changed go back to Unknown too; otherwise ("Keep them") they stay as the
+  // buyer's own values.
+  const detachLookup = ({ clearValues = false } = {}) => {
+    const lookupFields = importResult?.fields || {};
+    const applied = importApplied.current;
+    setForm((f) => {
+      const stale = staleLookupFields(f, lookupFields, applied);
+      return clearLookupFields(f, clearValues ? stale : stale.filter((key) => COORDINATE_FIELDS.includes(key)));
+    });
+    importApplied.current = Object.fromEntries(Object.entries(applied).filter(([key]) => !(key in lookupFields)));
+    setProviderResult(null); setImportResult(null); setLastLookupAddress(''); setStaleHold(false);
+    setImportPhase((phase) => (phase === 'success' ? 'empty' : phase));
+  };
+  // "Keep them and save" saves once the detached state has rendered, through
+  // the one ordinary save path.
+  const [queuedSave, setQueuedSave] = useState(null);
+  useEffect(() => {
+    if (!queuedSave) return;
+    setQueuedSave(null);
+    submit(queuedSave);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedSave]);
+  const staleCount = staleHold && lookupIsStale(form, importResult)
+    ? staleLookupFields(form, importResult.fields, importApplied.current).filter((key) => !COORDINATE_FIELDS.includes(key)).length : 0;
+  const staleNotice = staleCount > 0 ? <StaleLookupNotice from={importResult.searchedAddress} count={staleCount} vocabulary={vocabulary}
+    onRemove={() => detachLookup({ clearValues: true })} onKeep={() => { detachLookup(); setQueuedSave({ quickSave: !!staleHold?.quickSave }); }} /> : null;
   const nsKey = (cat, label) => `${cat}:${label}`;
   const setRatingItem = (cat, label, v) => setForm((f) => ({ ...f, ratings: { ...f.ratings, [nsKey(cat, label)]: v } }));
   // Explicit three-state setter: true = Yes, 'no' = No, undefined = clear back
@@ -1187,23 +1307,67 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setImportErrorMsg(LOOKUP_FAILURE_NOTES[reason] || LOOKUP_FAILURE_NOTES.unavailable);
   };
   // A different property in the same Add Home (findSwitchPlan): a fresh draft.
-  // Nothing of the previous property's can be saved on the next one: not its
-  // provider details, the buyer's notes, photo, answers or edits, its pasted
-  // text and evidence, accepted facts, link, coordinates, or a partial-save id
-  // (that row stays the previous property's own home). The session cache,
-  // request count and cooldown are the session's and stay.
-  const startFresh = (fromAddress) => {
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    setPhotoFile(null); setPhotoPreviewUrl(null); setPhotoError(''); setShowPhotoUrlInput(false);
+  // Nothing the previous property's lookup or pasted listing supplied can be
+  // saved on the next one: not its provider details, pasted text and evidence,
+  // accepted facts, link, coordinates, snapshot, or a partial-save id (that row
+  // stays the previous property's own home). The session cache, request count
+  // and cooldown are the session's and stay.
+  //
+  // `keep` (issue #162, "Bring them along"): what the buyer typed or changed
+  // themselves (carryOverDraft) and a staged photo stay on the new draft, and
+  // the "Kept from …" notice names each one until it is saved or removed.
+  // Without it, nothing carries over.
+  const startFresh = (fromAddress, { keep = false } = {}) => {
+    // No earlier answer may land on the new draft.
+    lookupSeq.current += 1;
+    const carry = keep ? carryOverDraft(form, { applied: importApplied.current, usedFacts, confirmedAnswers, apartment: vocabulary.apartment }) : null;
+    const keepPhoto = keep && !!photoFile;
+    if (!keepPhoto) {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+      setPhotoFile(null); setPhotoPreviewUrl(null);
+    }
+    setPhotoError(''); setShowPhotoUrlInput(false);
     setPasteText(''); setParseMsg(''); setReviewedText('');
     setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
     setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
-    setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg('');
+    setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
     setLastLookupAddress(''); setEditDetailsOpen(false);
     importApplied.current = {};
-    setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
+    if (carry) setForm(carry.draft);
+    else setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
     const { line1 } = splitAddressLines(fromAddress);
-    setSwitchNote(`Started fresh. Nothing from ${line1 || fromAddress} carries over to this one.`);
+    const from = line1 || fromAddress;
+    if (carry && (carry.kept.length || keepPhoto)) {
+      setCarried({ from, kept: carry.kept, photoStaged: keepPhoto });
+      setSwitchNote('');
+    } else {
+      setCarried(null);
+      setSwitchNote(`Started fresh. Nothing from ${from} carries over to this one.`);
+    }
+  };
+  // "Remove them" on the Kept notice: each carried value still unchanged goes
+  // back to Unknown, and the current lookup may then fill it as usual.
+  const removeCarried = () => {
+    if (!carried) return;
+    const lookupFields = providerResult?.fields || {};
+    setForm((f) => {
+      const cleared = removeCarriedValues(f, carried.kept);
+      const merged = mergeImportFields(cleared, lookupFields);
+      importApplied.current = { ...importApplied.current, ...appliedImportFields(cleared, merged) };
+      return merged;
+    });
+    if (carried.photoStaged && photoFile) {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+      setPhotoFile(null); setPhotoPreviewUrl(null);
+    }
+    setCarried(null);
+  };
+  // "Enter manually" while a lookup is running: the buyer has moved on, so its
+  // answer, whenever it comes, must not land on this draft.
+  const abandonLookup = () => {
+    if (!lookupInFlight.current && importPhase !== 'loading') return;
+    lookupSeq.current += 1;
+    lookupInFlight.current = false;
   };
 
   const lookupAddress = async (rawAddress, opts = {}) => {
@@ -1215,6 +1379,15 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
 
     // A different property was already turned into a fresh draft by handleFind;
     // the same property (or the first one) keeps the draft as it is.
+    const seq = ++lookupSeq.current;
+    let awaited = false;
+    // Issue #162: an answer lands only while it is still this draft's lookup:
+    // Add Home is open, no later lookup or switch replaced it, and (once we
+    // have waited on the network) the draft still names this property.
+    const stillCurrent = () => mounted.current && seq === lookupSeq.current
+      && (!awaited || isSameProperty(formRef.current.address, address));
+    // A dropped answer never leaves the draft stuck on "Finding…".
+    const dropAnswer = () => { if (mounted.current && seq === lookupSeq.current) setImportPhase((phase) => (phase === 'loading' ? 'empty' : phase)); };
     setLastLookupAddress('');
     setImportPhase('loading');
     setProviderResult(null);
@@ -1232,6 +1405,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       // Set synchronously, before the first await: a second click in the same tick
       // (before React re-renders the Finding… state) makes no second request.
       lookupInFlight.current = true;
+      awaited = true;
       try {
         const res = await fetch('/api/import-listing', {
           method: 'POST',
@@ -1247,18 +1421,22 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
             const retryAfter = Number(res.headers.get('Retry-After'));
             cooldownUntil.current = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 10 * 60 * 1000) : BUSY_COOLDOWN_MS);
           }
-          lookupFailed(body.reason);
+          if (stillCurrent()) lookupFailed(body.reason); else dropAnswer();
           return;
         }
         data = body;
+        // Cached by its own property key, so it is right for that property even
+        // if this draft has moved on.
         lookupCache.current.set(cacheKey, data);
       } catch {
-        lookupFailed('unavailable');
+        if (stillCurrent()) lookupFailed('unavailable'); else dropAnswer();
         return;
       } finally {
-        lookupInFlight.current = false;
+        // An abandoned lookup no longer owns the flag (a newer one may).
+        if (seq === lookupSeq.current) lookupInFlight.current = false;
       }
     }
+    if (!stillCurrent()) { dropAnswer(); return; }
 
     setLastLookupAddress(address);
 
@@ -1270,10 +1448,14 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
 
     const lookup = { fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, partial: data.partial || null, searchedAddress: address };
     setProviderResult(lookup);
-    setImportResult(lookup);
+    // Listing text pasted for this same draft before the answer came stays
+    // beside it on the snapshot, exactly as a paste after a lookup does.
+    setImportResult((current) => (current?.source === 'raw-text' ? combineImportResults(lookup, current) : lookup));
     setEditDetailsOpen(false);
     setImportPhase('success');
     setForm((f) => {
+      // The last word on the draft as it really is now: never another property's.
+      if (awaited && !isSameProperty(f.address, address)) return f;
       const merged = mergeImportFields(f, data.fields || {});
       importApplied.current = { ...importApplied.current, ...appliedImportFields(f, merged) };
       return merged;
@@ -1283,7 +1465,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Single Find-a-home entry point: figures out whether the pasted text is a
   // listing URL or a plain address, and routes it accordingly. URL parsing is
   // string-only (see src/lib/listingUrl.js) — nothing here fetches the listing page.
-  const handleFind = (input = findInput, { confirmed = false } = {}) => {
+  const handleFind = (input = findInput, { confirmed = false, keep = false } = {}) => {
     const raw = String(input || '').trim();
     // Never while a lookup is in flight (Enter on top of a click): its answer
     // must land on the draft it was asked for.
@@ -1308,7 +1490,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     }
     setPendingSwitch(null);
     if (plan === 'keep') setSwitchNote('');
-    else startFresh(form.address.trim());
+    else startFresh(form.address.trim(), { keep });
 
     if (looksLikeUrl) {
       if (result?.address) {
@@ -1341,9 +1523,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       lookupAddress(raw, { listingUrl: '' });
     }
   };
-  // The confirm step's two answers. Keep: nothing changes and the search box
-  // shows this draft's own link or address again.
-  const confirmSwitch = () => { const input = pendingSwitch?.input; setPendingSwitch(null); if (input) handleFind(input, { confirmed: true }); };
+  // The confirm step's answers. Bring them along: the buyer's own entries come
+  // to the new draft (and are named there); Start fresh: nothing does. Keep:
+  // nothing changes and the search box shows this draft's own link or address again.
+  const confirmSwitch = ({ keep = false } = {}) => { const input = pendingSwitch?.input; setPendingSwitch(null); if (input) handleFind(input, { confirmed: true, keep }); };
   const keepCurrentProperty = () => { setPendingSwitch(null); setFindInput(form.listingUrl || form.address); };
 
   // Share-to-FLH preparation: when Add Home is opened pre-filled from a
@@ -1388,7 +1571,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     showPhotoUrlInput={showPhotoUrlInput} setShowPhotoUrlInput={setShowPhotoUrlInput} setCheckItem={setCheckItem}
     saving={saving} submit={submit} saveErrorMsg={saveErrorMsg} onClose={onClose} dialogRef={dialogRef}
     titleRef={titleRef} importResult={importResult} presentation={presentation} matchPerspectives={matchPerspectives}
-    answerReview={answerReview} factReview={factReview}
+    answerReview={answerReview} factReview={factReview} notice={staleNotice}
   />;
 
   if (savedHome) return <SavedHomeView summary={savedHome} vocabulary={vocabulary} isCollaborative={isCollaborative} dialogRef={dialogRef}
@@ -1431,9 +1614,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         {importPhase === 'identity' && apartmentIdentity && <div className="hh-manual-address"><p>We found {apartmentIdentity.propertyName}. Add its street address to continue.</p><AddressAutocomplete value={fallbackAddressInput} onChange={setFallbackAddressInput} onSelect={setFallbackAddressInput} /><button type="button" className="hh-btn" onClick={handleFallbackAddressLookup}>Use address</button></div>}
         {urlFallbackMsg && <p className="hh-edit-error">{urlFallbackMsg}</p>}
       </section>}
-      {pendingSwitch && <SwitchPropertyConfirm pending={pendingSwitch} vocabulary={vocabulary} onStartFresh={confirmSwitch} onKeep={keepCurrentProperty} />}
+      {pendingSwitch && <SwitchPropertyConfirm pending={pendingSwitch} vocabulary={vocabulary} onBringAlong={() => confirmSwitch({ keep: true })} onStartFresh={() => confirmSwitch()} onKeep={keepCurrentProperty} />}
       {!pendingSwitch && switchNote && importPhase !== 'loading' && <p className="flh-switch-note" role="status">{switchNote}</p>}
-      {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} />}
+      {!pendingSwitch && carried && importPhase !== 'loading' && <CarriedNotice carried={carried} form={form} photoStaged={!!photoFile} lookupFields={providerResult?.fields} vocabulary={vocabulary} onRemove={removeCarried} />}
+      {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} notice={staleNotice} />}
       {isNativeApp() && !quickAdd && <aside className="flh-share-callout" aria-label="Add from the Share Sheet"><Share size={18} aria-hidden="true" /><div><strong>Share from a listing app</strong><p>Tap Share → Feels Like Home. Not listed? Copy the link and paste it above.</p></div></aside>}
       {!quickAdd && <details className="hh-details hh-manual-fallback">
         {nativeIntake
@@ -1441,7 +1625,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
           : <summary><span className="hh-accordion-icon"><ClipboardPaste size={24} /></span><span>No link? Paste the listing details<small>Copy the listing description or property features and paste them here. We’ll fill in what we can. School details work too.</small></span><ChevronDown className="hh-accordion-chevron" size={20} /></summary>}
         <textarea className="hh-textarea" value={pasteText} onChange={(event) => setPasteText(event.target.value)} placeholder="Paste listing details (optional)" />
         {parseMsg && <p className="hh-edit-context">{parseMsg}</p>}
-        <div className="hh-modal-actions"><button type="button" className="hh-btn hh-btn-ghost" onClick={() => setImportPhase('empty')}>Enter manually</button><button type="button" className="hh-btn" onClick={runAutofill} disabled={!pasteText.trim()}>Fill in details</button></div>
+        <div className="hh-modal-actions"><button type="button" className="hh-btn hh-btn-ghost" onClick={() => { abandonLookup(); setImportPhase('empty'); }}>Enter manually</button><button type="button" className="hh-btn" onClick={runAutofill} disabled={!pasteText.trim()}>Fill in details</button></div>
       </details>}
     </div>
   </div>;

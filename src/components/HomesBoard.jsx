@@ -511,6 +511,10 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   // at render time — the query param only exists to trigger the open once;
   // it must not be able to un-set this after router.replace clears it.
   const [modalAutoFind, setModalAutoFind] = useState(false);
+  // Issue #162: every open is its own Add / Edit session. A second open while
+  // one is showing (a new share arriving) starts clean instead of reusing the
+  // earlier draft, its lookups and its pending answers.
+  const [modalSession, setModalSession] = useState(0);
   const [postTourTarget, setPostTourTarget] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -558,6 +562,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   // never accidentally inherit a previous open's auto-find intent.
   const openHomeModal = useCallback((home, { autoFind = false } = {}) => {
     setModalAutoFind(autoFind);
+    setModalSession((session) => session + 1);
     setModalHome(home);
   }, []);
 
@@ -894,7 +899,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
           <CardGrid homes={archivedHomes} priorities={priorities} commuteDestinations={initialCommuteDestinations} mode="archive" onEdit={openHome} onOpen={markOpenedFromBoard} onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards} tourRecords={tourRecords} />
         )}
         {floorPlanViewer}
-        {modalHome && <HomeModal initial={modalHome} priorities={priorities} sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} userId={userId} onSave={saveEditedHome} onClose={() => setModalHome(null)} onWantToTour={wantToTour} onArchiveRequest={setArchiveTarget} />}
+        {modalHome && <HomeModal key={modalSession} initial={modalHome} priorities={priorities} sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} userId={userId} onSave={saveEditedHome} onClose={() => setModalHome(null)} onWantToTour={wantToTour} onArchiveRequest={setArchiveTarget} />}
         {deleteTarget && (
           <ConfirmModal
             title="Delete this home permanently?"
@@ -1146,6 +1151,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
 
       {modalHome && (
         <HomeModal
+          key={modalSession}
           initial={modalHome} priorities={priorities} sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} userId={userId}
           onSave={saveEditedHome} onClose={closeHomeModal} onWantToTour={wantToTour} onArchiveRequest={setArchiveTarget}
           autoFindOnMount={modalAutoFind} existingHomes={homes} importLanding onOpenSavedHome={openSavedHome}

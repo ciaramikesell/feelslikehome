@@ -195,7 +195,8 @@ test('Add Home: duplicates and the session cache come before any request; failur
   assert.match(lookup, /if \(res\.status === 429\) \{[\s\S]*?cooldownUntil\.current = Date\.now\(\)/);
   assert.match(lookup, /if \(!address \|\| importPhase === 'loading' \|\| lookupInFlight\.current \|\| address === lastLookupAddress\) return;/, 'repeated clicks and the same address make no request');
   assert.ok(at('lookupInFlight.current = true;') < at("fetch('/api/import-listing'"), 'set before the first await');
-  assert.match(lookup, /\} finally \{\s*lookupInFlight\.current = false;\s*\}/);
+  // Issue #162: an abandoned lookup no longer owns the in-flight flag.
+  assert.match(lookup, /\} finally \{[^}]*if \(seq === lookupSeq\.current\) lookupInFlight\.current = false;\s*\}/);
   // A lookup never decides property isolation itself (handleFind does, before it).
   assert.match(lookup, /setForm\(\(f\) => \(\{ \.\.\.f, address, \.\.\.\(opts\.listingUrl !== undefined/);
   assert.match(lookup, /importApplied\.current = \{ \.\.\.importApplied\.current, \.\.\.appliedImportFields\(f, merged\) \};/);
@@ -207,17 +208,22 @@ test('Add Home: duplicates and the session cache come before any request; failur
 });
 
 test('Add Home: every Find decides isolation first; a different property is a fresh draft of every state path', () => {
-  const find = modal.match(/const handleFind = \(input = findInput, \{ confirmed = false \} = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
+  const find = modal.match(/const handleFind = \(input = findInput, \{ confirmed = false, keep = false \} = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
   const at = (needle) => find.indexOf(needle);
   assert.match(find, /if \(!raw \|\| importPhase === 'loading' \|\| lookupInFlight\.current\) return;/, 'never mid-lookup');
   // Duplicates first (nothing in the draft changes), then the plan, then any lookup or link handling.
   assert.ok(at('findHomeByListingUrl(existingHomes, raw)') < at('findSwitchPlan('));
   assert.ok(at('findHomeByAddress(existingHomes, target)') < at('findSwitchPlan('));
-  assert.ok(at("if (plan === 'confirm' && !confirmed)") < at('startFresh(form.address.trim())'));
-  assert.ok(at('startFresh(form.address.trim())') < at('if (looksLikeUrl) {'), 'an unreadable link is handled on the fresh draft too');
-  assert.ok(at('startFresh(form.address.trim())') < at('lookupAddress(raw'));
+  assert.ok(at("if (plan === 'confirm' && !confirmed)") < at('startFresh(form.address.trim(), { keep })'));
+  assert.ok(at('startFresh(form.address.trim(), { keep })') < at('if (looksLikeUrl) {'), 'an unreadable link is handled on the fresh draft too');
+  assert.ok(at('startFresh(form.address.trim(), { keep })') < at('lookupAddress(raw'));
   assert.match(find, /draftBuyerContent\(\{ form, applied: importApplied\.current, usedFacts, photoStaged: !!photoFile, pasteText \}\)/);
-  const fresh = modal.match(/const startFresh = \(fromAddress\) => \{[\s\S]*?\n {2}\};/)[0];
+  const fresh = modal.match(/const startFresh = \(fromAddress, \{ keep = false \} = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
+  // Issue #162: no answer for an earlier request lands on the new draft, and
+  // "Bring them along" keeps only what carryOverDraft says the buyer entered.
+  assert.match(fresh, /lookupSeq\.current \+= 1;/);
+  assert.match(fresh, /const carry = keep \? carryOverDraft\(form, \{ applied: importApplied\.current, usedFacts, confirmedAnswers, apartment: vocabulary\.apartment \}\) : null;/);
+  assert.match(fresh, /if \(carry\) setForm\(carry\.draft\);/);
   for (const reset of ['setPhotoFile(null)', 'setPhotoPreviewUrl(null)', "setPasteText('')", 'setAnswerSuggestions([])', 'setAnswerDecisions({})', 'setConfirmedAnswers({})',
     'setFactSuggestions([])', 'setFactDecisions({})', 'setUsedFacts({})', 'setAcceptedSuggestionIds([])', "setReviewedText('')", 'setImportResult(null)',
     'setProviderResult(null)', "setLastLookupAddress('')", 'importApplied.current = {}', 'setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }))']) {
@@ -225,8 +231,9 @@ test('Add Home: every Find decides isolation first; a different property is a fr
   }
   // The session's cache, request count and cooldown are not the property's: they stay.
   for (const kept of ['lookupCache', 'networkLookups', 'cooldownUntil']) assert.ok(!fresh.includes(kept), kept);
-  // The question: Start fresh replays the same find, confirmed; Keep changes nothing.
-  assert.match(modal, /const confirmSwitch = \(\) => \{ const input = pendingSwitch\?\.input; setPendingSwitch\(null\); if \(input\) handleFind\(input, \{ confirmed: true \}\); \};/);
+  // The question: Bring them along / Start fresh replay the same find, confirmed; Keep changes nothing.
+  assert.match(modal, /const confirmSwitch = \(\{ keep = false \} = \{\}\) => \{ const input = pendingSwitch\?\.input; setPendingSwitch\(null\); if \(input\) handleFind\(input, \{ confirmed: true, keep \}\); \};/);
+  assert.match(modal, /onBringAlong=\{\(\) => confirmSwitch\(\{ keep: true \}\)\} onStartFresh=\{\(\) => confirmSwitch\(\)\}/);
   assert.match(modal, /const keepCurrentProperty = \(\) => \{ setPendingSwitch\(null\); setFindInput\(form\.listingUrl \|\| form\.address\); \};/);
   assert.match(modal, /onClick=\{\(\) => handleFind\(\)\}/, 'the button never passes its click event as the input');
 });

@@ -1,0 +1,62 @@
+[
+  {
+    "step": "[desktop-1440] 1. A → B → Save: B’s row has only B; reopening B shows none of A",
+    "ok": true,
+    "ms": 6548
+  },
+  {
+    "step": "[desktop-1440] 2. A + photo + pasted text → B: asked; Bring them along keeps the photo (named), drops A’s pasted facts; Save",
+    "ok": true,
+    "ms": 2694
+  },
+  {
+    "step": "[desktop-1440] 3. slow A, Enter manually, B typed before A answers: A’s late answer is dropped; Save → only B’s address",
+    "ok": true,
+    "ms": 7585
+  },
+  {
+    "step": "[desktop-1440] 4. A → B whose lookup fails → Save by hand: B’s address only",
+    "ok": true,
+    "ms": 2543
+  },
+  {
+    "step": "[desktop-1440] 5. slow A, Add Home closed and reopened, B looked up: A never shows; Save → only B",
+    "ok": true,
+    "ms": 7654
+  },
+  {
+    "step": "[desktop-1440] 6. apartment editor: address changed after the lookup → Save held; Remove details / Keep them and save",
+    "ok": true,
+    "ms": 6823
+  },
+  {
+    "step": "[iphone-390] 1. A → B → Save: B’s row has only B; reopening B shows none of A",
+    "ok": true,
+    "ms": 7069
+  },
+  {
+    "step": "[iphone-390] 2. A + photo + pasted text → B: asked; Bring them along keeps the photo (named), drops A’s pasted facts; Save",
+    "ok": true,
+    "ms": 2947
+  },
+  {
+    "step": "[iphone-390] 3. slow A, Enter manually, B typed before A answers: A’s late answer is dropped; Save → only B’s address",
+    "ok": true,
+    "ms": 8087
+  },
+  {
+    "step": "[iphone-390] 4. A → B whose lookup fails → Save by hand: B’s address only",
+    "ok": true,
+    "ms": 2586
+  },
+  {
+    "step": "[iphone-390] 5. slow A, Add Home closed and reopened, B looked up: A never shows; Save → only B",
+    "ok": true,
+    "ms": 7854
+  },
+  {
+    "step": "[iphone-390] 6. apartment editor: address changed after the lookup → Save held; Remove details / Keep them and save",
+    "ok": true,
+    "ms": 6273
+  }
+]
