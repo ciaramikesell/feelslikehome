@@ -37,6 +37,7 @@ import {
 import { noteEntries } from '@/lib/homeDisplay';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
 import { withConfirmedSave } from '@/lib/confirmedHomeSaves';
+import { SharedReflections, YourReflection } from '@/components/touring/YourReflection';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const PERSONAL_FIELDS = ['status', 'touredAt', 'isFavorite', 'reaction', 'rejectionReason', 'ratings', 'checks'];
@@ -74,7 +75,12 @@ function SaveState({ status, onRetry, conflict = false }) {
 // property, Home Facts, then Your Match — in a single scroll. Tour Feedback
 // (reactions, notes, the post-tour survey) keeps its own view of the same
 // overlay (?section=tour) so the research flow never turns into a survey.
-export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective = null, realtorContributions = { notes: [], tours: [] }, section = 'facts', returnTo = '/homes' }) {
+// `reflection` (D2): set only when FLH_TOURING_EXPERIENCE and
+// FLH_TOUR_REFLECTIONS are both on for an eligible participant. Then Tour
+// Feedback shows Your reflection, the legacy take (PostTourModal,
+// applyPostTourVerdict) is never offered, and Favorite can only be removed
+// here. Without it, Tour Feedback is exactly as before.
+export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective = null, realtorContributions = { notes: [], tours: [] }, section = 'facts', returnTo = '/homes', reflection = null }) {
   const router = useRouter();
   const guidedPriorities = useFeatureFlag('guidedPriorities');
   const workspace = useHomesWorkspace();
@@ -513,9 +519,15 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
           <TourFeedback
             home={home} match={match} vocabulary={vocabulary} isCollaborative={isCollaborative} coBuyerPerspective={coBuyerPerspective}
             saveError={autosave.status === 'error' ? 'Couldn’t save that change. Try again.' : ''} onRetry={autosave.retry}
-            onRecordTake={() => setReflecting(true)}
+            onRecordTake={reflection ? null : () => setReflecting(true)}
             onToggleWantToTour={() => autosave.savePersonal({ status: home.status === 'Want to Tour' ? 'Saved' : 'Want to Tour' })}
-            onToggleFavorite={() => applyChange({ ...home, ...toggleFavorite(home) })}
+            onToggleFavorite={reflection ? null : () => applyChange({ ...home, ...toggleFavorite(home) })}
+            onRemoveFavorite={() => { if (homeRef.current.isFavorite) autosave.savePersonal({ isFavorite: false }); }}
+            reflectionsOn={Boolean(reflection)}
+            reflectionSlot={reflection && <>
+              <YourReflection home={home} initialRecord={reflection.record} available={reflection.available} renderId={reflection.renderId} userId={userId} searchId={reflection.searchId} partner={reflection.partner} />
+              {reflection.partner && <SharedReflections searchId={reflection.searchId} homeId={home.id} />}
+            </>}
             onArchive={() => setArchiveTarget(home)}
             onRestore={() => applyChange({ ...home, ...restoreHome(home) })}
             onSaveNotes={(draft) => applyAndConfirm({ ...homeRef.current, ...draft })} notesEditorKey={notesEditorKey}
@@ -536,7 +548,7 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
           {home.listingUrl && <li><a href={home.listingUrl} target="_blank" rel="noreferrer" onClick={() => setMenuOpen(false)}><ArrowUpRight size={18} aria-hidden="true" /><span>View original listing<span className="sr-only"> (opens in a new tab)</span></span></a></li>}
         </ul>
       </Sheet>}
-      {reflecting && <PostTourModal home={home} priorities={priorities} isCollaborative={isCollaborative} onVerdict={(current, verdict, patch) => applyAndConfirm(applyPostTourVerdict(current, verdict, patch))} onClose={() => setReflecting(false)} />}
+      {reflecting && !reflection && <PostTourModal home={home} priorities={priorities} isCollaborative={isCollaborative} onVerdict={(current, verdict, patch) => applyAndConfirm(applyPostTourVerdict(current, verdict, patch))} onClose={() => setReflecting(false)} />}
       {archiveTarget && <ArchiveConfirmModal home={archiveTarget} onCancel={() => setArchiveTarget(null)} onConfirm={(reason) => { applyChange(archiveHome(homeRef.current, reason)); setArchiveTarget(null); }} />}
       {/* Apartments and rentals keep the full editor for the details Home Facts doesn't cover. */}
       {fullEditor && <HomeModal presentation="detail-panel" initial={home} priorities={priorities} sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} userId={userId}

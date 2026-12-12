@@ -29,6 +29,14 @@ by this package. The migration is **written and tested, not applied**.
 
 ## 2. Flag and eligibility
 
+> **D2 (Post-Tour Reflections)** adds a second flag, `FLH_TOUR_REFLECTIONS`,
+> that only takes effect together with this one
+> (`tourReflectionsEnabled() = touringExperienceEnabled() && FLH_TOUR_REFLECTIONS`).
+> With `FLH_TOUR_REFLECTIONS` unset, everything in this document — the released
+> D1 experience — is exactly what runs. See
+> [d2-implementation.md §2](d2-implementation.md#2-flags) for the four
+> combinations.
+
 - **Flag off** (the default): no touring module is reached at runtime, no
   touring query runs, and every page renders exactly as before — the `/tour`
   union list, `/favorites`, `/archive`, the Want to Tour chip, the card badge,

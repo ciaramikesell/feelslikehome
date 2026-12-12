@@ -4,10 +4,11 @@
 // before any query, so existing journeys never touch the touring table.
 // Eligible: Home to Buy searches, for the owner and co-buyers. Renters,
 // Realtors and anything unrecognised keep today's behavior.
-import { touringExperienceEnabled } from '@/lib/featureFlags';
+import { tourReflectionsEnabled, touringExperienceEnabled } from '@/lib/featureFlags';
 import { isArchivedHome, isTourStarted, isWantToTourHome, touringEligible } from '@/lib/touringLifecycle';
-import { loadTourRecords } from '@/lib/supabase/tourReflections';
-import { resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { loadTourRecord, loadTourRecords } from '@/lib/supabase/tourReflections';
+import { getSearchParticipantIds, resolveCollaboratorSearchContext, resolvePriorities } from '@/lib/supabase/collaboration';
+import { boardTourRecord } from '@/lib/touringLifecycle';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 
 export async function resolveTouringAccess(supabase, { userId, search, isOwner, priorities }) {
@@ -21,7 +22,25 @@ export async function resolveTouringAccess(supabase, { userId, search, isOwner, 
   if (role !== 'owner' && role !== 'co_buyer') return null;
   const searchType = await resolveTouringSearchType(supabase, search, role, priorities);
   if (!touringEligible({ flagOn: true, searchType, role })) return null;
-  return { role, searchId: search.id };
+  // reflections (D2): FLH_TOUR_REFLECTIONS as well. False keeps the released
+  // D1 experience exactly; tourReflectionsEnabled() is false whenever the
+  // touring flag is off, so Reflections alone exposes nothing.
+  return { role, searchId: search.id, reflections: tourReflectionsEnabled() };
+}
+
+// The one person this participant can share a reflection with (D2, spec §6):
+// the other current decision-maker of the search — the co-buyer for the
+// owner, the owner for a co-buyer. Realtors are never candidates
+// (getSearchParticipantIds reads owner + co_buyer only). With no co-buyer, or
+// anything unexpected, there is nobody to share with and the controls are
+// absent. The database guard enforces the same rule on every write.
+export async function resolveReflectionPartner(supabase, search, userId) {
+  if (!search?.id || !userId) return null;
+  const ids = await getSearchParticipantIds(supabase, search).catch(() => null);
+  const others = [...new Set((ids || []).filter((id) => id && id !== userId))];
+  if (others.length !== 1) return null;
+  const context = await resolveCollaboratorSearchContext(supabase, search).catch(() => null);
+  return { userId: others[0], displayName: context?.displayName || (others[0] === search.user_id ? 'the owner' : 'your co-buyer') };
 }
 
 // The search's intent, read the way the Home Profile reads it: the caller's
@@ -40,16 +59,16 @@ async function resolveTouringSearchType(supabase, search, role, priorities) {
 // component. If the touring migration is not applied yet (or the read fails),
 // the board still works: filters and strips read home_member_state, and no
 // home shows "Touring today".
-export async function loadBoardTourRecords(supabase, userId, homeIds) {
+// `reflections` (D2) adds the caller's own feeling and a short excerpt of
+// their own notes, for the Favorite strip. Off, the records are exactly D1's.
+export async function loadBoardTourRecords(supabase, userId, homeIds, { reflections = false } = {}) {
   try {
     const records = await loadTourRecords(supabase, userId, homeIds);
     // renderId: a fresh id per server render, so the board can tell a fresh
     // render from one replayed by Back / Forward (src/lib/tourRecordSync.js).
-    return { available: true, renderId: globalThis.crypto.randomUUID(), records: Object.fromEntries([...records].map(([homeId, record]) => [homeId, {
-      tourStartedAt: record.tourStartedAt, reflectedAt: record.reflectedAt, revision: record.revision,
-    }])) };
+    return { available: true, reflections, renderId: globalThis.crypto.randomUUID(), records: Object.fromEntries([...records].map(([homeId, record]) => [homeId, boardTourRecord(record, { reflections })])) };
   } catch {
-    return { available: false, renderId: globalThis.crypto.randomUUID(), records: {} };
+    return { available: false, reflections, renderId: globalThis.crypto.randomUUID(), records: {} };
   }
 }
 
@@ -68,4 +87,20 @@ export async function loadProfileVisits(supabase, { userId, searchId, priorities
     photoUrl: home.photoUrl || null,
     summary: isTourStarted(home, records[home.id]) ? 'Touring today' : buildSummary(home, priorities),
   }));
+}
+
+// The home overlay's Tour Feedback (D2): the caller's own reflection, who
+// they can share it with, and a renderId for Back / Forward. null unless both
+// flags are on and the caller is an eligible Home to Buy decision-maker —
+// then Tour Feedback is exactly as before (no touring read at all).
+export async function loadHomeReflection(supabase, { userId, search, isOwner, homeId }) {
+  if (!tourReflectionsEnabled() || !search?.id || !userId || !homeId) return null;
+  const priorities = await resolvePriorities(supabase, search, userId).catch(() => null);
+  const access = await resolveTouringAccess(supabase, { userId, search, isOwner, priorities });
+  if (!access?.reflections) return null;
+  const [recordState, partner] = await Promise.all([
+    loadTourRecord(supabase, userId, homeId).then((record) => ({ record, available: true })).catch(() => ({ record: null, available: false })),
+    resolveReflectionPartner(supabase, search, userId).catch(() => null),
+  ]);
+  return { ...recordState, partner, searchId: search.id, renderId: globalThis.crypto.randomUUID() };
 }

@@ -47,7 +47,10 @@ export function isUncertainFailure(error) {
 function toTourError(error) {
   if (error?.code === '42501') return new TourReflectionError('forbidden', 'This home is no longer available to you.', { cause: error });
   if (String(error?.message || '').includes(TOUR_HOME_ARCHIVED)) return new TourReflectionError('archived', 'This home is in your Archived list.', { cause: error });
-  if (error?.code === '40001') return new TourReflectionError('conflict', 'This changed somewhere else.', { cause: error });
+  // The guard's conflict is matched by its message as well as SQLSTATE 40001,
+  // so a later errcode change (40001 is retried without limit by PostgREST —
+  // docs/touring-experience/d2-implementation.md) needs no client change.
+  if (error?.code === '40001' || String(error?.message || '').includes(REFLECTION_CONFLICT)) return new TourReflectionError('conflict', 'This changed somewhere else.', { cause: error });
   return new TourReflectionError('uncertain', 'We couldn’t confirm that. Check your connection and try again.', { cause: error, retryable: isUncertainFailure(error) });
 }
 

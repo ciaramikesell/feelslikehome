@@ -45,7 +45,8 @@ export default async function HomesLayout({ children }) {
     // unless the flag is on and this is a Home to Buy owner or co-buyer, in
     // which case the board gets its personal views and card strips.
     const touringAccess = await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities });
-    const touring = touringAccess ? await loadBoardTourRecords(supabase, user.id, homes.map((home) => home.id)) : null;
+    // Reflections (FLH_TOUR_REFLECTIONS, D2) add the feeling and an excerpt.
+    const touring = touringAccess ? await loadBoardTourRecords(supabase, user.id, homes.map((home) => home.id), { reflections: touringAccess.reflections }) : null;
     const outstandingSuggestions = suggestions.filter((item) => item.status === 'pending' && !item.dispositions.some((row) => row.userId === user.id));
 
     return (

@@ -6,6 +6,7 @@ import {
   getHomesForUser, resolveActiveSearch, resolveCoBuyerComparePerspectives,
   deriveWantToTourState, getParticipantStatusesForHomes, getRealtorContributions,
 } from '@/lib/supabase/collaboration';
+import { loadHomeReflection } from '@/lib/supabase/touringAccess';
 
 // The home overlay over My Homes (the (board) layout). A real route, so Back,
 // Forward, reload and shared links all reopen it. My Homes' own data
@@ -27,20 +28,24 @@ export default async function HomeOverlayPage({ params, searchParams }) {
   return withAuthRecovery(async () => {
     const supabase = await createClient();
     const user = await requireUser(supabase);
-    const { search } = await resolveActiveSearch(supabase, user.id);
+    const { search, isOwner } = await resolveActiveSearch(supabase, user.id);
 
     // Constrained to the active search and subject to normal RLS: a guessed id
     // from another search has no overlay.
     const [home] = await getHomesForUser(supabase, user.id, search.id, { homeId });
     if (!home) notFound();
 
-    const [perspectives, participantStates, realtorContributions] = await Promise.all([
+    // reflection: null unless FLH_TOURING_EXPERIENCE and FLH_TOUR_REFLECTIONS
+    // are both on for an eligible participant (D2); then Tour Feedback shows
+    // Your reflection instead of the legacy take.
+    const [perspectives, participantStates, realtorContributions, reflection] = await Promise.all([
       resolveCoBuyerComparePerspectives(supabase, search, [home.id]),
       getParticipantStatusesForHomes(supabase, search, [home]),
       getRealtorContributions(supabase, search.id, home.id),
+      loadHomeReflection(supabase, { userId: user.id, search, isOwner, homeId: home.id }),
     ]);
     const signal = participantStates.get(home.id);
     const lifecycleSignals = deriveWantToTourState(home, signal?.coBuyerWantsToTour ? [{ status: 'Want to Tour' }] : []);
-    return <HomeOverlay key={home.id} serverHome={{ ...home, ...lifecycleSignals }} coBuyerPerspective={perspectives.get(home.id) || null} realtorContributions={realtorContributions} section={section} returnTo={from ? `/${from}` : '/homes'} />;
+    return <HomeOverlay key={home.id} serverHome={{ ...home, ...lifecycleSignals }} coBuyerPerspective={perspectives.get(home.id) || null} realtorContributions={realtorContributions} section={section} returnTo={from ? `/${from}` : '/homes'} reflection={reflection} />;
   });
 }
