@@ -419,12 +419,12 @@ dbTest('sharing compare-and-swap is enforced in the database: missing or stale r
   await reflect(p.owner, home, 0, 'home', 'n');
   const record = await loadTourRecord(as(p.owner), p.owner, home);
   const noRevision = await as(p.owner).from('home_tour_reflections').update({ share_feeling: true, shared_with_user_id: p.coBuyer }).eq('id', record.id);
-  assert.equal(noRevision.error.code, '40001');
+  assert.equal(noRevision.error.code, 'PT409', 'non-retryable conflict (D1 guard hotfix)');
   assert.match(noRevision.error.message, /FLH_REFLECTION_CONFLICT/);
   const stale = await as(p.owner).from('home_tour_reflections').update({ share_feeling: true, shared_with_user_id: p.coBuyer, revision: record.revision }).eq('id', record.id);
-  assert.equal(stale.error.code, '40001');
+  assert.equal(stale.error.code, 'PT409');
   const jump = await as(p.owner).from('home_tour_reflections').update({ share_feeling: true, shared_with_user_id: p.coBuyer, revision: record.revision + 5 }).eq('id', record.id);
-  assert.equal(jump.error.code, '40001');
+  assert.equal(jump.error.code, 'PT409');
   assert.equal(row(home, p.owner).share_feeling, false);
 
   // A stale writer through the app path gets a conflict with the current row.
@@ -451,7 +451,7 @@ dbTest('concurrent-edit regression: two sessions share at the same revision — 
   ]);
   assert.equal(a.ok, true, a.error);
   assert.equal(b.ok, false);
-  assert.equal(b.code, '40001');
+  assert.equal(b.code, 'PT409');
   let stored = row(home, p.owner);
   assert.deepEqual([stored.share_feeling, stored.share_notes, stored.revision], [true, false, revision + 1], 'A’s values and revision intact');
 

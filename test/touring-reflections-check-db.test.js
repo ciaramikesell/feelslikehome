@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON, POST_SNAPSHOT_MIGRATIONS } from './support/supabaseDb.mjs';
 
 const MIGRATION = 'supabase/migrations/2026-12-11-home-tour-reflections.sql';
+const GUARD_HOTFIX = 'supabase/migrations/2026-12-12-home-tour-reflections-guard-conflict-errcode.sql';
 const CHECK_SQL = readFileSync(new URL('../supabase/home-tour-reflections-check.sql', import.meta.url), 'utf8');
 const CHECK = CHECK_SQL.replace(/;\s*$/, '');
 const ROLLBACK = readFileSync(new URL('../docs/touring-experience/d1-implementation.md', import.meta.url), 'utf8')
@@ -19,7 +20,8 @@ const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SK
 let db;
 before(() => {
   if (!DB_TESTS_ENABLED) return;
-  db = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  // The pre-D1 baseline: neither D1 nor its guard hotfix (which requires D1).
+  db = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION && step.file !== GUARD_HOTFIX) });
 });
 after(() => db?.drop());
 
