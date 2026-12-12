@@ -47,3 +47,14 @@ export function homeDiscoveryV9Enabled(env = process.env) {
 export function touringExperienceEnabled(env = process.env) {
   return isFlagOn(env.FLH_TOURING_EXPERIENCE);
 }
+
+//   FLH_TOUR_REFLECTIONS=on  Touring Experience D2: post-tour reflections
+//                        (docs/touring-experience/d2-implementation.md).
+//                        Requires FLH_TOURING_EXPERIENCE as well: Reflections
+//                        on with Touring off exposes nothing. Touring on with
+//                        Reflections off is the released D1 experience,
+//                        unchanged. Off by default; keep it off in Production
+//                        until the founder approves activation.
+export function tourReflectionsEnabled(env = process.env) {
+  return touringExperienceEnabled(env) && isFlagOn(env.FLH_TOUR_REFLECTIONS);
+}

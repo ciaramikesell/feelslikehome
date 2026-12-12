@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { loadTourRecords } from '@/lib/supabase/tourReflections';
+import { boardTourRecord } from '@/lib/touringLifecycle';
 import {
   applyDatabaseRead, applyLocalRecord, applyServerSnapshot, beginTourRead, createTabLedger, createTourRecordState, isNewerRecord,
   isReplayedRender, nextTourSequence, noteDatabaseRead, noteLearnedRecord, revisionOf, visibleTourRecords, withTabKnowledge,
@@ -37,17 +38,61 @@ import {
 export { isNewerRecord, isReplayedRender };
 const CHANNEL = 'flh-tour-records';
 
-export function broadcastTourRecord(userId, homeId, record) {
+// D1 views send the three D1 fields. A reflection view (D2) also sends the
+// author's own feeling, notes and sharing so their other open views show the
+// same row; it is the same person's data, between tabs of one browser, held in
+// memory only and dropped when the user or search changes (enterLedgerScope).
+export function broadcastTourRecord(userId, homeId, record, { reflection = false } = {}) {
   if (!userId || !homeId || !record || typeof BroadcastChannel === 'undefined') return;
   const channel = new BroadcastChannel(CHANNEL);
-  channel.postMessage({ userId, homeId, record: { tourStartedAt: record.tourStartedAt ?? null, reflectedAt: record.reflectedAt ?? null, revision: revisionOf(record) } });
+  const base = { tourStartedAt: record.tourStartedAt ?? null, reflectedAt: record.reflectedAt ?? null, revision: revisionOf(record) };
+  channel.postMessage({ userId, homeId, record: reflection ? { ...base, ...reflectionFields(record) } : base });
   channel.close();
+}
+const reflectionFields = (record) => ({
+  id: record.id ?? null, homeId: record.homeId ?? null, feeling: record.feeling ?? null, notes: record.notes ?? '',
+  reflectionUpdatedAt: record.reflectionUpdatedAt ?? null, sharedWithUserId: record.sharedWithUserId ?? null,
+  shareFeeling: Boolean(record.shareFeeling), shareNotes: Boolean(record.shareNotes),
+});
+
+// The caller's own home_member_state after a reflection, an answer or an
+// archive (D2): other tabs put it over their copy only when it is newer
+// (src/lib/confirmedHomeSaves.js orders by the row's own updated_at).
+const PERSONAL_CHANNEL = 'flh-tour-personal';
+export function broadcastPersonalState(userId, searchId, home) {
+  if (!userId || !searchId || !home?.id || !home.personalUpdatedAt || typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel(PERSONAL_CHANNEL);
+  channel.postMessage({ userId, searchId, home });
+  channel.close();
+}
+export function usePersonalStateBroadcasts(enabled, userId, searchId, onHome) {
+  const handler = useRef(onHome);
+  handler.current = onHome;
+  useEffect(() => {
+    if (!enabled || !userId || !searchId || typeof BroadcastChannel === 'undefined') return undefined;
+    const channel = new BroadcastChannel(PERSONAL_CHANNEL);
+    channel.onmessage = (event) => {
+      const message = event.data || {};
+      if (message.userId === userId && message.searchId === searchId && message.home?.id) handler.current(message.home);
+    };
+    return () => channel.close();
+  }, [enabled, userId, searchId]);
 }
 
 // One tab-wide memory and one channel listener per tab (created on first use,
 // alive while the page is): broadcasts are noted even while no touring view is
 // mounted, so the next view starts from them.
 const tabLedger = createTabLedger();
+// Whose knowledge the ledger holds (`userId|searchId`). A view of another
+// user or search empties it first, so nothing — a tour time, a feeling, a
+// note — carries over a sign-in or search switch.
+let ledgerScope = null;
+function enterLedgerScope(scope) {
+  if (!scope || scope === ledgerScope) return;
+  tabLedger.clear();
+  ledgerScope = scope;
+}
+export const currentLedgerScope = () => ledgerScope;
 const tabListeners = new Set();
 let tabChannel = null;
 function listenForTourRecords() {
@@ -56,6 +101,7 @@ function listenForTourRecords() {
   tabChannel.onmessage = (event) => {
     const { userId, homeId, record } = event.data || {};
     if (!userId || !homeId || !record) return;
+    if (ledgerScope && !ledgerScope.startsWith(`${userId}|`)) return; // another user's tab
     noteLearnedRecord(tabLedger, userId, homeId, record, nextTourSequence());
     for (const listener of tabListeners) listener(userId, homeId, record);
   };
@@ -93,7 +139,9 @@ function useReplayReconcile(renderId, reconcile) {
 //   available  whether the server could read the table (no re-read if not)
 //   load       (client, homeIds) => Promise<Map<homeId, record>>
 // Returns { records, applyLocal(homeId, record) }.
-export function useTourRecordState({ context, userId, snapshot, renderId, available, homeIds, load, client = null }) {
+//   scope      `${userId}|${searchId}`: the tab ledger is emptied when it changes
+export function useTourRecordState({ context, userId, snapshot, renderId, available, homeIds, load, client = null, scope = null }) {
+  if (context && scope) enterLedgerScope(scope);
   const [state, setState] = useState(() => (context
     ? withTabKnowledge(createTourRecordState(context, snapshot, nextTourSequence()), tabLedger, userId, homeIds)
     : null));
@@ -130,17 +178,23 @@ export function useTourRecordState({ context, userId, snapshot, renderId, availa
   return { records, applyLocal };
 }
 
-const boardRecord = (record) => ({ tourStartedAt: record.tourStartedAt ?? null, reflectedAt: record.reflectedAt ?? null, revision: revisionOf(record) });
-
-// Saved Homes: { [homeId]: { tourStartedAt, reflectedAt, revision } } | null.
+// Saved Homes: { [homeId]: { tourStartedAt, reflectedAt, revision } } | null;
+// with reflections (D2) also { feeling, excerpt } — never the full notes.
 export function useTourRecords(touring, userId, searchId, homeIds) {
+  const reflections = Boolean(touring?.reflections);
   const load = useCallback(async (client, scope) => {
     const fresh = await loadTourRecords(client, userId, scope);
-    return new Map([...fresh].map(([homeId, record]) => [homeId, boardRecord(record)]));
-  }, [userId]);
+    // With reflections the tab ledger keeps the full row (a reflection view
+    // may start from it); the board trims it below for display.
+    if (reflections) return fresh;
+    return new Map([...fresh].map(([homeId, record]) => [homeId, boardTourRecord(record, { reflections })]));
+  }, [userId, reflections]);
   const { records } = useTourRecordState({
     context: touring && userId && searchId ? `${userId}|${searchId}` : null,
     userId, snapshot: touring?.records ?? null, renderId: touring?.renderId, available: touring?.available, homeIds, load,
+    scope: touring && userId && searchId ? `${userId}|${searchId}` : null,
   });
-  return records;
+  // A broadcast or ledger record can carry full notes (D2 reflection views);
+  // the board keeps only its own shape.
+  return useMemo(() => (records ? Object.fromEntries(Object.entries(records).map(([homeId, record]) => [homeId, boardTourRecord(record, { reflections })])) : records), [records, reflections]);
 }

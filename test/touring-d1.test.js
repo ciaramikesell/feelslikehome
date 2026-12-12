@@ -279,7 +279,11 @@ test('flag off: no touring query runs and every page keeps its current behavior'
 });
 
 test('D1 boundary: no reflection route, reflection writes or notifications in the client', () => {
-  assert.ok(!existsSync(new URL('src/app/(app)/tour/[homeId]/reflect', ROOT)), 'no reflection route');
+  // The D2 reflection route exists but is a 404 unless FLH_TOUR_REFLECTIONS is
+  // on as well, so with Reflections off D1 still has no reflection route.
+  const reflectRoute = read('src/app/(app)/tour/[homeId]/reflect/page.js');
+  assert.match(reflectRoute, /if \(!tourReflectionsEnabled\(\)\) notFound\(\);/);
+  assert.ok(reflectRoute.indexOf('notFound()') < reflectRoute.indexOf('createClient()'), 'nothing runs before the flag check');
   const files = ['src/components/touring/BeforeYourVisit.jsx', 'src/components/touring/TourStatusStrip.jsx', 'src/components/touring/SavedHomesFilters.jsx', 'src/components/touring/ProfileVisitSection.jsx', 'src/lib/tourStartFlow.js'];
   for (const path of files) {
     const source = read(path);
@@ -328,7 +332,7 @@ test('freshness: no polling, no stored copy; one re-read only for a replay; writ
   const page = read('src/app/(app)/tour/[homeId]/page.js');
   assert.match(page, /userId=\{user\.id\} renderId=\{globalThis\.crypto\.randomUUID\(\)\}/);
   const visit = read('src/components/touring/BeforeYourVisit.jsx');
-  assert.match(visit, /if \(outcome\.record\) broadcastTourRecord\(userId, home\.id, outcome\.record\);/);
+  assert.match(visit, /if \(outcome\.record\) broadcastTourRecord\(userId, home\.id, outcome\.record, \{ reflection: reflections \}\);/);
   assert.doesNotMatch(visit, /router\.refresh/);
   const board = read('src/components/HomesBoard.jsx');
   assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, searchId, tourHomeIds\)/);

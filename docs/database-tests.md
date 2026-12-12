@@ -33,6 +33,8 @@ FLH_TEST_PGHOST=$HOME/flh-test FLH_TEST_PGPORT=54329 npm test
 | `FLH_TEST_PGPORT` | Port | psql default |
 | `FLH_TEST_PGUSER` | Superuser | `postgres` |
 | `FLH_TEST_PGDATABASE` | Maintenance DB used to create/drop test DBs | `postgres` |
+| `FLH_TEST_POSTGREST_BIN` | A PostgREST binary (tested with 12.2.3). Enables `test/touring-d2-postgrest-db.test.js`, which puts a real PostgREST in front of the test database and drives it with `@supabase/postgrest-js` and signed JWTs. Needs `FLH_TEST_PGHOST` reachable over TCP without a password for a new `authenticator` role. | unset (skip) |
+| `FLH_TEST_POSTGREST_RETRY_PROBE` | With the PostgREST audit: also run the probe that reproduces the unbounded `40001` retry (leaves that PostgREST spinning until the file ends). | unset (skip) |
 
 Each test file creates its own `flh_test_<pid>_<time>` database and drops it.
 

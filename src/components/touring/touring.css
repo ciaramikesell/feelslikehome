@@ -4,7 +4,7 @@
  * property on those classes (never :root), so loading this file cannot change
  * an existing screen. Palette: Neighborhood Desk (approved).
  */
-.tx, .tx-filters, .tx-strip, .tx-profile-visit {
+.tx, .tx-filters, .tx-strip, .tx-profile-visit, .tx-embedded {
   --tx-cream: #FAF5EA;
   --tx-forest: #183F33;
   --tx-forest-hover: #0F2E25;
@@ -170,3 +170,98 @@
 .tx-profile-visit-text strong { display: block; font-weight: 600; font-size: 15px; color: var(--tx-forest); overflow-wrap: anywhere; }
 .tx-profile-visit-text span { display: block; font-size: 13px; color: var(--tx-muted); }
 .tx-profile-visit a > svg { flex: none; color: var(--tx-forest); }
+
+/* ======================================================= D2 reflections ==
+ * Post-tour reflection (TourReflectionFlow), Your reflection and shared
+ * reflections (home detail) and the Favorite strip excerpt. Same scoping:
+ * every rule starts at a .tx-* class.
+ */
+.tx-strip-excerpt { flex-basis: 100%; margin: 0 0 4px; font-size: 13px; font-style: italic; color: var(--tx-ink); overflow-wrap: anywhere; }
+
+/* Feeling: three large choices; the selected one has a filled check mark and
+ * a heavier border, so the state never depends on color alone. */
+.tx-feelings { margin: 24px 0 0; padding: 0; border: 0; display: grid; gap: 10px; }
+.tx-feeling {
+  position: relative; display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 14px 16px;
+  border: 1px solid var(--tx-border); border-radius: 6px; background: var(--tx-paper); color: var(--tx-ink); cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.tx-feeling input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tx-feeling:hover { border-color: var(--tx-forest); }
+.tx-feeling:has(input:focus-visible) { outline: 3px solid var(--tx-forest); outline-offset: 2px; }
+.tx-feeling.is-selected { border: 2px solid var(--tx-forest); padding: 13px 15px; background: var(--tx-honey-soft); }
+.tx-feeling-mark {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border-radius: 50%; border: 2px solid var(--tx-border); background: var(--tx-paper); color: var(--tx-cream);
+}
+.tx-feeling.is-selected .tx-feeling-mark { border-color: var(--tx-forest); background: var(--tx-forest); }
+.tx-feeling-text { font-family: var(--tx-font-display); font-weight: 600; font-size: 18px; line-height: 1.25; color: var(--tx-forest); }
+.tx-feeling:has(input:disabled) { cursor: progress; opacity: .8; }
+.tx-field { margin-top: 26px; }
+.tx-field-label { display: block; font-weight: 600; font-size: 15px; color: var(--tx-forest); }
+.tx-field-label span { font-weight: 500; color: var(--tx-muted); font-size: 13.5px; margin-left: 4px; }
+.tx-textarea {
+  display: block; width: 100%; margin-top: 8px; min-height: 132px; padding: 12px 14px; resize: vertical;
+  border: 1px solid var(--tx-border); border-radius: 6px; background: var(--tx-paper); color: var(--tx-ink);
+  font: 400 16px/1.5 var(--tx-font-body);
+}
+.tx-textarea:focus-visible { outline: 3px solid var(--tx-forest); outline-offset: 1px; }
+.tx-textarea[aria-invalid='true'] { border-color: var(--tx-tomato); }
+.tx-field-hint { margin: 8px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--tx-muted); }
+.tx-field-error { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--tx-tomato); }
+.tx-saved-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
+.tx-saved-version { margin-top: 18px; padding: 14px 16px; border-radius: 6px; border: 1px solid var(--tx-line); background: var(--tx-paper); }
+.tx-saved-feeling { margin: 6px 0 0; font-family: var(--tx-font-display); font-weight: 600; font-size: 17px; color: var(--tx-forest); }
+.tx-saved-notes { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tx-ink); }
+.tx-saved-notes.is-empty { color: var(--tx-muted); font-style: italic; }
+
+/* Optional answers: one row per still-unknown priority; Yes / No / Unsure. */
+.tx-answers { list-style: none; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--tx-line); }
+.tx-answers > li { padding: 14px 0; border-bottom: 1px solid var(--tx-line); }
+.tx-answer { margin: 0; padding: 0; border: 0; min-width: 0; }
+.tx-answer legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0; }
+.tx-answer-label { font-family: var(--tx-font-display); font-weight: 600; font-size: 17px; line-height: 1.25; color: var(--tx-forest); overflow-wrap: anywhere; }
+.tx-tier { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--tx-powder); color: var(--tx-forest); }
+.tx-tier.is-must { background: var(--tx-honey); color: var(--tx-ink); }
+.tx-answer-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.tx-answer-option { position: relative; display: block; }
+.tx-answer-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tx-answer-option span {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px;
+  border: 1px solid var(--tx-border); border-radius: 4px; background: var(--tx-paper); color: var(--tx-ink); font-weight: 600; font-size: 15px;
+}
+.tx-answer-option.is-selected span { border: 2px solid var(--tx-forest); background: var(--tx-honey-soft); color: var(--tx-forest); }
+.tx-answer-option:has(input:focus-visible) span { outline: 3px solid var(--tx-forest); outline-offset: 2px; }
+.tx-answer:disabled .tx-answer-option span { opacity: .7; }
+
+/* Outcomes */
+.tx-outcome-note { display: inline-flex; margin: 14px 0 0; padding: 4px 10px; border-radius: 999px; background: var(--tx-paper); border: 1px solid var(--tx-line); font-size: 13.5px; font-weight: 600; color: var(--tx-ink); }
+.tx-archive-offer { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--tx-line); }
+.tx-archive-offer .tx-actions { margin-top: 14px; }
+
+/* Home detail: Your reflection and Shared with you. */
+.tx-embedded { font-family: var(--tx-font-body); color: var(--tx-ink); }
+.tx-reflection { margin: 0 0 18px; padding: 18px; border-radius: 6px; background: var(--tx-cream); border: 1px solid var(--tx-line); }
+.tx-reflection h2, .tx-reflection h3 { margin: 0; font-family: var(--tx-font-display); font-weight: 600; color: var(--tx-forest); }
+.tx-reflection h2 { font-size: 21px; line-height: 1.2; }
+.tx-reflection h3 { font-size: 16px; }
+.tx-reflection-meta { margin: 4px 0 0; font-size: 13px; color: var(--tx-muted); }
+.tx-reflection-feeling { margin: 12px 0 0; font-family: var(--tx-font-display); font-weight: 600; font-size: 19px; line-height: 1.25; color: var(--tx-forest); }
+.tx-reflection-notes { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.tx-reflection-privacy { margin: 8px 0 0; font-size: 13.5px; color: var(--tx-muted); }
+.tx-reflection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+.tx-reflection .tx-button { min-height: 44px; font-size: 15px; }
+.tx-reflection .tx-button.is-primary { background: var(--tx-forest); color: var(--tx-cream); }
+.tx-reflection .tx-button.is-secondary { background: transparent; color: var(--tx-forest); }
+.tx-reflection .tx-text-button:focus-visible, .tx-reflection .tx-button:focus-visible { outline: 2px solid var(--tx-forest); outline-offset: 2px; }
+.tx-share { margin: 16px 0 0; padding: 14px 0 0; border: 0; border-top: 1px solid var(--tx-line); min-width: 0; }
+.tx-share legend { padding: 0; font-weight: 700; font-size: 13px; color: var(--tx-forest); }
+.tx-share-option { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-top: 4px; cursor: pointer; font-size: 15px; color: var(--tx-ink); }
+.tx-share-option input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--tx-forest); cursor: pointer; }
+.tx-share-option input:focus-visible { outline: 2px solid var(--tx-forest); outline-offset: 2px; }
+.tx-share-option input:disabled { cursor: progress; }
+.tx-reflection .tx-notice { margin-top: 12px; }
+.tx-shared { margin: 0 0 18px; padding: 16px 18px; border-radius: 6px; background: var(--tx-paper); border: 1px solid var(--tx-line); }
+.tx-shared h3 { margin: 0; font-family: var(--tx-font-display); font-weight: 600; font-size: 16px; color: var(--tx-forest); }
+.tx-shared-by { margin: 2px 0 0; font-size: 13px; color: var(--tx-muted); }
+.tx-favorite-remove { display: inline-flex; align-items: center; gap: 6px; }

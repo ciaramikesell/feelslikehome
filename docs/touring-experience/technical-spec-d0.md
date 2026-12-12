@@ -662,6 +662,8 @@ So an older operation is **never retried as a new write**: once anything else ha
 **Sequencing notes:**
 - D2 adds no schema.
 - Neither package activates `FLH_TOURING_EXPERIENCE`. Activation needs separate founder approval.
+- D2 ships behind its own flag, `FLH_TOUR_REFLECTIONS` (off), which takes effect only with `FLH_TOURING_EXPERIENCE` on. Touring on + Reflections off is the released D1 experience; Reflections alone exposes nothing. Activating it needs separate founder approval ([d2-implementation.md](d2-implementation.md)).
+- Found while implementing D2 (not fixed, reported for approval): the guard's `FLH_REFLECTION_CONFLICT` uses SQLSTATE `40001`, which PostgREST retries without limit. See [d2-implementation.md §8](d2-implementation.md#8-schema-finding-for-separate-approval).
 
 ---
 
