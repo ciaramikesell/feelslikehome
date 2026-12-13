@@ -44,10 +44,16 @@ export function isUncertainFailure(error) {
   return !error.code || /fetch|network|timeout|aborted/i.test(String(error.message || ''));
 }
 
+// The guard's compare-and-swap conflict: SQLSTATE PT409 since the D1 guard
+// hotfix (HTTP 409; PostgREST retried the original 40001 without limit), 40001
+// before it. Both are accepted so the app and the database can be updated in
+// either order.
+export const isReflectionConflict = (error) => error?.code === 'PT409' || error?.code === '40001';
+
 function toTourError(error) {
   if (error?.code === '42501') return new TourReflectionError('forbidden', 'This home is no longer available to you.', { cause: error });
   if (String(error?.message || '').includes(TOUR_HOME_ARCHIVED)) return new TourReflectionError('archived', 'This home is in your Archived list.', { cause: error });
-  if (error?.code === '40001') return new TourReflectionError('conflict', 'This changed somewhere else.', { cause: error });
+  if (isReflectionConflict(error)) return new TourReflectionError('conflict', 'This changed somewhere else.', { cause: error });
   return new TourReflectionError('uncertain', 'We couldn’t confirm that. Check your connection and try again.', { cause: error, retryable: isUncertainFailure(error) });
 }
 
@@ -120,7 +126,7 @@ export async function updateTourSharing(client, userId, record, { shareFeeling, 
   };
   const { data, error } = await client.from('home_tour_reflections').update(patch)
     .eq('id', record.id).eq('revision', expected).select(TOUR_REFLECTION_COLUMNS);
-  if (error && error.code !== '40001') throw toTourError(error);
+  if (error && !isReflectionConflict(error)) throw toTourError(error);
   const updated = !error && firstRow(data);
   if (updated) return { result: TOUR_RESULTS.APPLIED, record: rowToTourRecord(updated) };
   return { result: TOUR_RESULTS.CONFLICT, record: await loadTourRecord(client, userId, record.homeId) };

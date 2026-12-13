@@ -467,7 +467,7 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   // Later migrations belong to other packages (Touring D1 adds home_tour_reflections);
   // none of them touches the Home Profile's table.
   const migrations = readdirSync(new URL('supabase/migrations/', ROOT)).filter((name) => name > '2026-12-10-garage-capacity-match.sql');
-  assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql']);
+  assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql', '2026-12-12-home-tour-reflections-guard-conflict-errcode.sql']);
   for (const name of migrations) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
 });
 
