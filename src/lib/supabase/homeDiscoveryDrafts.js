@@ -47,7 +47,13 @@ export class HomeDiscoveryConflictError extends Error {
   }
 }
 
-const conflictReason = (error) => (error?.code === '40001'
+// The two RPCs' own conflicts, and nothing else: SQLSTATE PT409 (HTTP 409)
+// since 2026-12-13-home-discovery-drafts-conflict-errcode.sql, 40001 before
+// it (PostgREST retried that without limit), so the app works on either
+// side of the migration. Any other error, including any other 409 or 40001,
+// is not a Discovery conflict and is rethrown unchanged.
+const CONFLICT_SQLSTATES = new Set(['PT409', '40001']);
+export const conflictReason = (error) => (CONFLICT_SQLSTATES.has(error?.code)
   ? [DRAFT_CONFLICT, PRIORITIES_CHANGED].find((reason) => String(error.message || '').includes(reason)) || null
   : null);
 

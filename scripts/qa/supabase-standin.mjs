@@ -252,7 +252,8 @@ async function handle(req, res) {
     const result = rpcMatch
       ? rpc(caller?.sub, rpcMatch[1], JSON.parse(raw.toString() || '{}'))
       : sql(caller?.sub, rest(req.method, tableMatch[1], url.searchParams, raw.length ? JSON.parse(raw.toString()) : null, req.headers.prefer || ''));
-    if (result.error) return send(res, ['42501'].includes(result.error.code) ? 403 : 400, result.error);
+    // As PostgREST: PTxyz is HTTP xyz (e.g. PT409 → 409 Conflict).
+    if (result.error) return send(res, /^PT\d{3}$/.test(result.error.code) ? Number(result.error.code.slice(2)) : (['42501'].includes(result.error.code) ? 403 : 400), result.error);
     const single = /vnd\.pgrst\.object/.test(req.headers.accept || '');
     if (single) {
       const rows = Array.isArray(result.data) ? result.data : [result.data];

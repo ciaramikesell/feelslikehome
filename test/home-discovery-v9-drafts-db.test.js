@@ -310,7 +310,7 @@ dbTest('a stale draft is never confirmed, and a My Search edit made meanwhile is
   await savePriorities(as(p.owner), { id: p.search }, p.owner, addCriterion(existingPriorities(), { categoryKey: 'features', label: 'Home office', kind: 'check' }, 'must'));
   // A raw confirmation computed from the old document is refused…
   const stale = await as(p.owner).rpc('confirm_home_discovery_draft', { p_search_id: p.search, p_draft_revision: current.revision, p_confirmation_id: randomUUID(), p_expected_priorities: before, p_priorities: before });
-  assert.equal(stale.error?.code, '40001');
+  assert.equal(stale.error?.code, 'PT409', 'non-retryable conflict (2026-12-13 conflict fix)');
   assert.match(stale.error.message, /home_discovery_priorities_changed/);
   // …and the helper recomputes on top of the latest document.
   const result = await confirmHomeDiscoveryDraft(as(p.owner), p.search, p.owner, { reviewedRevision: current.revision, confirmationId: randomUUID() });
