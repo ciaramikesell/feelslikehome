@@ -243,8 +243,52 @@ as possible.
 
 ## 6. Test results (local, isolated; not hosted verification)
 
-RESULTS_TABLE
+**Versions.** Production runs PostgreSQL 17.6 and PostgREST 14.5. The
+PostgREST used here is the official **v14.5** release binary
+(`postgrest/14.5`). The database is **PostgreSQL 16.15**: an exact 17.6 build
+could not be used in this environment (see §7), so every result below is
+**PostgreSQL 16.15 + PostgREST 14.5**, not a matching-version run.
+
+| Run | Result |
+|---|---|
+| `test/home-discovery-v9-drafts-conflict-fix-db.test.js` (Postgres + PostgREST 14.5) | 15 / 15 |
+| — root cause, 2026-12-09 bodies (isolated, bounded: private PostgREST stopped after the test) | one stale save: **6,757 attempts in ~2.5 s**, no HTTP answer |
+| — all seven corrected raises over HTTP | each: **HTTP 409, `PT409`, original message, 3–5 ms, exactly 1 attempt**, no attempt afterwards, 0 busy `authenticator` connections, drafts / priorities / private context unchanged. The two concurrent paths (first save; first confirmed row) are forced with a competing open transaction and answer within ms of its commit |
+| — load | 30 stale saves and confirms (10 in parallel) → 30 × 409 `PT409`, 30 attempts, none afterwards, no busy connections, nothing written |
+| — behaviour preserved | draft creation; 5 concurrent first saves → 1 × 200, 4 × 409; stale tab raw save → conflict, helper re-applies (both tabs' changes kept); missing draft (`P0002`, not a conflict; helper unchanged); stale review refused, nothing written; changed confirmed document → one `PT409`, helper recomputes and confirms, the other edit kept; success and replay (`already_confirmed`); concurrent confirmation of one revision → `confirmed` + `already_confirmed`, one row; atomic rollback on a constraint failure after the priorities write; co-buyer independence (own revision, own document, owner's Match unchanged); Realtor and outsider `42501` / HTTP 403 (one attempt each), anon HTTP 401; drafts and private context unreadable by owner / Realtor / outsider for the co-buyer's rows; destinations never in the shared document |
+| — migration | only the two bodies change (catalog: OIDs, owner, ACL, settings, arguments, defaults, result, comments; triggers, policies, constraints, privileges, columns, rows identical); exactly 7 errcodes; fingerprints before / after as §2; idempotent; LF and CRLF originals × LF and CRLF migration copies all apply and re-apply; lone CR, whitespace, comment and message changes refused; missing function, extra overload, SECURITY INVOKER, other search_path, extra setting, anon / PUBLIC EXECUTE, revoked authenticated EXECUTE all refused with nothing changed; failed verify rolls back both; mixed state completed; non-`postgres` owner kept |
+| — client | both SQLSTATEs → same reasons; unrelated 409 / `PT409` / `40001` / others not conflicts; helpers recognise the conflict on the schema before (`40001`) and after (`PT409`) |
+| Home Discovery database tests (`home-discovery-v9-drafts-db`, `-check-db`, `-journey-db`, `-shell-db`) | pass (raw conflict code now `PT409`) |
+| D1 guard hotfix (`touring-guard-hotfix-db`, PostgREST 14.5) | 9 / 9 (D1 definition: 6,646 attempts in ~3 s; hotfix 409 in 4 ms, 1 attempt) |
+| Full suite, Postgres 16.15 + PostgREST 14.5 | 2004 tests: 2002 pass, 0 fail, 2 skipped (pre-existing: no captured RentCast fixtures) |
+| Full suite without Postgres | 2004 tests: 1647 pass, 0 fail, 357 skipped (database files) |
+| Clean production build (`next build`, no environment) | succeeded |
+| Authenticated browser, production build, stand-in Postgres (flags set only in the local process) | flags off: D1 `off` 4 / 4, drafts `off` 2 / 2; touring only: D1 `on` 16 / 16; V9 only: D1 `profile` 2 / 2, drafts `on` 4 / 4; both: D1 `on` 16 / 16, `both` 6 / 6, drafts `on` 4 / 4 |
+| — drafts `on` (`scripts/qa/home-discovery-drafts-conflict-e2e.mjs`) | the real `/discovery` opens the draft; a save raced by another device's save gets **one 409 `PT409`**, re-applies and saves (no error shown); survives reload; confirmed document untouched |
+| Home Discovery browser previews (`next dev`, in-memory) | `discovery-e2e` 16 / 16, `discovery-journey-e2e` 29 / 29, `profile-e2e` 32 / 32 |
+
+The stand-in runs each request through `psql`, not PostgREST, so the browser
+runs prove the app's handling of a 409 `PT409`, not PostgREST's retry
+behaviour; the PostgREST rows above prove that.
 
 ## 7. Limitations and open decisions
 
-LIMITATIONS
+- **Exact-version database not tested.** PostgreSQL 17.6 could not be used
+  here (obtaining a packaged 17.6 build was not permitted in this
+  environment), so the PostgREST 14.5 results are against PostgreSQL 16.15.
+  Nothing in the change is version-specific (`CREATE OR REPLACE FUNCTION`,
+  plpgsql `RAISE … USING ERRCODE`, `pg_proc` columns used exist unchanged in
+  16 and 17), and the 2026-12-09 bodies reproduce Production's normalised
+  fingerprints exactly, but the matching-version run remains outstanding.
+  Re-run `test/home-discovery-v9-drafts-conflict-fix-db.test.js` and the
+  full suite against 17.6 before approval if required.
+- **Production not inspected.** Owner, ACL and line endings are taken from the
+  founder's fingerprint report; the preflight re-checks them. If the owner is
+  not the role running the SQL Editor, `CREATE OR REPLACE` fails with
+  "must be owner" and the transaction changes nothing.
+- **Catalog vs HTTP.** Post-application checks are catalog checks; HTTP
+  behaviour is verified only locally.
+- **Decision for the founder:** whether a mixed state (one function already
+  corrected) should be completed (current behaviour) or refused.
+- Vercel Preview status depends on the PR's deployment; no deployment was
+  triggered manually.
