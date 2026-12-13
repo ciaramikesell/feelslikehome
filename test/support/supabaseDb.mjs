@@ -55,6 +55,7 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   { file: 'supabase/migrations/2026-12-10-garage-capacity-match.sql' },
   { file: 'supabase/migrations/2026-12-11-home-tour-reflections.sql' },
   { file: 'supabase/migrations/2026-12-12-home-tour-reflections-guard-conflict-errcode.sql' },
+  { file: 'supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql' },
 ];
 
 const SUPABASE_SHIM = `
