@@ -1,18 +1,22 @@
 # Home Discovery V9 drafts — non-retryable conflict SQLSTATE
 
-**Status:** prepared and tested in isolation; **not applied** to Production.
-Applying it needs separate founder approval. Home Discovery V9 stays disabled;
-no flag or Vercel setting changes.
+**Status: in effect in Production (verified by read-only catalog checks,
+2026-12-13).** Both corrected functions are deployed. Home Discovery V9 stays
+disabled. The first migration file failed in the SQL Editor (§5) and is
+superseded by a single-statement form, which is **not required** for the
+current Production database (§6).
 
 | | |
 |---|---|
-| Migration | `supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql` |
-| Migration SHA-256 | `15bfcfe9c59eaebf41b3d10e91f27726ff719bfb0cbd5f263c350eeec60703ac` |
-| Read-only check (preflight and verification) | `supabase/home-discovery-drafts-conflict-fix-check.sql` |
-| Check SHA-256 | `e63c0df91ddaf29b8380d9895429768c50df925ed586f25d1dc7644bf2ab4169` |
-| Depends on | `2026-12-09-home-discovery-drafts.sql` (applied in Production; repository file SHA-256 `a8237ed2f12ea1239e647e354e001f38537afe25db450235fb4fe033747577f9`, not edited, not replayed) |
+| Atomic migration (use for any future execution) | `supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql` |
+| Atomic migration SHA-256 | `59a07f67ca192496607e9420eede2378695e9396dc76df1cb1a71155dd79603b` |
+| Superseded migration (executed once in Production; **never run again**) | `supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql`, SHA-256 `15bfcfe9c59eaebf41b3d10e91f27726ff719bfb0cbd5f263c350eeec60703ac` (unchanged) |
+| Read-only check (preflight and verification) | `supabase/home-discovery-drafts-conflict-fix-check.sql`, SHA-256 `e63c0df91ddaf29b8380d9895429768c50df925ed586f25d1dc7644bf2ab4169` (unchanged; the version the founder ran) |
+| Depends on | `2026-12-09-home-discovery-drafts.sql` (applied in Production; SHA-256 `a8237ed2f12ea1239e647e354e001f38537afe25db450235fb4fe033747577f9`; not edited, not replayed) |
 | Client | `src/lib/supabase/homeDiscoveryDrafts.js` (`conflictReason` accepts `PT409` and `40001`) |
-| Tests | `test/home-discovery-v9-drafts-conflict-fix-db.test.js`; `scripts/qa/home-discovery-drafts-conflict-e2e.mjs`; updated `test/home-discovery-v9-drafts-db.test.js`, `test/home-discovery-v9-drafts-check-db.test.js`, `test/home-profile.test.js` |
+| Tests | `test/home-discovery-v9-drafts-conflict-fix-db.test.js` (including execution models A–E); `scripts/qa/home-discovery-drafts-conflict-e2e.mjs` |
+| Superseded follow-up note | `docs/home-discovery-v9/drafts-retry-followup.md` (reconciled from the documentation branch at `caee4d4`) |
+| Reconciled D1 + drafts read-only preflight | `supabase/d1-guard-hotfix-production-preflight.sql` (normalised fingerprints; reconciled from `caee4d4`) |
 
 ## 1. Problem
 
@@ -23,12 +27,14 @@ the whole request transaction **without limit**. These conflicts are
 deterministic (a stale revision stays stale), so the request never answers,
 holds one pooled connection, and produces a rolled-back transaction per
 attempt. Locally, one stale save over PostgREST 14.5 produced **6,757
-attempts in about 2.5 s** with no HTTP answer (bounded, isolated test; see §6).
+attempts in about 2.5 s** with no HTTP answer (bounded, isolated test; see §8).
 
-Both functions are deployed in Production (founder-confirmed fingerprints
-below) and `EXECUTE` is granted to `authenticated`. The disabled V9 flag
-does not stop a signed-in user from calling `POST /rest/v1/rpc/save_home_discovery_draft`
-directly with a stale `p_expected_revision` on their own search.
+Before the fix, both functions were deployed in Production with these
+`40001` raises and `EXECUTE` for `authenticated` (and `service_role`). The
+disabled V9 flag did not stop a signed-in user from calling
+`POST /rest/v1/rpc/save_home_discovery_draft` directly with a stale
+`p_expected_revision` on their own search. That exposure is closed now that
+the corrected bodies are in Production (§5).
 
 ## 2. The change
 
@@ -61,7 +67,7 @@ a retryable SQLSTATE on any PostgREST version.
 The function bodies are otherwise **byte-for-byte** the 2026-12-09 bodies
 (no comment added inside them), so the corrected fingerprint is exactly the
 original with the seven errcodes replaced (tested). Unchanged, and verified by
-catalog comparison: signatures, argument names and defaults, return types,
+catalog comparison in the local tests (for Production, see §5): signatures, argument names and defaults, return types,
 OIDs, owner, ACL, `SECURITY DEFINER`, `search_path = ''`, volatility, the
 `42501` authorization and membership checks, the `22023` input checks, the
 `P0002` missing-draft error, revision enforcement, atomic confirmation,
@@ -86,37 +92,48 @@ save before `c32040a1a14fb85295afc8c7f40a41dc` / after `f247f9aa9713a6edd504e9e4
 confirm before `4a3dcda19f8fbe8a1cfb9030fc854d5b` / after `61b42e32a2d8d0cd590db1c26044bbea`.
 Only the normalised values are authoritative.
 
-## 3. Migration safety
+## 3. Migration safety (atomic form)
 
-One transaction (`begin … commit`):
+The 2026-12-14 migration is **one statement** (a `DO` block) inside
+`begin; … commit;`. A single statement commits or rolls back as a whole
+under every client execution model, so the outer `begin` / `commit` are kept
+but not relied on. In order, inside that statement:
 
-1. **Snapshot** OID, owner, ACL, settings, volatility, arguments and result of
-   both functions into a temporary table (`on commit drop`).
-2. **Preflight** (raises `drafts conflict fix preflight: …` and changes
-   nothing) unless, for each function: it exists with its exact signature;
-   it is the only overload of its name; it is a plpgsql function; it is
-   `SECURITY DEFINER` with `proconfig` exactly `{search_path=""}`; its result
-   type is the original table type; `authenticated` can execute it and
-   neither `anon` nor `PUBLIC` can; and its normalised fingerprint is the
-   **before** or the **after** value above. Line endings: a body stored with
-   CRLF (as Production's are) or LF is accepted; a lone CR, a whitespace,
-   comment or message change is refused (tested).
-3. `CREATE OR REPLACE` both functions.
-4. **Verify** (raises `drafts conflict fix verify: …`, which rolls back
-   **both** replacements): each function's normalised fingerprint is the
-   after value, it contains no `'40001'` and exactly 3 / 4 `errcode = 'PT409'`,
-   and OID, owner, ACL, settings, volatility, arguments and result equal the
-   snapshot; there are still exactly two functions of those names.
+1. **Preflight** (raises `drafts conflict fix preflight: …`; nothing has
+   changed). For each function: it exists with its exact signature; it is the
+   only overload of its name; it is plpgsql; it is `SECURITY DEFINER` with
+   `proconfig` exactly `{search_path=""}`; its result type is the original
+   table type; `authenticated` has `EXECUTE`, and neither `anon` nor `PUBLIC`
+   has it; and its normalised fingerprint is the **before** or the **after**
+   value. Line endings: CRLF or LF bodies are accepted; a lone CR, or any
+   whitespace, comment or message change is refused.
+2. **Identity snapshot** of both functions (OID, owner, full ACL, `SECURITY
+   DEFINER`, settings, volatility, arguments, result), held in a variable.
+3. **Replace** both functions with `EXECUTE` of the two `CREATE OR REPLACE`
+   statements: the 2026-12-09 text, character for character, with the seven
+   errcodes changed.
+4. **Verify** (raises `drafts conflict fix verify: …`, which aborts the whole
+   statement, so **neither** replacement remains): each normalised
+   fingerprint is the after value; no `'40001'` remains; exactly 3 / 4
+   `errcode = 'PT409'`; and the identity equals the snapshot.
 
-So the migration is idempotent (a re-run on the corrected state replaces
-each body with itself; catalog identical, tested), cannot leave only one
-function corrected (a tampered copy whose confirm body fails verification
-left save on its original body, tested), and refuses unexpected definitions.
-A state in which one function is already corrected and the other is not is
-accepted and completed (both bodies are recognised; tested). The migration
-may be pasted with LF or CRLF line endings: both apply and re-apply, over LF
-or CRLF originals (tested); the stored body keeps the line endings it was
-sent with, which the normalised fingerprint ignores.
+**Privileges.** The checks require that `authenticated` can execute both
+functions and that `anon` and `PUBLIC` cannot. They do not require or change
+any other grant: the existing owner and the whole ACL are preserved and
+compared, including `service_role`'s `EXECUTE`. Production's ACL, before and
+after: `{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`.
+(The operator check labels its row 4 "EXECUTE for authenticated only (not
+anon, not PUBLIC)"; it means exactly this, and prints the full ACL.) No grant
+is issued or revoked.
+
+**Mixed state** (founder-approved): one function at its exact before
+fingerprint and the other at its exact after fingerprint is accepted and
+completed; both end corrected in the same statement. Any other unexpected
+definition aborts.
+
+**Re-running** on a corrected database replaces each body with itself
+(same normalised fingerprint, OID, owner, ACL and settings); the stored body
+keeps the line endings it was sent with, so the raw md5 can change.
 
 ## 4. Client compatibility
 
@@ -139,156 +156,182 @@ route or Vercel variable changes; V9 stays off by default.
 `scripts/qa/supabase-standin.mjs` (development only) now answers `PTxyz` with
 HTTP `xyz`, as PostgREST does.
 
-## 5. Production rollout (operator; after approval)
 
-Do not enable Home Discovery V9 to validate this. Do not send hand-crafted
-stale requests to Production: the old behaviour is a connection-holding loop.
+## 5. Production execution incident (2026-12-13)
 
-### 5.1 Read-only preflight (SQL Editor)
+**What happened.** After PR #222 merged, the founder ran
+`2026-12-13-home-discovery-drafts-conflict-errcode.sql` in the Supabase SQL
+Editor. It failed with
+`ERROR: 42P01: relation "hd_conflict_fix_before" does not exist`.
 
-1. Run `supabase/home-discovery-drafts-check.sql` (existing drafts check):
-   every non-info row `ok = true`.
-2. Run `supabase/home-discovery-drafts-conflict-fix-check.sql`. Expected
-   before the fix — 12 rows plus one info row:
-   - rows 1–5 for both functions `ok = true`; row 5's detail reads
-     `2026-12-09 body (normalised md5 1d5b…/7f5e…, raw md5 …, stored with CRLF|LF)`;
-   - row 6 (`conflicts are non-retryable`) `ok = false`, detail
-     `still 40001 (retried by PostgREST): fix not applied (3 raises)` for
-     save and `(4 raises)` for confirm;
-   - info: `public functions whose source contains the literal '40001'` lists
-     exactly `confirm_home_discovery_draft(…)` and `save_home_discovery_draft(…)`.
-   Any `unexpected` or `missing` detail, or any other `ok = false` → **stop**.
-3. Optional, the same fingerprint query the founder ran:
+**Cause.** That file kept its identity snapshot in a
+`CREATE TEMPORARY TABLE … ON COMMIT DROP` and read it from the final verify
+block, a separate statement. This is correct only if every statement runs in
+the script's one transaction. If the client does not keep `begin` in effect
+across the statements, the table is dropped as soon as its own statement
+commits. The preflight then runs and passes, both `CREATE OR REPLACE`
+statements commit, and the verify block fails with exactly this error.
+
+Reproduced locally (`test/home-discovery-v9-drafts-conflict-fix-db.test.js`,
+"incident") under five client execution models:
+
+| Model | 2026-12-13 file | 2026-12-14 file |
+|---|---|---|
+| A: one session, statement by statement, `BEGIN` in effect | applies | applies |
+| B: whole script as one simple-query message | applies | applies |
+| C: each statement autocommitted on its own connection | **42P01 after both replacements committed** | applies; a refusal or failed verify leaves both untouched |
+| D: one message with `begin` / `commit` removed | applies | applies |
+| E: one session, statement by statement, `BEGIN` not in effect | **42P01 after both replacements committed** | applies; a refusal or failed verify leaves both untouched |
+
+Which model the SQL Editor used is not visible from the repository; the
+Production result matches C or E. Running only a selected part of the script
+could give the same error.
+
+**What is and is not known.** Under C and E the preflight ran (it needs no
+temporary table) and passed, and the replacements were committed one at a
+time; the post-replacement verification did not run, and the run was not
+atomic. No complete pre-execution snapshot (OIDs, ACL) was recorded, so
+"OID and ACL unchanged" is **not proven historically**; the current values
+are verified independently below and are the values the migration was
+designed to preserve.
+
+**Verified Production state** (founder, read-only catalog queries, after the
+run):
+
+| | save_home_discovery_draft | confirm_home_discovery_draft |
+|---|---|---|
+| OID | 19476 | 19477 |
+| Normalised md5 | `80c6f91a26e23eb1320c3ab8bd9d1d61` (corrected) | `71d769599157a3482bfb3f8a32080835` (corrected) |
+| Raw md5 | `f247f9aa9713a6edd504e9e4fb59e737` | `61b42e32a2d8d0cd590db1c26044bbea` |
+| `PT409` raises | 3 | 4 |
+| Line endings | CRLF | CRLF |
+| Owner | postgres | postgres |
+| Security | SECURITY DEFINER, `search_path=""` | SECURITY DEFINER, `search_path=""` |
+| Signature and result | as expected | as expected |
+| ACL | `{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}` | same |
+
+All 12 rows of `home-discovery-drafts-conflict-fix-check.sql` are `true`;
+the info row (public functions containing the literal `'40001'`) is `none`.
+The raw md5s are exactly those of the corrected bodies stored with CRLF
+(reproduced locally). Production acceptance closes once the founder confirms
+`supabase/home-discovery-drafts-check.sql` and the normal Touring smoke test.
+
+## 6. Procedure from now on
+
+- **Current Production: no further database change.** Do not re-run the
+  2026-12-13 file. The atomic file is **not required** there: applied to the
+  verified state it would only replace each body with itself (tested: OID,
+  owner, ACL and settings unchanged, raw line endings as sent).
+- **Any other database** that still has the 2026-12-09 bodies (a new
+  environment, a restore): apply **only** the 2026-12-14 atomic file, never
+  the 2026-12-13 file, and not through a statement-by-statement runner that
+  splits it (it is one statement, so a runner that sends one statement per
+  round trip still applies it atomically). The test harness
+  (`test/support/supabaseDb.mjs`) applies the atomic file and never replays
+  the 2026-12-13 one.
+- Steps, all read-only except step 3:
+  1. Run `supabase/home-discovery-drafts-check.sql`: every non-info row `ok`.
+  2. Run `supabase/home-discovery-drafts-conflict-fix-check.sql` and the
+     fingerprint query below; record OID, owner and ACL. Before: rows 1–5
+     `ok`, row 6 `still 40001 (retried by PostgREST): fix not applied (3 / 4
+     raises)`, info row lists the two functions. Any `unexpected` or
+     `missing` → stop.
+  3. Confirm the atomic file's SHA-256 (above); paste the whole file and run
+     it once. A failure (`drafts conflict fix preflight: …` or `… verify: …`)
+     changes nothing.
+  4. Re-run step 2: every row `ok`, row 5 `corrected body`, row 6
+     `PT409 (HTTP 409), 3 / 4 raises`, info `none`; normalised md5s
+     `80c6f91a…` / `71d76959…`; OID, owner and ACL equal step 2's.
+
+**Normalised fingerprint query** (read-only). Normalise only CRLF to LF;
+never strip other whitespace or comments to make a value match:
 
 ```sql
-select p.oid::regprocedure as fn,
+select p.oid::int as oid, p.oid::regprocedure as fn,
        md5(replace(p.prosrc, E'\r\n', E'\n')) as normalised_md5,
-       position(E'\r' in p.prosrc) > 0 as stored_with_crlf,
+       md5(p.prosrc) as raw_md5,
+       position(E'\r\n' in p.prosrc) > 0 as stored_with_crlf,
        p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner, p.proacl
   from pg_proc p
- where p.oid in ('public.save_home_discovery_draft(uuid,integer,jsonb)'::regprocedure,
-                 'public.confirm_home_discovery_draft(uuid,integer,uuid,jsonb,jsonb,jsonb)'::regprocedure);
+ where p.pronamespace = 'public'::regnamespace
+   and p.proname in ('save_home_discovery_draft', 'confirm_home_discovery_draft');
 ```
 
-   Record owner and ACL; they must be identical afterwards.
+Compare only `normalised_md5` with the values in §2; `raw_md5` depends on how
+the text was pasted.
 
-### 5.2 Apply
+**Rollback policy: forward correction.** Restoring the 2026-12-09 bodies
+restores the unbounded-retry exposure for every signed-in user, so it is not
+a routine rollback. Prefer a new single-statement migration of the same shape.
+An emergency revert needs founder approval and must itself be a single
+statement (for example, one `DO` block that `EXECUTE`s the two 2026-12-09
+definitions, lines 146–196 and 216–307 of that file, and verifies the before
+fingerprints). Its risks: any signed-in user could again pin a pooled
+connection with one stale request, a handful could exhaust the pool, and V9
+must not be enabled while it is in place.
 
-Confirm the file's SHA-256 (above), paste it into the SQL Editor once and
-run it. One transaction; a preflight or verify failure aborts with
-`drafts conflict fix preflight: …` / `… verify: …` and changes nothing.
+## 7. Monitoring
 
-### 5.3 Read-only post-application verification
+Postgres statistics counters are cumulative since the last stats reset, so
+read **rates and deltas**, never totals. Take two samples a fixed interval
+apart (for example 10 minutes) and compare the per-minute change with the
+same interval before the change, or the same hour on a previous day:
 
-1. `home-discovery-drafts-conflict-fix-check.sql`: every row `ok = true`;
-   row 5 `corrected body (normalised md5 80c6f91a…/71d76959…)`; row 6
-   `PT409 (HTTP 409), 3 raises` / `4 raises`; info row `none`.
-2. The fingerprint query above: normalised md5s are the **after** values;
-   owner and ACL unchanged from 5.1.
-3. `home-discovery-drafts-check.sql`: every non-info row `ok = true`.
-4. D1 checks are unaffected but can be re-run for confidence:
-   `home-tour-reflections-check.sql` and `home-tour-reflections-guard-hotfix-check.sql`
-   all `ok`.
+```sql
+-- Sample 1 and, 10 minutes later, sample 2; report (sample 2 - sample 1) / 10 per minute.
+select now() as at, xact_commit, xact_rollback, stats_reset
+  from pg_stat_database where datname = current_database();
+```
 
-This is **catalog** verification: it proves the deployed definitions. The
-HTTP behaviour (prompt 409, one attempt, no retained connection) was tested
-locally only (§6), never against Production.
+- **Rollbacks per minute:** should stay at its usual background level. The
+  old defect produced thousands of rollbacks per second from one request. A
+  sustained step up, not a large total, is the signal. If `stats_reset`
+  differs between samples, discard the pair.
+- **Rollback ratio per interval:** Δ`xact_rollback` / (Δ`xact_commit` +
+  Δ`xact_rollback`), compared with its own baseline.
+- **Long-running PostgREST work** (point in time, not cumulative):
+  `select count(*) from pg_stat_activity where usename = 'authenticator' and state = 'active' and now() - query_start > interval '5 seconds';`
+  should be 0.
+- **API logs:** draft RPC requests answer promptly (2xx, occasional 409),
+  with no requests reaching the gateway timeout; conflict messages appear at
+  most once per request.
+- D1 monitoring continues independently.
 
-### 5.4 Smoke test (normal use only)
+## 8. Test results (local, isolated; not hosted verification)
 
-With V9 still off in Production: sign in as a founder account and use the
-app normally — Saved Homes, a Home's detail, My Search save, and (D1) start
-and cancel a tour on a founder-owned home. Nothing in this path calls the
-draft RPCs; the point is that nothing else regressed. No Vercel deployment is
-needed for the database change; the client change ships with the next
-normal deployment and has no visible effect while V9 is off.
-
-### 5.5 Monitoring (first 24–48 h)
-
-- API logs: any `rpc/save_home_discovery_draft` / `rpc/confirm_home_discovery_draft`
-  requests answer promptly (2xx, or occasional 409); no requests hanging to
-  the gateway timeout.
-- Postgres logs: `home_discovery_draft_conflict` / `home_discovery_priorities_changed`
-  at most once per request, never in bursts.
-- `pg_stat_activity`: no long-running `authenticator` sessions in `active`
-  state calling these functions.
-- `pg_stat_database.xact_rollback`: no sustained climb.
-- Keep monitoring D1 independently, as already planned.
-
-### 5.6 Merge and migration sequence
-
-1. Review and approve this PR; merge (client accepts both codes, so the order
-   with respect to the database does not matter; V9 stays off).
-2. Run 5.1; stop on any unexpected result.
-3. Apply 5.2.
-4. Run 5.3 and 5.4; monitor (5.5).
-
-### 5.7 Rollback policy: forward correction
-
-Restoring the 2026-12-09 bodies would restore the unbounded-retry exposure
-for every signed-in user, so it is **not** a routine rollback. If a corrected
-function misbehaves, prefer a forward fix: a new migration with the same
-preflight / verify shape that replaces the affected body. The client already
-handles both codes, so no deployment is needed either way.
-
-An emergency revert (only with founder approval, and only if the corrected
-bodies cause a worse, confirmed failure) is to run the two
-`create or replace function` statements from `2026-12-09-home-discovery-drafts.sql`
-(lines 146–196 and 216–307) verbatim inside `begin; … commit;`. That keeps
-OIDs, owner and privileges. Its risks: any signed-in user can again pin a
-pooled connection indefinitely with one stale request, a handful can exhaust
-the pool for all users, and V9 must not be enabled while it is in place.
-Re-apply this migration (its preflight accepts the 2026-12-09 bodies) as soon
-as possible.
-
-## 6. Test results (local, isolated; not hosted verification)
-
-**Versions.** Production runs PostgreSQL 17.6 and PostgREST 14.5. The
-PostgREST used here is the official **v14.5** release binary
-(`postgrest/14.5`). The database is **PostgreSQL 16.15**: an exact 17.6 build
-could not be used in this environment (see §7), so every result below is
-**PostgreSQL 16.15 + PostgREST 14.5**, not a matching-version run.
+Environment: PostgreSQL 16.15 (not 17.6, see §9) and the official
+PostgREST 14.5 binary, on throwaway databases built from `supabase/schema.sql`
+plus every post-snapshot migration, with the atomic file in place of the
+superseded one.
 
 | Run | Result |
 |---|---|
-| `test/home-discovery-v9-drafts-conflict-fix-db.test.js` (Postgres + PostgREST 14.5) | 15 / 15 |
-| — root cause, 2026-12-09 bodies (isolated, bounded: private PostgREST stopped after the test) | one stale save: **6,757 attempts in ~2.5 s**, no HTTP answer |
-| — all seven corrected raises over HTTP | each: **HTTP 409, `PT409`, original message, 3–5 ms, exactly 1 attempt**, no attempt afterwards, 0 busy `authenticator` connections, drafts / priorities / private context unchanged. The two concurrent paths (first save; first confirmed row) are forced with a competing open transaction and answer within ms of its commit |
-| — load | 30 stale saves and confirms (10 in parallel) → 30 × 409 `PT409`, 30 attempts, none afterwards, no busy connections, nothing written |
-| — behaviour preserved | draft creation; 5 concurrent first saves → 1 × 200, 4 × 409; stale tab raw save → conflict, helper re-applies (both tabs' changes kept); missing draft (`P0002`, not a conflict; helper unchanged); stale review refused, nothing written; changed confirmed document → one `PT409`, helper recomputes and confirms, the other edit kept; success and replay (`already_confirmed`); concurrent confirmation of one revision → `confirmed` + `already_confirmed`, one row; atomic rollback on a constraint failure after the priorities write; co-buyer independence (own revision, own document, owner's Match unchanged); Realtor and outsider `42501` / HTTP 403 (one attempt each), anon HTTP 401; drafts and private context unreadable by owner / Realtor / outsider for the co-buyer's rows; destinations never in the shared document |
-| — migration | only the two bodies change (catalog: OIDs, owner, ACL, settings, arguments, defaults, result, comments; triggers, policies, constraints, privileges, columns, rows identical); exactly 7 errcodes; fingerprints before / after as §2; idempotent; LF and CRLF originals × LF and CRLF migration copies all apply and re-apply; lone CR, whitespace, comment and message changes refused; missing function, extra overload, SECURITY INVOKER, other search_path, extra setting, anon / PUBLIC EXECUTE, revoked authenticated EXECUTE all refused with nothing changed; failed verify rolls back both; mixed state completed; non-`postgres` owner kept |
-| — client | both SQLSTATEs → same reasons; unrelated 409 / `PT409` / `40001` / others not conflicts; helpers recognise the conflict on the schema before (`40001`) and after (`PT409`) |
-| Home Discovery database tests (`home-discovery-v9-drafts-db`, `-check-db`, `-journey-db`, `-shell-db`) | pass (raw conflict code now `PT409`) |
-| D1 guard hotfix (`touring-guard-hotfix-db`, PostgREST 14.5) | 9 / 9 (D1 definition: 6,646 attempts in ~3 s; hotfix 409 in 4 ms, 1 attempt) |
-| Full suite, Postgres 16.15 + PostgREST 14.5 | 2004 tests: 2002 pass, 0 fail, 2 skipped (pre-existing: no captured RentCast fixtures) |
-| Full suite without Postgres | 2004 tests: 1647 pass, 0 fail, 357 skipped (database files) |
-| Clean production build (`next build`, no environment) | succeeded |
-| Authenticated browser, production build, stand-in Postgres (flags set only in the local process) | flags off: D1 `off` 4 / 4, drafts `off` 2 / 2; touring only: D1 `on` 16 / 16; V9 only: D1 `profile` 2 / 2, drafts `on` 4 / 4; both: D1 `on` 16 / 16, `both` 6 / 6, drafts `on` 4 / 4 |
-| — drafts `on` (`scripts/qa/home-discovery-drafts-conflict-e2e.mjs`) | the real `/discovery` opens the draft; a save raced by another device's save gets **one 409 `PT409`**, re-applies and saves (no error shown); survives reload; confirmed document untouched |
-| Home Discovery browser previews (`next dev`, in-memory) | `discovery-e2e` 16 / 16, `discovery-journey-e2e` 29 / 29, `profile-e2e` 32 / 32 |
+| `test/home-discovery-v9-drafts-conflict-fix-db.test.js`, `test/touring-guard-hotfix-db.test.js`, `test/home-discovery-v9-drafts-db.test.js`, `test/home-discovery-v9-drafts-check-db.test.js`, `test/home-profile.test.js` (PostgreSQL + PostgREST) | 77 / 77 pass |
+| Incident reproduction (superseded file) | models C and E: `42P01 relation "hd_conflict_fix_before" does not exist`, with both replacements already committed; models A, B, D: applies |
+| Atomic file, models A–E | applies and re-applies (no-op) under every model; OID, owner, ACL, `SECURITY DEFINER`, `search_path`, volatility and signature unchanged |
+| Autocommit rollback, models A–E | preflight refusal changes nothing; a tampered body fails verification and both functions stay at their prior definitions; the approved mixed state is completed |
+| Current Production state rebuilt locally (CRLF bodies) | raw md5s `f247f9aa…`/`61b42e32…`, normalised `80c6f91a…`/`71d76959…`; every check row ok, `40001` inventory `none`; the atomic file under model C changes nothing |
+| HTTP (PostgREST 14.5) | stale save/confirm answer 409 `PT409` promptly, with one attempt each |
+| Reconciled `supabase/d1-guard-hotfix-production-preflight.sql` on a migrated test database | parses; D1 fingerprints match; drafts rows read corrected (`0 / 0` and `3 / 4`), inventory `none` |
+| Full suite, PostgreSQL + PostgREST | 2009 tests: 2007 pass, 0 fail, 2 skip (RentCast live fixtures, not captured) |
+| Full suite, no database | 2009 tests: 1647 pass, 0 fail, 362 skip |
+| Clean production build (`.next` removed, Supabase public env unset) | succeeds |
 
-The stand-in runs each request through `psql`, not PostgREST, so the browser
-runs prove the app's handling of a 409 `PT409`, not PostgREST's retry
-behaviour; the PostgREST rows above prove that.
+The browser e2e (`scripts/qa/home-discovery-drafts-conflict-e2e.mjs`) was not
+rerun for this change. The client code it exercises is unchanged since PR
+#222, where it passed.
 
-## 7. Limitations and open decisions
+## 9. Limitations
 
-- **Exact-version database not tested.** PostgreSQL 17.6 could not be used
-  here (obtaining a packaged 17.6 build was not permitted in this
-  environment), so the PostgREST 14.5 results are against PostgreSQL 16.15.
-  Nothing in the change is version-specific (`CREATE OR REPLACE FUNCTION`,
-  plpgsql `RAISE … USING ERRCODE`, `pg_proc` columns used exist unchanged in
-  16 and 17), and the 2026-12-09 bodies reproduce Production's normalised
-  fingerprints exactly, but the matching-version run remains outstanding.
-  Re-run `test/home-discovery-v9-drafts-conflict-fix-db.test.js` and the
-  full suite against 17.6 before approval if required.
-- **Production not inspected.** Owner, ACL and line endings are taken from the
-  founder's fingerprint report; the preflight re-checks them. If the owner is
-  not the role running the SQL Editor, `CREATE OR REPLACE` fails with
-  "must be owner" and the transaction changes nothing.
-- **Catalog vs HTTP.** Post-application checks are catalog checks; HTTP
-  behaviour is verified only locally.
-- **Decision for the founder:** whether a mixed state (one function already
-  corrected) should be completed (current behaviour) or refused.
-- Vercel Preview status depends on the PR's deployment; no deployment was
-  triggered manually.
+- **PostgreSQL 17.6 not tested.** Production runs PostgreSQL 17.6 and
+  PostgREST 14.5. Every database result here is PostgreSQL 16.15 with the
+  official PostgREST 14.5 binary. Packaged 17.6 builds were not available
+  through this environment's permitted tooling (the Ubuntu archive has 16;
+  the PyPI binary package has 17.9–17.11, not 17.6), and unpacking a
+  downloaded build was not permitted. The founder accepted this for PR #222.
+- **SQL Editor execution model not observed directly.** The incident matches
+  models C and E; the atomic file is safe under all five.
+- **No historical snapshot.** OID and ACL equality across the 2026-12-13 run
+  is not proven; the current values are verified.
+- **Catalog vs HTTP.** Production verification is catalog-only; HTTP
+  behaviour (prompt 409, one attempt) was tested locally.

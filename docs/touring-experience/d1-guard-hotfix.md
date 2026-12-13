@@ -114,16 +114,32 @@ next normal deployment. No flag changes.
    except "conflict is non-retryable", whose detail must read
    `still 40001 (retried by PostgREST): hotfix not applied`. Any other detail
    ("unexpected definition", "missing") → **stop**.
-3. Optionally confirm the live body matches the repository exactly:
-   `select md5(prosrc) from pg_proc where oid = 'public.home_tour_reflections_guard()'::regprocedure;`
+3. Optionally confirm the live body matches the repository:
+   `select md5(replace(prosrc, E'\r\n', E'\n')) from pg_proc where oid = 'public.home_tour_reflections_guard()'::regprocedure;`
    and compare with the same query on a database built from the repository
-   (the test database).
+   (the test database). Normalise CRLF to LF and nothing else: Production
+   stores bodies pasted through the SQL Editor with CRLF line endings, so a
+   raw `md5(prosrc)` does not match even when the code is identical. The
+   reconciled `supabase/d1-guard-hotfix-production-preflight.sql` uses the
+   same normalised form.
 
 ### Apply
 
 Paste the migration file (SHA-256 above) into the SQL Editor and run it once.
-It is one transaction; any preflight failure aborts with
+It is meant to run as one transaction; any preflight failure aborts with
 `hotfix preflight: …` and changes nothing.
+
+**Execution model.** This file is several statements (`begin`, a preflight
+`do`, `create or replace`, `revoke`, a verify `do`, `commit`). It is atomic
+only if the client keeps the `begin` in effect (psql `-f`, or one
+simple-query message). A runner that commits each statement on its own (see
+the drafts incident, `docs/home-discovery-v9/drafts-conflict-hotfix.md` §5)
+would keep the replacement even if the verify step failed. It uses no
+temporary table, so it would not fail the way the drafts migration did.
+Before applying it, confirm how the runner executes it, or ask for a
+single-statement form like
+`2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql`. This PR does
+not change it.
 
 ### Post-migration verification (read-only)
 
@@ -145,7 +161,13 @@ It is one transaction; any preflight failure aborts with
   lines per second.
 - `pg_stat_activity`: no long-running `authenticator` sessions in `active`
   state on `home_tour_reflections`.
-- `pg_stat_database.xact_rollback`: no sustained climb.
+- `pg_stat_database.xact_rollback` is cumulative since `stats_reset`, so its
+  absolute value means nothing on its own. Sample it (with `xact_commit`, `now()`
+  and `stats_reset`) at two times and compare the **delta per minute** and
+  the rollback ratio `Δrollback / (Δrollback + Δcommit)` with a pre-change
+  sample. A runaway retry loop shows thousands of rollbacks per second; a
+  normal rate stays near the baseline. If `stats_reset` changed between
+  samples, discard the pair.
 
 ### Rollback
 
@@ -161,13 +183,17 @@ privileges (tested). Then run the hotfix check: it must read
 ## 5. Related finding, not in this hotfix
 
 `supabase/migrations/2026-12-09-home-discovery-drafts.sql` raises `40001` in
-`save_home_discovery_draft` and `confirm_home_discovery_draft` (eight places)
-for draft and priorities conflicts. Both RPCs are granted to `authenticated`.
-Reproduced locally the same way: a stale `save_home_discovery_draft` call over
+`save_home_discovery_draft` and `confirm_home_discovery_draft` in **seven**
+places (3 + 4) for draft and priorities conflicts. An earlier version of this
+section said eight; the extra match was a comment. `EXECUTE` was held by
+`authenticated` and `service_role`, not `anon` or `PUBLIC`. It was reproduced
+locally the same way: a stale `save_home_discovery_draft` call over
 PostgREST 12.2.3 never answered and produced ~10,000 rolled-back transactions
-in ~3.5 s. Unlike the reflection guard, this path is reached by **ordinary
-app use** (a stale tab) when Home Discovery V9 is on, and by any signed-in
-user calling the RPC directly whenever the migration is applied, whatever
-the flag. Whether that migration is applied in Production was not verified.
-It needs its own approved hotfix (same `40001` → `PT409` change, plus the
-client check in `src/lib/supabase/homeDiscoveryDrafts.js`).
+in ~3.5 s.
+
+**Status: resolved (2026-12-13).** The fix shipped separately (PR #222: the
+`40001` → `PT409` change, plus the client check in
+`src/lib/supabase/homeDiscoveryDrafts.js`). The corrected bodies are in
+Production, verified by read-only catalog checks. See
+`docs/home-discovery-v9/drafts-conflict-hotfix.md` for the incident during
+its execution and the atomic form for other databases.

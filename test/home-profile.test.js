@@ -468,13 +468,14 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   // none of them touches the Home Profile's table.
   const migrations = readdirSync(new URL('supabase/migrations/', ROOT)).filter((name) => name > '2026-12-10-garage-capacity-match.sql');
   assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql', '2026-12-12-home-tour-reflections-guard-conflict-errcode.sql',
-    '2026-12-13-home-discovery-drafts-conflict-errcode.sql']);
-  // The drafts conflict fix restates confirm_home_discovery_draft, whose body
-  // writes the participant's own row exactly as before; it changes no table,
-  // policy, trigger or grant (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
-  const CONFLICT_FIX = '2026-12-13-home-discovery-drafts-conflict-errcode.sql';
-  for (const name of migrations.filter((n) => n !== CONFLICT_FIX)) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
-  assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\bgrant\s+\w+\s+on\b|\brevoke\b/i.test(read(`supabase/migrations/${CONFLICT_FIX}`)), 'the conflict fix changes no table, policy, trigger or grant');
+    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql']);
+  // The drafts conflict fix (both forms) restates confirm_home_discovery_draft,
+  // whose body writes the participant's own row exactly as before; neither
+  // changes a table, policy, trigger or grant
+  // (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
+  const CONFLICT_FIXES = ['2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql'];
+  for (const name of migrations.filter((n) => !CONFLICT_FIXES.includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
+  for (const name of CONFLICT_FIXES) assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\bgrant\s+\w+\s+on\b|\brevoke\b/i.test(read(`supabase/migrations/${name}`)), `${name} changes no table, policy, trigger or grant`);
 });
 
 test('Discovery opens the Home Profile as its reveal once confirmed', () => {
