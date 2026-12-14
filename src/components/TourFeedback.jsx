@@ -21,6 +21,13 @@ import { noteEntries } from '@/lib/homeDisplay';
 //    shown exactly as written and edited through onSaveNotes (shared save);
 //  - Realtor context is rendered by the caller (children).
 // Carried over from the #151 evaluation redesign onto the #152 workspace.
+//
+// Reflections (D2, `reflectionsOn`: FLH_TOURING_EXPERIENCE and
+// FLH_TOUR_REFLECTIONS for an eligible participant): the caller passes Your
+// reflection (and anything shared with them) as `reflectionSlot`, which
+// replaces Record your take. An earlier take stays readable, never editable.
+// Favorite can only be removed here (onRemoveFavorite); adding one comes only
+// from a positive reflection. Off, everything below is unchanged.
 
 const criterionName = (item) => (item.key.includes(':') ? criterionDisplayLabel(item.key.split(':')[0], item.label) : item.label);
 
@@ -136,7 +143,7 @@ function NotesSection({ home, title, intro, readOnly, isCollaborative, onSaveNot
   );
 }
 
-export default function TourFeedback({ home, match, vocabulary, readOnly = false, isCollaborative = false, perspectiveName = null, coBuyerPerspective = null, coBuyerName = null, saveError = '', onRetry = null, onRecordTake, onToggleWantToTour, onToggleFavorite, onArchive, onRestore, onSaveNotes, onAnswerInPerson, notesEditorKey = 0, children = null }) {
+export default function TourFeedback({ home, match, vocabulary, readOnly = false, isCollaborative = false, perspectiveName = null, coBuyerPerspective = null, coBuyerName = null, saveError = '', onRetry = null, onRecordTake, onToggleWantToTour, onToggleFavorite, onRemoveFavorite = null, onArchive, onRestore, onSaveNotes, onAnswerInPerson, notesEditorKey = 0, reflectionsOn = false, reflectionSlot = null, children = null }) {
   const toured = hasToured(home);
   const verdict = POST_TOUR_VERDICTS.find((item) => item.key === postTourVerdict(home));
   const overall = home.ratings?.[TOUR_RATING_KEY] || 0;
@@ -162,12 +169,25 @@ export default function TourFeedback({ home, match, vocabulary, readOnly = false
       {!readOnly && <div className="flh-tour-plans" aria-label="Your plans for this home">
         {toured ? <span className="hh-detail-toured-state"><Check size={15} aria-hidden="true" /> Toured{tourDate ? ` ${tourDate}` : ''}</span>
           : <button type="button" className={`hh-btn ${home.status === 'Want to Tour' ? 'hh-btn-ghost' : ''}`} aria-pressed={home.status === 'Want to Tour'} onClick={onToggleWantToTour}><Footprints size={15} aria-hidden="true" />{home.status === 'Want to Tour' ? 'On your Want to Tour list' : 'Want to tour'}</button>}
-        <button type="button" className="hh-btn hh-btn-ghost" aria-pressed={home.isFavorite} onClick={onToggleFavorite}><Heart size={15} aria-hidden="true" fill={home.isFavorite ? 'currentColor' : 'none'} />{home.isFavorite ? 'Favorited' : 'Favorite'}</button>
+        {reflectionsOn
+          ? home.isFavorite && <button type="button" className="hh-btn hh-btn-ghost tx-favorite-remove" onClick={onRemoveFavorite}><Heart size={15} aria-hidden="true" fill="currentColor" />Remove from Favorites</button>
+          : <button type="button" className="hh-btn hh-btn-ghost" aria-pressed={home.isFavorite} onClick={onToggleFavorite}><Heart size={15} aria-hidden="true" fill={home.isFavorite ? 'currentColor' : 'none'} />{home.isFavorite ? 'Favorited' : 'Favorite'}</button>}
         <button type="button" className="hh-detail-archive-action" onClick={archived ? onRestore : onArchive}>{archived ? <><RotateCcw size={14} aria-hidden="true" /> Restore</> : 'Archive'}</button>
       </div>}
       {!readOnly && home.coBuyerWantsToTour && <p className="flh-tour-context">Your co-buyer still wants to tour this home.</p>}
 
-      {toured || hasTake ? <section className={`flh-tour-hero is-${verdict?.key || 'none'}`} aria-labelledby="tour-take-heading">
+      {reflectionsOn && !readOnly ? <>
+        {reflectionSlot}
+        {hasTake && <section className={`flh-tour-hero is-${verdict?.key || 'none'}`} aria-labelledby="tour-take-heading">
+          <span className="flh-tour-hero-icon" aria-hidden="true"><VerdictIcon size={24} fill={verdict?.filled ? 'currentColor' : 'none'} /></span>
+          <div>
+            <p className="flh-eyebrow">Your earlier take</p>
+            <h2 id="tour-take-heading" className="hh-serif">{verdict ? verdict.title : 'Your earlier take'}</h2>
+            <p>{verdict ? ({ love: 'A real contender.', considering: 'Not sure yet — still weighing it.', not_for_me: 'Ruled out after seeing it.' })[verdict.key] : ''}{overall > 0 && <> <Stars value={overall} /> overall feeling</>}</p>
+            <p className="flh-tour-context">Recorded before reflections. It stays as it was.</p>
+          </div>
+        </section>}
+      </> : toured || hasTake ? <section className={`flh-tour-hero is-${verdict?.key || 'none'}`} aria-labelledby="tour-take-heading">
         <span className="flh-tour-hero-icon" aria-hidden="true"><VerdictIcon size={24} fill={verdict?.filled ? 'currentColor' : 'none'} /></span>
         <div>
           <p className="flh-eyebrow">{whose} take{readOnly && tourDate ? ` · toured ${tourDate}` : ''}</p>

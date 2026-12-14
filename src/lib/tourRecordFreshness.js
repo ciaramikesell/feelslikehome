@@ -35,6 +35,40 @@ export const revisionOf = (record) => Number(record?.revision) || 0;
 // Revisions only grow (the database guard), so a newer one is the later truth.
 export const isNewerRecord = (next, current) => revisionOf(next) > revisionOf(current);
 
+// D2: three shapes describe the same row, and they are not interchangeable.
+//   full     the whole row as the caller may read it (rowToTourRecord, or a
+//            reflection view's broadcast): id, feeling, notes, sharing;
+//   board    the board's shape (boardTourRecord): times, revision, feeling and
+//            a short excerpt; never the notes, sharing or the row id;
+//   minimal  a D1 view's broadcast: times and revision only.
+// Only a full record may initialise or back the reflection editor or the
+// sharing controls. A partial record of a NEWER revision says only that the
+// full one we hold is out of date (see reflectionFreshness).
+export function isFullTourRecord(record) {
+  return Boolean(record) && typeof record.id === 'string' && record.id !== ''
+    && typeof record.notes === 'string' && typeof record.shareFeeling === 'boolean' && typeof record.shareNotes === 'boolean';
+}
+// The order every source is merged by: a higher revision wins; at the SAME
+// revision a full record completes a partial one (never the reverse).
+export const isBetterRecord = (next, current) => isNewerRecord(next, current)
+  || (revisionOf(next) === revisionOf(current) && isFullTourRecord(next) && !isFullTourRecord(current));
+
+// For a view that needs the full record (the reflection editor, Your
+// reflection): the highest revision this view has heard of from ANY source,
+// partial ones included, per home. 'fresh' only when the full record shown is
+// at least that new; 'stale' means re-read before showing sharing as settled
+// or saving; 'none' means nobody has a row (a new reflection).
+export function noteKnownRevision(known, homeId, record) {
+  const revision = revisionOf(record);
+  if (!homeId || !record || revision <= (known?.[homeId] || 0)) return known;
+  return { ...(known || {}), [homeId]: revision };
+}
+export function reflectionFreshness(record, knownRevision = 0) {
+  if (record && !isFullTourRecord(record)) return 'stale';
+  if (!record) return knownRevision > 0 ? 'stale' : 'none';
+  return revisionOf(record) >= knownRevision ? 'fresh' : 'stale';
+}
+
 let sequence = 0;
 // A tab-wide logical clock (not persisted): stamps knowledge and read starts.
 export const nextTourSequence = () => { sequence += 1; return sequence; };
@@ -60,7 +94,7 @@ export function applyServerSnapshot(state, context, snapshot, homeIds, seq) {
   for (const [homeId, entry] of Object.entries(state.entries)) {
     if (!scope.has(homeId)) continue; // the home left this list
     const next = incoming.get(homeId);
-    if (next) entries[homeId] = isNewerRecord(next, entry.record) ? { record: next, seenAt: seq, source: SOURCE_DB } : entry;
+    if (next) entries[homeId] = isBetterRecord(next, entry.record) ? { record: next, seenAt: seq, source: SOURCE_DB } : entry;
     else if (entry.source === SOURCE_LOCAL) entries[homeId] = entry; // never undone by a payload of unknown age
   }
   for (const [homeId, next] of incoming) {
@@ -73,7 +107,7 @@ export function applyServerSnapshot(state, context, snapshot, homeIds, seq) {
 export function applyLocalRecord(state, homeId, record, seq) {
   if (!state || !homeId || !record) return state;
   const current = state.entries[homeId];
-  if (current && !isNewerRecord(record, current.record)) return state;
+  if (current && !isBetterRecord(record, current.record)) return state;
   return { ...state, entries: { ...state.entries, [homeId]: { record, seenAt: seq, source: SOURCE_LOCAL } } };
 }
 
@@ -92,7 +126,7 @@ export function applyDatabaseRead(state, token, fetched, seq) {
     const current = entries[homeId];
     const next = rows.get(homeId);
     if (next) {
-      if (!current || isNewerRecord(next, current.record)) { entries[homeId] = { record: next, seenAt: seq, source: SOURCE_DB }; changed = true; }
+      if (!current || isBetterRecord(next, current.record)) { entries[homeId] = { record: next, seenAt: seq, source: SOURCE_DB }; changed = true; }
     } else if (current && current.seenAt <= token.startedAt) {
       delete entries[homeId]; // gone in a read that began after we learned it
       changed = true;
@@ -115,7 +149,7 @@ export function noteLearnedRecord(ledger, userId, homeId, record, seq) {
   if (!ledger || !userId || !homeId || !record) return;
   const key = ledgerKey(userId, homeId);
   const current = ledger.get(key);
-  if (!current || isNewerRecord(record, current.record)) ledger.set(key, { record, seenAt: seq });
+  if (!current || isBetterRecord(record, current.record)) ledger.set(key, { record, seenAt: seq });
 }
 
 export function noteDatabaseRead(ledger, userId, token, fetched, seq) {
@@ -125,7 +159,7 @@ export function noteDatabaseRead(ledger, userId, token, fetched, seq) {
     const key = ledgerKey(userId, homeId);
     const current = ledger.get(key);
     const next = rows.get(homeId);
-    if (next) { if (!current || isNewerRecord(next, current.record)) ledger.set(key, { record: next, seenAt: seq }); }
+    if (next) { if (!current || isBetterRecord(next, current.record)) ledger.set(key, { record: next, seenAt: seq }); }
     else if (current && current.seenAt <= token.startedAt) ledger.delete(key);
   }
 }

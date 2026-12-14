@@ -279,7 +279,11 @@ test('flag off: no touring query runs and every page keeps its current behavior'
 });
 
 test('D1 boundary: no reflection route, reflection writes or notifications in the client', () => {
-  assert.ok(!existsSync(new URL('src/app/(app)/tour/[homeId]/reflect', ROOT)), 'no reflection route');
+  // The D2 reflection route exists but is a 404 unless FLH_TOUR_REFLECTIONS is
+  // on as well, so with Reflections off D1 still has no reflection route.
+  const reflectRoute = read('src/app/(app)/tour/[homeId]/reflect/page.js');
+  assert.match(reflectRoute, /if \(!tourReflectionsEnabled\(\)\) notFound\(\);/);
+  assert.ok(reflectRoute.indexOf('notFound()') < reflectRoute.indexOf('createClient()'), 'nothing runs before the flag check');
   const files = ['src/components/touring/BeforeYourVisit.jsx', 'src/components/touring/TourStatusStrip.jsx', 'src/components/touring/SavedHomesFilters.jsx', 'src/components/touring/ProfileVisitSection.jsx', 'src/lib/tourStartFlow.js'];
   for (const path of files) {
     const source = read(path);
@@ -328,7 +332,7 @@ test('freshness: no polling, no stored copy; one re-read only for a replay; writ
   const page = read('src/app/(app)/tour/[homeId]/page.js');
   assert.match(page, /userId=\{user\.id\} renderId=\{globalThis\.crypto\.randomUUID\(\)\}/);
   const visit = read('src/components/touring/BeforeYourVisit.jsx');
-  assert.match(visit, /if \(outcome\.record\) broadcastTourRecord\(userId, home\.id, outcome\.record\);/);
+  assert.match(visit, /if \(outcome\.record\) broadcastTourRecord\(userId, home\.id, outcome\.record, \{ reflection: reflections \}\);/);
   assert.doesNotMatch(visit, /router\.refresh/);
   const board = read('src/components/HomesBoard.jsx');
   assert.match(board, /useTourRecords\(touringBoard \? touring : null, userId, searchId, tourHomeIds\)/);
@@ -425,12 +429,16 @@ test('ordering: fresh renders and Back / Forward replays are still told apart', 
 
 test('ordering: both views use the one shared rule; flag off does nothing', () => {
   const sync = read('src/lib/tourRecordSync.js');
-  assert.match(sync, /applyDatabaseRead\(current, token, fresh, seq\)/);
-  assert.match(sync, /applyServerSnapshot\(current, context, snapshot, ids\.current, seq\)/);
-  assert.match(sync, /applyLocalRecord\(current, homeId, record, seq\)/);
+  // D2 added the view's shape (project) and full-record filter (acceptMap);
+  // D1 views pass neither, so these are the identity for them.
+  assert.match(sync, /applyDatabaseRead\(current, token, acceptMap\(shaped\), seq\)/);
+  assert.match(sync, /applyServerSnapshot\(current, context, acceptMap\(snapshot\), ids\.current, seq\)/);
+  assert.match(sync, /applyLocalRecord\(current, homeId, shaped, seq\)/);
+  assert.match(sync, /const accept = \(record\) => !requireFull \|\| isFullTourRecord\(record\);/);
+  assert.match(sync, /const shape = \(record\) => \(record && shapeRef\.current \? shapeRef\.current\(record\) : record\);/);
   assert.match(sync, /context: touring && userId && searchId \? `\$\{userId\}\|\$\{searchId\}` : null/);
   assert.match(sync, /useTourRecordBroadcasts\(context \? userId : null/);
-  assert.match(sync, /useReplayReconcile\(context \? renderId : null/);
+  assert.match(sync, /useReplayReconcile\(context \? renderId : null, \(\) => \{ reread\(\); \}\);/);
   const visit = read('src/components/touring/BeforeYourVisit.jsx');
   assert.match(visit, /useTourRecordState\(\{/);
   assert.match(visit, /if \(outcome\.record\) applyLocal\(home\.id, outcome\.record\);/);
@@ -483,10 +491,12 @@ test('ordering: the tab ledger is per user, scoped to shown homes, and retired b
 
 test('ordering: views start from the tab ledger; it is memory only and listens only with touring on', () => {
   const sync = read('src/lib/tourRecordSync.js');
-  assert.match(sync, /withTabKnowledge\(createTourRecordState\(context, snapshot, nextTourSequence\(\)\), tabLedger, userId, homeIds\)/);
-  assert.match(sync, /withTabKnowledge\(applyServerSnapshot\(current, context, snapshot, ids\.current, seq\), tabLedger, userId, ids\.current\)/);
-  assert.match(sync, /noteLearnedRecord\(tabLedger, userId, homeId, record, seq\);\n\s*setState\(\(current\) => applyLocalRecord/);
-  assert.match(sync, /noteDatabaseRead\(tabLedger, userId, token, fresh, seq\);\n\s*setState\(\(current\) => applyDatabaseRead/);
+  // The ledger as each view may use it (ledgerFor): the whole ledger for a D1
+  // view; the board's shape for the board; full entries for D2 reflection views.
+  assert.match(sync, /withTabKnowledge\(createTourRecordState\(context, acceptMap\(snapshot\), nextTourSequence\(\)\), ledgerFor\(requireFull, shapeRef\.current\), userId, homeIds\)/);
+  assert.match(sync, /withTabKnowledge\(applyServerSnapshot\(current, context, acceptMap\(snapshot\), ids\.current, seq\), ledgerFor\(requireFull, shapeRef\.current\), userId, ids\.current\)/);
+  assert.match(sync, /noteLearnedRecord\(tabLedger, userId, homeId, record, seq\);/);
+  assert.match(sync, /noteDatabaseRead\(tabLedger, userId, token, shaped, seq\);\n\s*setState\(\(current\) => applyDatabaseRead/);
   assert.match(sync, /if \(!userId\) return undefined;\n\s*listenForTourRecords\(\);/, 'the channel opens only for a touring view');
   assert.doesNotMatch(sync, /localStorage|sessionStorage|indexedDB|setInterval/);
 });

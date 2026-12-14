@@ -25,7 +25,8 @@ export default async function BeforeYourVisitPage({ params }) {
     const user = await requireUser(supabase);
     const { search, isOwner } = await resolveActiveSearch(supabase, user.id);
     const priorities = await resolvePriorities(supabase, search, user.id);
-    if (!(await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities }))) notFound();
+    const access = await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities });
+    if (!access) notFound();
 
     // Authoritative state on every open: the home (under RLS, in the active
     // search, never a staged suggestion) and the caller's own tour record.
@@ -39,7 +40,7 @@ export default async function BeforeYourVisitPage({ params }) {
       <BeforeYourVisit
         home={home} priorities={normalizePriorities(priorities)} commuteDestinations={commuteDestinations}
         initialRecord={recordState.record} recordsAvailable={recordState.available}
-        userId={user.id} renderId={globalThis.crypto.randomUUID()}
+        userId={user.id} renderId={globalThis.crypto.randomUUID()} searchId={search.id} reflections={access.reflections}
       />
     );
   });

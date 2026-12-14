@@ -43,12 +43,14 @@ import { deriveFlhMoment } from '@/lib/flhMoments';
 import { applyPostTourVerdict, archiveHome, hasToured, isFavoriteHome, restoreHome as restoreLifecycleHome } from '@/lib/lifecycle';
 import SavedHomesFilters from '@/components/touring/SavedHomesFilters';
 import TourStatusStrip, { beforeVisitHref } from '@/components/touring/TourStatusStrip';
-import { useTourRecords } from '@/lib/tourRecordSync';
-import { normalizeTouringView, tourStripState, touringCounts, touringViewHomes, touringViewHref, TOURING_EMPTY_STATES } from '@/lib/touringLifecycle';
+import { usePersonalStateBroadcasts, useTourRecords } from '@/lib/tourRecordSync';
+import {
+  normalizeTouringView, reflectHref, reflectionEntry, REFLECTION_ENTRY_LABELS, REFLECTION_FAVORITES_EMPTY, tourStripState, touringCounts, touringViewHomes, touringViewHref, TOURING_EMPTY_STATES,
+} from '@/lib/touringLifecycle';
 import { createClient } from '@/lib/supabase/client';
 import { deleteHome as deleteHomeQuery } from '@/lib/supabase/data';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
-import { recordConfirmedHomeSave, recordDeletedHome, withConfirmedSaves } from '@/lib/confirmedHomeSaves';
+import { recordConfirmedHomeSave, recordDeletedHome, withConfirmedSave, withConfirmedSaves } from '@/lib/confirmedHomeSaves';
 import {
   deriveWantToTourState, hasSharedHomeChanges, saveHomePersonalAndShared, saveHomePersonalState,
 } from '@/lib/supabase/collaboration';
@@ -117,6 +119,9 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
     ? deriveWantToTourState(home, home.coBuyerWantsToTour ? [{ status: 'Want to Tour' }] : [])
     : null;
   const moment = deriveFlhMoment(home);
+  // Reflections (D2): one link to the reflection replaces the legacy take.
+  const entry = tourStrip?.reflections ? reflectionEntry(home, tourStrip.record) : null;
+  const reflectionLink = entry ? { href: reflectHref(home.id, { edit: entry === 'edit' }), label: REFLECTION_ENTRY_LABELS[entry] } : null;
 
   const { setRef: commuteRef, getState: getCommuteState } = useCommuteObserver(home, commuteDestinations);
   const commuteEvaluation = evaluateCommute(commuteDestinations, getCommuteState);
@@ -206,7 +211,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
                 <ChevronRight size={18} aria-hidden="true" />
               </span>
               {tourStrip
-                ? tourStrip.state !== 'standard' && <TourStatusStrip compact state={tourStrip.state} home={home} record={tourStrip.record} />
+                ? tourStrip.state !== 'standard' && <TourStatusStrip compact state={tourStrip.state} home={home} record={tourStrip.record} reflections={tourStrip.reflections} />
                 : onTourList && <span className="hh-native-card-tag"><Check size={12} strokeWidth={2.6} aria-hidden="true" /> Want to Tour</span>}
               {filterResult?.status === 'possible' && <span className="hh-native-card-tag is-quiet">Possible match</span>}
             </Link>
@@ -218,7 +223,9 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
                 {tourStrip && (tourStrip.state === 'want' || tourStrip.state === 'started') && <li><Link href={beforeVisitHref(home.id)} onClick={closeNativeActions}><Footprints size={18} aria-hidden="true" /><span>{tourStrip.state === 'started' ? 'Touring today · Worth a closer look' : 'Get ready for your visit'}</span></Link></li>}
                 {isPreTour && <li><button type="button" onClick={() => { selectionHaptic(); onWantToTour(home); closeNativeActions(); }}><Footprints size={18} aria-hidden="true" /><span>Want to Tour</span></button></li>}
                 {onTourList && <li><button type="button" aria-label="Remove from Want to Tour" onClick={() => { selectionHaptic(); onRemoveFromTour(home); closeNativeActions(); }}><Check size={18} aria-hidden="true" /><span>On your tour list · Remove</span></button></li>}
-                {toured && <li><button type="button" onClick={() => { closeNativeActions(); onOpenPostTour(home); }}><MessageCircle size={18} aria-hidden="true" /><span>Edit my thoughts</span></button></li>}
+                {reflectionLink
+                  ? <li><Link href={reflectionLink.href} onClick={closeNativeActions}><MessageCircle size={18} aria-hidden="true" /><span>{reflectionLink.label}</span></Link></li>
+                  : toured && onOpenPostTour && <li><button type="button" onClick={() => { closeNativeActions(); onOpenPostTour(home); }}><MessageCircle size={18} aria-hidden="true" /><span>Edit my thoughts</span></button></li>}
                 {home.listingUrl && <li><a href={home.listingUrl} target="_blank" rel="noreferrer" onClick={closeNativeActions}><ArrowUpRight size={18} aria-hidden="true" /><span>Original listing</span></a></li>}
                 {floorPlans && <li><button type="button" onClick={() => { closeNativeActions(); floorPlans.open(home); }}><LayoutPanelTop size={18} aria-hidden="true" /><span>Floor plans</span></button></li>}
                 <li><button type="button" onClick={() => { closeNativeActions(); onEdit(home); }}><Pencil size={18} aria-hidden="true" /><span>Edit</span></button></li>
@@ -333,7 +340,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
             )
           ) : notesPreview}
 
-          {tourStrip && <TourStatusStrip state={tourStrip.state} home={home} record={tourStrip.record} />}
+          {tourStrip && <TourStatusStrip state={tourStrip.state} home={home} record={tourStrip.record} reflections={tourStrip.reflections} />}
 
           {mode === 'tour' && wantToTourState?.wantToTourLabel && (
             <div className="hh-lifecycle-status">
@@ -341,12 +348,19 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
             </div>
           )}
 
-          {onTourList && mode !== 'homes' && (
+          {/* Reflections on (D2): the legacy take is retired here; the card
+              links to the reflection instead and never opens PostTourModal. */}
+          {reflectionLink && (
+            <Link href={reflectionLink.href} className="hh-btn hh-btn-ghost hh-card-tour-action is-quiet">
+              <MessageCircle size={13} aria-hidden="true" /> {reflectionLink.label}
+            </Link>
+          )}
+          {!tourStrip?.reflections && onOpenPostTour && onTourList && mode !== 'homes' && (
             <button type="button" className="hh-btn hh-card-tour-action" onClick={() => onOpenPostTour(home)}>
               <MessageCircle size={13} aria-hidden="true" /> I toured this home
             </button>
           )}
-          {toured && (
+          {!tourStrip?.reflections && onOpenPostTour && toured && (
             <button type="button" className="hh-btn hh-btn-ghost hh-card-tour-action is-quiet" onClick={() => onOpenPostTour(home)}>
               <MessageCircle size={13} aria-hidden="true" /> Edit my thoughts
             </button>
@@ -391,7 +405,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
   );
 }
 
-function CardGrid({ homes, priorities, commuteDestinations, mode, filterResults = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null, tourRecords = null }) {
+function CardGrid({ homes, priorities, commuteDestinations, mode, filterResults = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null, tourRecords = null, reflections = false }) {
   return (
     <div className="hh-homes-grid">
       {homes.map((h) => (
@@ -399,7 +413,7 @@ function CardGrid({ homes, priorities, commuteDestinations, mode, filterResults 
           key={h.id} home={h} priorities={priorities} commuteDestinations={commuteDestinations} mode={mode} filterResult={filterResults?.get(h.id) || null} onEdit={onEdit} onOpen={onOpen} onArchiveRequest={onArchiveRequest}
           onWantToTour={onWantToTour} onOpenPostTour={onOpenPostTour} onRemoveFromTour={onRemoveFromTour}
           onRestore={onRestore} onRequestDelete={onRequestDelete} floorPlans={floorPlans}
-          tourStrip={tourRecords ? { state: tourStripState(h, tourRecords[h.id]), record: tourRecords[h.id] || null } : null}
+          tourStrip={tourRecords ? { state: tourStripState(h, tourRecords[h.id]), record: tourRecords[h.id] || null, reflections } : null}
         />
       ))}
     </div>
@@ -454,6 +468,15 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   const liveTourRecords = useTourRecords(touringBoard ? touring : null, userId, searchId, tourHomeIds);
   const tourRecords = touringBoard ? (liveTourRecords || {}) : null;
   const setHomes = workspace?.setHomes ?? setLocalHomes;
+  // Reflections (D2, FLH_TOUR_REFLECTIONS with touring): the legacy take is
+  // retired for this participant — no PostTourModal, no applyPostTourVerdict.
+  const reflectionsOn = touringBoard && Boolean(touring?.reflections);
+  // A reflection, answer or archive in another tab of this browser: its row is
+  // put over this copy only if newer (confirmedHomeSaves orders by updated_at).
+  usePersonalStateBroadcasts(reflectionsOn, userId, searchId, (saved) => {
+    recordConfirmedHomeSave(userId, saved);
+    setHomes((current) => current.map((home) => (home.id === saved.id ? (withConfirmedSave(userId, home) || home) : home)));
+  });
   // Always render from the latest server-authorized criteria. Keeping the first
   // prop in state made unknown counts and Match summaries survive router refreshes.
   const priorities = initialPriorities;
@@ -768,9 +791,11 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
   // A tour reaction is participant-owned feedback, not a home-status command.
   // In particular, "Definitely not" never archives implicitly.
   const handleVerdict = useCallback((home, verdict, patch) => {
+    // Retired with reflections on (D2): a stale handler can never write the legacy take.
+    if (reflectionsOn) return Promise.reject(new Error('Record your take is replaced by reflections.'));
     const next = applyPostTourVerdict(home, verdict, patch);
     return saveHome(next, { shared: hasSharedHomeChanges(next, home) });
-  }, [saveHome]);
+  }, [saveHome, reflectionsOn]);
 
   const confirmArchive = useCallback((reason) => {
     if (!archiveTarget) return;
@@ -1081,7 +1106,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
 
       {filtered.length === 0 ? (
         touringBoard && touringView !== 'all' && quickFiltered.length === 0 && baseList.length === 0 ? (
-          <EmptyLifecycleState icon={touringView === 'favorites' ? Heart : Footprints} title={TOURING_EMPTY_STATES[touringView].title} body={TOURING_EMPTY_STATES[touringView].body}>
+          <EmptyLifecycleState icon={touringView === 'favorites' ? Heart : Footprints} title={(reflectionsOn && touringView === 'favorites' ? REFLECTION_FAVORITES_EMPTY : TOURING_EMPTY_STATES[touringView]).title} body={(reflectionsOn && touringView === 'favorites' ? REFLECTION_FAVORITES_EMPTY : TOURING_EMPTY_STATES[touringView]).body}>
             <button type="button" className="hh-btn hh-btn-ghost" onClick={() => changeTouringView('all')}>Show all homes</button>
           </EmptyLifecycleState>
         ) : mode === 'favorites' ? (
@@ -1121,8 +1146,8 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
       ) : (
         <CardGrid
           homes={filtered} priorities={priorities} commuteDestinations={initialCommuteDestinations} mode={mode} filterResults={refinement.active ? refinement.byId : null} onEdit={openHome} onOpen={markOpenedFromBoard} onArchiveRequest={setArchiveTarget}
-          onWantToTour={wantToTour} onOpenPostTour={setPostTourTarget} onRemoveFromTour={removeFromTour}
-          onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards} tourRecords={tourRecords}
+          onWantToTour={wantToTour} onOpenPostTour={reflectionsOn ? null : setPostTourTarget} onRemoveFromTour={removeFromTour}
+          onRestore={restoreHome} onRequestDelete={setDeleteTarget} floorPlans={floorPlanCards} tourRecords={tourRecords} reflections={reflectionsOn}
         />
       )}
 
@@ -1152,7 +1177,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
         />
       )}
 
-      {postTourTarget && (
+      {postTourTarget && !reflectionsOn && (
         <PostTourModal
           key={`${postTourTarget.id}:${postTourTarget.reaction ?? 'none'}`}
           home={postTourTarget}

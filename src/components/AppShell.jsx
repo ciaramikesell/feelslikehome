@@ -14,6 +14,7 @@ import InviteCoBuyer from '@/components/InviteCoBuyer';
 import BetaFeedback from '@/components/BetaFeedback';
 import Sheet from '@/components/Sheet';
 import { FeatureFlagsProvider } from '@/components/FeatureFlags';
+import { REFLECTION_TUTORIAL_LINE } from '@/lib/touringLifecycle';
 
 const TAB_ICONS = {
   homes: HomeIcon,
@@ -130,7 +131,21 @@ const HOW_TO_STEPS = [
   { title: 'Compare your finalists', body: "At some point, you're not looking for more homes — you're choosing between the right ones. Use Compare when the question becomes, “Which of these is actually right for me?”", icon: Scale },
 ];
 
-function HowToUseModal({ onClose }) {
+// Post-Tour Reflections (D2, FLH_TOUR_REFLECTIONS with Touring on, eligible
+// buyer searches only): Favorites now come from how a visit felt, so the two
+// steps that taught the retired Favorite-before-touring and Overall Feeling
+// flows are re-worded. Every other step, and the flag-off copy, is unchanged.
+const REFLECTION_STEP_COPY = {
+  "Decide what's worth seeing": 'Use Want to Tour to narrow the field to the homes worth seeing in person. Fewer tabs, better contenders.',
+  'Tell us how it actually felt': `${REFLECTION_TUTORIAL_LINE} Homes that felt like home become your Favorites, and anything you want to remember stays private unless you choose to share it.`,
+};
+
+export function howToSteps({ tourReflections = false } = {}) {
+  if (!tourReflections) return HOW_TO_STEPS;
+  return HOW_TO_STEPS.map((step) => (REFLECTION_STEP_COPY[step.title] ? { ...step, body: REFLECTION_STEP_COPY[step.title] } : step));
+}
+
+function HowToUseModal({ onClose, tourReflections = false }) {
   return (
     <Sheet open onClose={onClose} title="How Feels Like Home works" size="journey" className="hh-how-to">
       <div className="hh-how-to-intro">
@@ -140,7 +155,7 @@ function HowToUseModal({ onClose }) {
       </div>
 
       <ol className="hh-how-to-steps">
-        {HOW_TO_STEPS.map((step, i) => {
+        {howToSteps({ tourReflections }).map((step, i) => {
           const Icon = step.icon;
           return (
             <li key={step.title} className="hh-how-to-step">
@@ -283,7 +298,7 @@ function NameCompletionPrompt({ userId, onSaved }) {
   );
 }
 
-export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, homeProfileEnabled = false }) {
+export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, tourReflections = false, homeProfileEnabled = false }) {
   const pathname = usePathname();
   const router = useRouter();
   const [howToOpen, setHowToOpen] = useState(false);
@@ -436,7 +451,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
           onFinish={finishTour}
         />
       )}
-      {howToOpen && <HowToUseModal onClose={() => setHowToOpen(false)} />}
+      {howToOpen && <HowToUseModal onClose={() => setHowToOpen(false)} tourReflections={tourReflections} />}
       {hasBuyerSearch && pathname === '/homes' && (
         <NativeSearchContextSheet
           open={contextOpen} onClose={() => setContextOpen(false)} userId={userId} accessibleSearches={accessibleSearches}

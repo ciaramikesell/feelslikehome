@@ -8,7 +8,8 @@
 // my tour" records an explicit start (start_home_tour) and nothing else: no
 // Toured, no Favorite, no Match change, no location, no reminder in D1.
 // The reflection journey ("I've already toured this home", "Share your
-// impressions") belongs to D2 and is not offered here.
+// impressions", "Edit my reflection") is offered only with reflections on
+// (D2, FLH_TOUR_REFLECTIONS); off, this page is exactly D1's.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Smartphone } from 'lucide-react';
@@ -23,12 +24,13 @@ import { buildTourPreparation, preparationHeadline } from '@/lib/tourPreparation
 import { operationFor, runTourOperation } from '@/lib/tourStartFlow';
 import { loadTourRecord } from '@/lib/supabase/tourReflections';
 import { broadcastTourRecord, useTourRecordState } from '@/lib/tourRecordSync';
+import { reflectHref } from '@/lib/touringLifecycle';
 import './touring.css';
 
 const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap';
 const PHONE_NOTE = 'Put your phone away and enjoy the visit. You can tell us what you thought afterward.';
 
-function TouringRoot({ children }) {
+export function TouringRoot({ children }) {
   return (
     <>
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -38,7 +40,7 @@ function TouringRoot({ children }) {
   );
 }
 
-function BackLink() {
+export function BackLink() {
   return <Link href="/homes" className="tx-back"><ArrowLeft size={16} aria-hidden="true" />My homes</Link>;
 }
 
@@ -109,7 +111,7 @@ function PreparationList({ preparation, headingLevel = 'h2' }) {
 }
 
 // `client` is for the development preview only (/dev/touring); the app uses the browser Supabase client.
-export default function BeforeYourVisit({ home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true, userId = null, renderId = null, client: previewClient = null }) {
+export default function BeforeYourVisit({ home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true, userId = null, renderId = null, client: previewClient = null, searchId = null, reflections = false }) {
   const client = useMemo(() => previewClient || createClient(), [previewClient]);
   // The caller's own record, ordered with every other source (server render,
   // Back / Forward re-read, other tabs, this page's writes) by revision; see
@@ -122,6 +124,7 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
   }, [userId, home.id]);
   const { records, applyLocal } = useTourRecordState({
     context: `${userId ?? 'preview'}|${home.id}`, userId, snapshot, renderId, available: recordsAvailable, homeIds, load: loadOwn, client,
+    scope: userId && searchId ? `${userId}|${searchId}` : null,
   });
   const record = records?.[home.id] ?? null;
   const [busy, setBusy] = useState(null); // 'start' | 'cancel' | null
@@ -158,7 +161,7 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
     // A definite answer is the database's row; it wins only if no newer one arrived meanwhile.
     if (outcome.record) applyLocal(home.id, outcome.record);
     // Tell this browser's other open views (Saved Homes, this page) the result.
-    if (outcome.record) broadcastTourRecord(userId, home.id, outcome.record);
+    if (outcome.record) broadcastTourRecord(userId, home.id, outcome.record, { reflection: reflections });
     if (outcome.outcome === 'forbidden') { setUnavailable(true); return; }
     if (outcome.outcome === 'uncertain') setNotice({ tone: 'error', text: outcome.message, retryActive: outcome.pending ? active : null });
     else if (outcome.outcome === 'conflict' || outcome.outcome === 'archived') setNotice({ tone: 'info', text: outcome.message });
@@ -210,6 +213,7 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
                 )}
                 {status}
                 <div className="tx-actions">
+                  {reflections && <Link href={reflectHref(home.id)} className="tx-button is-primary">Share your impressions</Link>}
                   <Link href="/homes" className="tx-button is-secondary">Back to my homes</Link>
                 </div>
                 <p className="tx-cancel">
@@ -240,6 +244,9 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
                     <button type="button" className="tx-button is-primary" onClick={() => act(true)} disabled={Boolean(busy)} aria-busy={busy === 'start' ? 'true' : undefined}>
                       {busy === 'start' ? 'Starting…' : 'I’m starting my tour'}
                     </button>
+                    {reflections && (record?.reflectedAt
+                      ? <Link href={reflectHref(home.id, { edit: true })} className="tx-button is-secondary">Edit my reflection</Link>
+                      : <Link href={reflectHref(home.id)} className="tx-button is-secondary">I’ve already toured this home</Link>)}
                   </div>
                 )}
                 <p className="tx-phone-note"><Smartphone size={18} aria-hidden="true" /><span>{PHONE_NOTE}</span></p>

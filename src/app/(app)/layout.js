@@ -6,7 +6,8 @@ import { resolveActiveSearch, getAccessibleSearches, needsSharedSearchSetup, res
 import { entersAsRealtor } from '@/lib/realtorEntry';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 import AppShell from '@/components/AppShell';
-import { homeDiscoveryV9Enabled, onboardingV3Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryV9Enabled, onboardingV3Enabled, tourReflectionsEnabled } from '@/lib/featureFlags';
+import { resolveTouringAccess } from '@/lib/supabase/touringAccess';
 
 export default async function AppGroupLayout({ children }) {
   return withAuthRecovery(async () => {
@@ -74,9 +75,14 @@ export default async function AppGroupLayout({ children }) {
       resolvePriorities(supabase, search, user.id),
       getSearchParticipantIds(supabase, search),
     ]);
+    // D2 tutorial copy: only when both touring flags are on AND this buyer
+    // search is touring-eligible (no extra query otherwise).
+    const tourReflections = tourReflectionsEnabled()
+      ? Boolean((await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities }).catch(() => null))?.reflections)
+      : false;
 
     return (
-      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={features} homeProfileEnabled={homeProfileEnabled}>
+      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={features} homeProfileEnabled={homeProfileEnabled} tourReflections={tourReflections}>
         {children}
       </AppShell>
     );
