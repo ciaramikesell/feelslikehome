@@ -1,6 +1,13 @@
 // Home Discovery V9 drafts conflict fix
-// (supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql,
+// (supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql,
+//  which supersedes 2026-12-13-home-discovery-drafts-conflict-errcode.sql;
 //  docs/home-discovery-v9/drafts-conflict-hotfix.md).
+//
+// Part 1b (real Postgres): both migration files under five client execution
+// models (A–E). The 2026-12-13 file reproduces the Production incident under
+// autocommit (replacements committed, then 42P01); the 2026-12-14 file is
+// atomic under every model, including rollback of both functions when its
+// preflight or its verification fails.
 //
 // Part 0 (no database): the client recognises the two RPCs' own conflicts
 // under both the old (40001) and the new (PT409) SQLSTATE, and nothing else.
@@ -42,7 +49,10 @@ const D = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const ORIGINAL = 'supabase/migrations/2026-12-09-home-discovery-drafts.sql';
-const FIX = 'supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql';
+const FIX = 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql';
+// Superseded; never replayed (it is not in POST_SNAPSHOT_MIGRATIONS). Kept to
+// test the incident and the equivalence of the two forms.
+const SUPERSEDED = 'supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql';
 const CHECK = read('supabase/home-discovery-drafts-conflict-fix-check.sql').replace(/;\s*$/, '');
 const DRAFTS_CHECK = read('supabase/home-discovery-drafts-check.sql').replace(/;\s*$/, '');
 const crlf = (sql) => sql.replace(/\r?\n/g, '\r\n');
@@ -55,11 +65,13 @@ const FINGERPRINTS = {
 };
 // The two CREATE OR REPLACE statements, verbatim from a migration file.
 const definitions = (sql) => ({
-  save: sql.match(/create or replace function public\.save_home_discovery_draft\([\s\S]*?\n\$\$;\n/)[0],
-  confirm: sql.match(/create or replace function public\.confirm_home_discovery_draft\([\s\S]*?\n\$\$;\n/)[0],
+  save: sql.match(/create or replace function public\.save_home_discovery_draft\([\s\S]*?\n\$\$;?\n/)[0],
+  confirm: sql.match(/create or replace function public\.confirm_home_discovery_draft\([\s\S]*?\n\$\$;?\n/)[0],
 });
 const ORIGINAL_DEFS = definitions(read(ORIGINAL));
 const FIXED_DEFS = definitions(read(FIX));
+// Both forms carry the same two definitions (apart from the statement terminator).
+const SUPERSEDED_DEFS = definitions(read(SUPERSEDED));
 
 /* --------------------------- part 0: the client contract --------------------------- */
 
@@ -333,6 +345,155 @@ dbTest('client helpers recognise the conflict before the migration (40001) and a
     const done = await D.confirmHomeDiscoveryDraft(client, search, owner, { reviewedRevision: review.reviewedRevision, confirmationId: randomUUID() });
     assert.equal(done.outcome, 'confirmed');
   }
+});
+
+/* ------------------- part 1b: client execution models (A–E) ------------------- */
+
+// Top-level statements of a script (dollar quotes and -- comments respected),
+// as a client that sends one statement per round trip would split it.
+function statements(text) {
+  const out = [];
+  let current = '';
+  let tag = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const rest = text.slice(i);
+    if (!tag && rest.startsWith('--')) {
+      const nl = text.indexOf('\n', i);
+      const end = nl < 0 ? text.length : nl;
+      current += text.slice(i, end);
+      i = end - 1;
+      continue;
+    }
+    const quote = rest.match(/^\$[A-Za-z_]*\$/);
+    if (quote) {
+      if (!tag) tag = quote[0]; else if (tag === quote[0]) tag = null;
+      current += quote[0];
+      i += quote[0].length - 1;
+      continue;
+    }
+    if (!tag && text[i] === ';') { if (current.trim()) out.push(current.trim()); current = ''; continue; }
+    current += text[i];
+  }
+  if (current.trim()) out.push(current.trim());
+  return out;
+}
+const isTxControl = (statement) => /^(begin|commit)$/i.test(statement.replace(/^(\s|--[^\n]*\n)*/g, '').trim());
+const withoutTxControl = (sql) => statements(sql).filter((st) => !isTxControl(st)).map((st) => `${st};`).join('\n');
+const psqlRun = (db, args, input) => {
+  const result = spawnSync('psql', [...PG_ARGS(), '-d', db.name, ...args], { input, encoding: 'utf8', env: { ...process.env, PGOPTIONS: '-c check_function_bodies=on -c client_min_messages=warning' } });
+  const errorLine = (result.stderr || '').split('\n').find((line) => /ERROR:/.test(line)) || null;
+  return { ok: result.status === 0 && !errorLine, error: errorLine };
+};
+// How a SQL client may submit a script. Production's SQL Editor behaved like
+// C or E for the 2026-12-13 file (the exact error, with the replacements
+// already committed); which one it uses is not visible from here.
+const MODELS = {
+  A: { label: 'one session, statement by statement, BEGIN in effect', run: (db, sql) => psqlRun(db, ['-f', '-'], sql) },
+  B: { label: 'whole script as one simple-query message', run: (db, sql) => psqlRun(db, ['-c', sql.replace(/^﻿/, '')]) },
+  C: { label: 'each statement autocommitted on its own connection', run: (db, sql) => {
+    for (const statement of statements(sql).filter((st) => !isTxControl(st))) {
+      const result = psqlRun(db, ['-c', statement]);
+      if (!result.ok) return result;
+    }
+    return { ok: true, error: null };
+  } },
+  D: { label: 'one message, BEGIN / COMMIT removed (implicit transaction)', run: (db, sql) => psqlRun(db, ['-c', withoutTxControl(sql)]) },
+  E: { label: 'one session, statement by statement, BEGIN not in effect', run: (db, sql) => psqlRun(db, ['-f', '-'], withoutTxControl(sql)) },
+};
+const identity = (db) => db.admin(`select p.proname, p.oid::int as oid, pg_get_userbyid(p.proowner) as owner, p.proacl::text as acl, p.prosecdef, p.proconfig,
+    md5(replace(p.prosrc, E'\\r\\n', E'\\n')) as norm from pg_proc p
+  where p.pronamespace = 'public'::regnamespace and p.proname in ('save_home_discovery_draft', 'confirm_home_discovery_draft') order by 1`);
+const norms = (db) => Object.fromEntries(identity(db).map((row) => [row.proname.split('_')[0], row.norm]));
+const BEFORE = { save: FINGERPRINTS.save.before, confirm: FINGERPRINTS.confirm.before };
+const AFTER = { save: FINGERPRINTS.save.after, confirm: FINGERPRINTS.confirm.after };
+
+dbTest('both migration files define the same two functions (apart from the statement terminator)', () => {
+  for (const which of ['save', 'confirm']) assert.equal(FIXED_DEFS[which].replace(/\$\$;?\n$/, '$$\n'), SUPERSEDED_DEFS[which].replace(/\$\$;?\n$/, '$$\n'), which);
+  assert.equal(statements(read(FIX)).some((st) => /\bcreate\s+(temporary|temp)\b/i.test(st.replace(/--[^\n]*/g, ''))), false, 'no temporary table');
+  assert.equal(statements(read(FIX)).filter((st) => !isTxControl(st)).length, 1, 'one statement');
+  assert.equal(POST_SNAPSHOT_MIGRATIONS.some((step) => step.file === SUPERSEDED), false, 'the superseded file is never replayed');
+});
+
+dbTest('incident: the superseded 2026-12-13 file commits both replacements and then fails 42P01 under autocommit (C, E); A, B, D apply', () => {
+  for (const [key, model] of Object.entries(MODELS)) {
+    const db = database(BEFORE_FIX);
+    const result = model.run(db, read(SUPERSEDED));
+    if (key === 'C' || key === 'E') {
+      assert.equal(result.ok, false, key);
+      assert.match(result.error, /relation "hd_conflict_fix_before" does not exist/, key);
+      assert.deepEqual(norms(db), AFTER, `${key}: replacements committed before verification`);
+    } else {
+      assert.equal(result.ok, true, `${key}: ${result.error}`);
+      assert.deepEqual(norms(db), AFTER, key);
+    }
+    db.drop();
+    databases.splice(databases.indexOf(db), 1);
+  }
+});
+
+dbTest('the atomic 2026-12-14 file applies and re-applies under every model (A–E), keeping OID, owner, ACL and settings', () => {
+  for (const [key, model] of Object.entries(MODELS)) {
+    const db = database(BEFORE_FIX);
+    const before = identity(db);
+    for (const run of ['apply', 're-run']) {
+      const result = model.run(db, read(FIX));
+      assert.equal(result.ok, true, `${key} ${run} (${model.label}): ${result.error}`);
+      assert.deepEqual(norms(db), AFTER, `${key} ${run}`);
+      assert.deepEqual(identity(db).map(({ norm, ...rest }) => rest), before.map(({ norm, ...rest }) => rest), `${key} ${run}: identity unchanged`);
+    }
+    assert.equal(db.admin(`select count(*)::int as n from pg_class where relname = 'hd_conflict_fix_before'`)[0].n, 0);
+    db.drop();
+    databases.splice(databases.indexOf(db), 1);
+  }
+});
+
+dbTest('autocommit rollback: under every model, a preflight refusal or a failed verification leaves both functions untouched; a mixed state is completed', () => {
+  const tamperedMigration = read(FIX).replace("raise exception 'a confirmation id is required'", "raise exception 'a confirmation id is needed'");
+  assert.notEqual(tamperedMigration, read(FIX));
+  for (const [key, model] of Object.entries(MODELS)) {
+    const db = database(BEFORE_FIX);
+    const before = identity(db);
+
+    // Preflight refusal: confirm carries an unrecognised (whitespace-only) change.
+    db.exec(ORIGINAL_DEFS.confirm.replace('begin\n', 'begin \n'));
+    const tampered = identity(db);
+    const refused = model.run(db, read(FIX));
+    assert.equal(refused.ok, false, key);
+    assert.match(refused.error, /drafts conflict fix preflight: .*confirm_home_discovery_draft.*unrecognised body/, key);
+    assert.deepEqual(identity(db), tampered, `${key}: preflight refusal changed nothing (save not replaced)`);
+    db.exec(ORIGINAL_DEFS.confirm);
+
+    // Failed verification after both replacements ran: both roll back.
+    const failed = model.run(db, tamperedMigration);
+    assert.equal(failed.ok, false, key);
+    assert.match(failed.error, /drafts conflict fix verify: public\.confirm_home_discovery_draft is not the corrected definition/, key);
+    assert.deepEqual(identity(db), before, `${key}: neither function was left replaced`);
+    assert.deepEqual(norms(db), BEFORE, key);
+
+    // Mixed state (save already corrected): completed atomically.
+    db.exec(FIXED_DEFS.save);
+    const mixed = model.run(db, read(FIX));
+    assert.equal(mixed.ok, true, `${key}: ${mixed.error}`);
+    assert.deepEqual(norms(db), AFTER, `${key}: mixed state completed`);
+    db.drop();
+    databases.splice(databases.indexOf(db), 1);
+  }
+});
+
+dbTest('current Production state (corrected bodies stored with CRLF, from the 2026-12-13 run): every check passes; the atomic file is not required, and would only re-verify', () => {
+  const db = database(BEFORE_FIX);
+  for (const which of ['save', 'confirm']) db.exec(crlf(SUPERSEDED_DEFS[which]));
+  const production = identity(db);
+  for (const row of production) assert.equal(row.norm, AFTER[row.proname.split('_')[0]]);
+  assert.equal(fn(db, 'save').src.includes('\r\n'), true, 'stored with CRLF');
+  assert.deepEqual(db.admin(`select md5(prosrc) as raw from pg_proc where proname in ('save_home_discovery_draft', 'confirm_home_discovery_draft') order by proname`).map((r) => r.raw),
+    ['61b42e32a2d8d0cd590db1c26044bbea', 'f247f9aa9713a6edd504e9e4fb59e737'], 'the raw md5s the founder read in Production');
+  for (const row of checkRows(db).filter((r) => r.fn !== 'info')) assert.equal(row.ok, true, `${row.fn} ${row.check_name}: ${row.detail}`);
+  assert.equal(checkRows(db).find((r) => r.fn === 'info').detail, 'none');
+  const result = MODELS.C.run(db, read(FIX));
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(identity(db).map(({ norm, ...rest }) => rest), production.map(({ norm, ...rest }) => rest), 'OID, owner, ACL and settings unchanged');
+  assert.deepEqual(norms(db), AFTER);
 });
 
 /* ------------------------------ part 2: over PostgREST ------------------------------ */

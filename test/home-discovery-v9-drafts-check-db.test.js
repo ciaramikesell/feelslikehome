@@ -9,9 +9,10 @@ import { readFileSync } from 'node:fs';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON, POST_SNAPSHOT_MIGRATIONS } from './support/supabaseDb.mjs';
 
 const MIGRATION = 'supabase/migrations/2026-12-09-home-discovery-drafts.sql';
-// The 2026-12-13 conflict fix replaces this migration's functions, so it is
-// left out here too (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
-const CONFLICT_FIX = 'supabase/migrations/2026-12-13-home-discovery-drafts-conflict-errcode.sql';
+// The conflict fix (2026-12-14 atomic form) replaces this migration's
+// functions, so it is left out here too
+// (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
+const CONFLICT_FIX = 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql';
 const CHECK = readFileSync(new URL('../supabase/home-discovery-drafts-check.sql', import.meta.url), 'utf8').replace(/;\s*$/, '');
 const ROLLBACK = readFileSync(new URL('../docs/home-discovery-v9/drafts-and-collection.md', import.meta.url), 'utf8')
   .match(/```sql\n-- Rollback[\s\S]*?```/)[0].replace(/```sql\n|```/g, '');
