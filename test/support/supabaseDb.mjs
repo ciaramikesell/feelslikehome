@@ -54,6 +54,12 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   { file: 'supabase/migrations/2026-12-09-home-discovery-drafts.sql' },
   { file: 'supabase/migrations/2026-12-10-garage-capacity-match.sql' },
   { file: 'supabase/migrations/2026-12-11-home-tour-reflections.sql' },
+  { file: 'supabase/migrations/2026-12-12-home-tour-reflections-guard-conflict-errcode.sql' },
+  // 2026-12-13-home-discovery-drafts-conflict-errcode.sql is superseded and
+  // never replayed: its verify reads an ON COMMIT DROP temporary table, which
+  // fails (after committing) under clients that do not hold one transaction.
+  // The single-statement 2026-12-14 form reaches the same definitions.
+  { file: 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql' },
 ];
 
 const SUPABASE_SHIM = `

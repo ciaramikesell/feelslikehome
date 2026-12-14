@@ -193,8 +193,8 @@ The workflow cannot silently overwrite a competing edit:
 
 1. Checks the caller is a decision-maker on the search.
 2. Locks the draft. A repeat of a confirmation that already succeeded (same `confirmation_id`, or the same reviewed revision) returns `already_confirmed` and writes nothing.
-3. Refuses (40001 `home_discovery_draft_conflict`) if the draft changed after the buyer reviewed it, because the buyer has not seen that version.
-4. Locks the participant's confirmed row. It refuses (40001 `home_discovery_priorities_changed`) if that row differs from the document the merge was computed from. `confirmHomeDiscoveryDraft` then recomputes from the latest document: it retries if nothing conflicts, and otherwise stops for the buyer (§4.1).
+3. Refuses (`PT409`, HTTP 409, `home_discovery_draft_conflict`; `40001` before `2026-12-13-home-discovery-drafts-conflict-errcode.sql`, see `drafts-conflict-hotfix.md`) if the draft changed after the buyer reviewed it, because the buyer has not seen that version.
+4. Locks the participant's confirmed row. It refuses (`PT409` `home_discovery_priorities_changed`; `40001` before the conflict fix) if that row differs from the document the merge was computed from. `confirmHomeDiscoveryDraft` then recomputes from the latest document: it retries if nothing conflicts, and otherwise stops for the buyer (§4.1).
 5. Writes the participant's own row, their private context when Discovery changed it (`p_private_context`, validated as up to 10 objects), and marks the draft confirmed.
 
 Any failure rolls back every write. The test suite forces a failure after the preferences write and checks that nothing changed.

@@ -6,11 +6,11 @@
 // it with the real @supabase/postgrest-js client the app uses, with a signed
 // JWT per user, so the HTTP-level behaviour D2 depends on is observed rather
 // than assumed: RPC result shapes, the revision-guarded sharing update, the
-// 40001 guard error, the updated_at compare-and-swap through a URL filter,
+// guard's PT409 conflict, the updated_at compare-and-swap through a URL filter,
 // column privileges (42501), RLS (0 rows), anon access, and a lost response.
 //
 // Opt-in on top of FLH_TEST_PGHOST: set FLH_TEST_POSTGREST_BIN to a PostgREST
-// binary (tested with 12.2.3). auth.uid() is replaced, in this test database
+// binary (tested with 12.2.3 and 14.5). auth.uid() is replaced, in this test database
 // only, with Supabase's own definition (it reads request.jwt.claims, which
 // PostgREST sets; the psql harness sets the legacy request.jwt.claim.sub).
 import test, { after, before } from 'node:test';
@@ -160,8 +160,8 @@ restTest('sharing over HTTP: revision-guarded update, 0-row stale writes, recipi
   assert.equal(stale.result, 'conflict', 'a stale revision matches no row');
   assert.equal(stale.record.shareNotes, false, 'and writes nothing');
 
-  // (A direct PATCH that bypasses eq('revision') reaches the guard's 40001;
-  // see the opt-in probe at the end of this file — PostgREST retries it.)
+  // (A direct PATCH that bypasses eq('revision') reaches the guard's PT409;
+  // see the last test in this file.)
 
   const revoked = await T.updateTourSharing(rest(p.owner), p.owner, shared.record, { shareFeeling: false, shareNotes: false, sharedWithUserId: p.coBuyer });
   assert.equal(revoked.result, 'applied');
@@ -197,7 +197,7 @@ restTest('the updated_at compare-and-swap survives the URL round trip (timestamp
   assert.deepEqual(other.data ?? [], []);
 });
 
-restTest('concurrent sharing at the same revision over HTTP: one applies, the other matches no row — the app never reaches the 40001 guard', async () => {
+restTest('concurrent sharing at the same revision over HTTP: one applies, the other matches no row — the app never reaches the guard conflict', async () => {
   const p = await household();
   const { record } = await reflect(p.owner, p.home, 0, 'home', 'Porch.');
   const results = await Promise.all([
@@ -230,25 +230,23 @@ restTest('a lost response: the reflection op is kept for an identical retry; sha
   assert.equal(outcome.record.shareFeeling, false, 'shows what is shared now');
 });
 
-// FINDING (reported for separate approval; no migration in D2): the guard's
-// FLH_REFLECTION_CONFLICT uses SQLSTATE 40001 (serialization_failure), which
-// PostgREST treats as retryable and retries without limit — the request never
-// answers, and the retry loop keeps a pool connection busy after the client
-// disconnects. Only a hand-written direct-API PATCH without the revision filter
-// can reach it (the app always filters on the revision it sends). Opt-in,
-// because it leaves this PostgREST spinning until the run ends.
-test('probe: a direct PATCH that bypasses the revision filter is retried by PostgREST and never answers', {
-  skip: ENABLED && process.env.FLH_TEST_POSTGREST_RETRY_PROBE ? false : 'set FLH_TEST_POSTGREST_RETRY_PROBE=1 (with the PostgREST audit) to reproduce the 40001 retry loop',
-}, async () => {
+// Resolved by the D1 guard hotfix (PR #221, 2026-12-12 migration): the
+// guard's FLH_REFLECTION_CONFLICT used SQLSTATE 40001, which PostgREST retried
+// without limit. It now raises PT409. A hand-written direct-API PATCH that
+// bypasses the revision filter (the app never sends one) answers at once with
+// HTTP 409, and the client maps it to a conflict.
+restTest('a direct PATCH that bypasses the revision filter answers at once with PT409 (HTTP 409) and is not retried', async () => {
   const p = await household();
   const { record } = await reflect(p.owner, p.home, 0, 'home');
   const logged = () => Number(db.admin(`select xact_rollback::bigint as n from pg_stat_database where datname = current_database()`)[0].n);
   const rollbacksBefore = logged();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 5000);
   const answer = await rest(p.owner).from('home_tour_reflections').update({ share_notes: true, revision: 1 }).eq('id', record.id).abortSignal(controller.signal);
   clearTimeout(timer);
-  assert.match(String(answer.error?.message || ''), /abort/i, 'no HTTP answer within 3s');
-  assert.ok(logged() - rollbacksBefore > 100, 'PostgREST retried the failing transaction many times');
+  assert.equal(answer.error?.code, 'PT409', 'answered with the guard conflict');
+  assert.equal(answer.status, 409);
+  assert.ok(T.isReflectionConflict(answer.error), 'the client recognises it');
+  assert.ok(logged() - rollbacksBefore < 20, 'not retried in a loop');
   assert.equal(db.admin(`select revision, share_notes from public.home_tour_reflections where id = '${record.id}'`)[0].share_notes, false, 'nothing was written');
 });

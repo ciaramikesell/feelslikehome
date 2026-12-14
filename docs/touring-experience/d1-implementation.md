@@ -6,6 +6,11 @@ saves a home, marks it Want to Tour, finds it in their personal Want to Tour
 view, opens Before Your Visit from the card, reads what is still unknown, and
 explicitly starts the tour. There is no reflection UI in D1.
 
+> **Guard hotfix (2026-12-12, prepared, not applied):** the reflection
+> conflict raised by the guard trigger moves from SQLSTATE `40001`, which
+> PostgREST retries without limit, to `PT409` (HTTP 409). See
+> [d1-guard-hotfix.md](d1-guard-hotfix.md).
+
 Everything is behind `FLH_TOURING_EXPERIENCE` (off by default) and is
 independent of `FLH_HOME_DISCOVERY_V9` (also off). Neither flag is activated
 by this package. The migration is **written and tested, not applied**.

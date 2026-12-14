@@ -212,34 +212,22 @@ Observed:
 - The Supabase/Vercel hosts are not reachable from the build environment:
   nothing here was verified on Preview or Production.
 
-## 8. Schema finding (for separate approval)
+## 8. Guard conflict SQLSTATE (resolved by PR #221)
 
-**Deficiency.** The D1 guard trigger (`home_tour_reflections_guard`, in the
-applied migration `2026-12-11-home-tour-reflections.sql`) raises
-`FLH_REFLECTION_CONFLICT` with **SQLSTATE `40001` (serialization_failure)**
-when a client update does not set `revision = old.revision + 1`. PostgREST
-treats `40001` as a transient serialization failure and **retries the
-transaction without limit**. Reproduced locally with PostgREST 12.2.3
-(`FLH_TEST_POSTGREST_RETRY_PROBE=1`): the request never answers, and the
-retry loop (thousands of attempts per second) keeps a pool connection busy
-after the client has disconnected.
+The D1 guard trigger (`home_tour_reflections_guard`) originally raised
+`FLH_REFLECTION_CONFLICT` with SQLSTATE `40001`. PostgREST retried that
+without limit. This D2 PostgREST audit found the problem, and it was
+reproduced with PostgREST 12.2.3. The fix is the D1 guard hotfix
+(`2026-12-12-home-tour-reflections-guard-conflict-errcode.sql`, PR #221),
+which raises `PT409` instead (HTTP 409, never retried). See
+`docs/touring-experience/d1-guard-hotfix.md` for its rollout.
 
-**Impact.** The app never reaches this branch: every sharing update filters on
-the revision it sends, so a stale write matches 0 rows and concurrent writes
-are re-checked by READ COMMITTED (tested over HTTP). But any signed-in user
-can send a hand-written PATCH to their own reflection row without that
-filter, and each such request pins one PostgREST connection and CPU until
-PostgREST restarts. That is an availability risk for the whole API, present
-in Production since the D1 migration, with or without D2. Not verified
-against Supabase's hosted PostgREST version.
-
-**Proposed correction (not applied).** A one-line migration replacing the
-guard function with a non-retryable SQLSTATE, e.g.
-`raise exception 'FLH_REFLECTION_CONFLICT' using errcode = 'PT409'` (PostgREST
-maps `PTxyz` to HTTP `xyz`, so a 409) or `'P0001'`. The client already
-recognises the conflict by its message as well as `40001`
-(`tourReflections.js`), so no app change is needed when it lands. Apply only
-with founder approval, after a read-only check of the live function.
+The app never reaches this branch in normal use. Every sharing update filters
+on the revision it sends, so a stale write matches 0 rows instead. The client
+(`isReflectionConflict` in `tourReflections.js`) accepts both `PT409` and the
+legacy `40001`, so it works whichever version of the guard a database has.
+The PostgREST audit asserts that a hand-written PATCH without the revision
+filter answers at once with 409 `PT409` and is not retried.
 
 ## 9. Rollback
 
