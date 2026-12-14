@@ -204,12 +204,13 @@ against the isolated stand-in.
 | `test/touring-d2.test.js` | 22 / 22 |
 | `test/touring-d2-review.test.js` (review corrections, F1/R5 audit, answers decisions) | 24 / 24 |
 | `test/touring-d2-db.test.js` (PostgreSQL) | 6 / 6 |
-| `test/touring-d2-postgrest-db.test.js` (PostgREST 14.5) | 9 / 9 |
+| `test/touring-d2-postgrest-db.test.js` (PostgREST 14.5) | 10 / 10 (adds the F5 scope test, §11.4) |
 | `test/touring-d1.test.js` | 31 / 31 |
-| Full suite with PostgreSQL + PostgREST | 2070 tests: 2068 pass, 0 fail, 2 skipped (RentCast live fixtures, not captured) |
+| Full suite with PostgreSQL + PostgREST | 2071 tests: 2069 pass, 0 fail, 2 skipped (RentCast live fixtures, not captured) |
 | Full suite without PostgreSQL | 2070 tests: 1693 pass, 0 fail, 377 skipped (database tests skip with a reason) |
 | `scripts/qa/touring-d2-e2e.mjs on`, production build, signed in | 25 / 25, with Home Discovery V9 off and with it on |
 | Flag matrix, production build | Touring only: D2 `d1` 3 / 3, D1 `on` 16 / 16. Reflections only: D2 `reflections-only` 3 / 3, D1 `off` 4 / 4. Both off: D2 `off` 3 / 3, D1 `off` 4 / 4, drafts conflict `off` 2 / 2. V9 only: D2 `off` 3 / 3, D1 `profile` 2 / 2, drafts conflict `on` 4 / 4. All three on: D2 `on` 25 / 25, D1 `both` 6 / 6, drafts conflict `on` 4 / 4 |
+| `scripts/qa/touring-d2-acceptance-e2e.mjs` (final acceptance, §11; disposable search and accounts) | 10 / 10 |
 | Widths 320 / 375 / 390 / 430 / 768 / 1280 / 1440 | no horizontal overflow; no D2 target under 44 px (including the answer-conflict buttons at 375) |
 
 The D1 e2e `on` phase asserts the D1-only experience ("no D2 entry"), so it
@@ -236,15 +237,25 @@ as designed.
 - **Initial focus**: the flow moves focus between steps; first paint leaves
   focus to Next.js route announcement (as Before Your Visit does).
 - **F1 / R5** (`HomeDetail.jsx`) are Realtor read-only and dev-only and stay
-  unchanged (audited, §10.5); **F5** (direct-API `is_favorite`) is unchanged (needs a migration).
+  unchanged (audited, §10.5).
+- **F5 — deferred API lifecycle enforcement.** A buyer can still set
+  `is_favorite` on their own `home_member_state` row directly through the
+  API, without a reflection; the after-a-visit rule is enforced by the app,
+  not the database. Closing it needs a migration, which is out of scope for
+  this PR. It is confined to the caller's own row: it gives no read or write
+  access to another participant's reflection or private answers (§11.4,
+  tested over HTTP).
 - The Supabase/Vercel hosts are not reachable from the build environment:
   nothing here was verified on Preview or Production.
 - Database tests ran on PostgreSQL 16.15, not Production's 17.6 (no permitted
   17.6 build). D2 adds no migration.
 - Shared-reflection ordering, recipient removal and context switching are
-  covered by deterministic unit tests. The browser run holds back an older
-  answer past a revocation. Removing a co-buyer in the browser run would
-  change the shared fixture, so it is not done there.
+  covered by deterministic unit tests, and in the browser: the main run holds
+  back an older answer past a revocation, and the acceptance run (§11.2)
+  removes a co-buyer through My Search in a disposable search, so the shared
+  fixture is never changed.
+- The D1-only browser assertion ("no D2 entry") stays as it is: it applies to
+  the D1-only flag combination and is not run with both flags on.
 - Hook-level behaviour (useTourRecordState) is covered in the signed-in
   production-build run, not by unit tests: the repository has no DOM test
   environment, so the unit tests cover the pure rules it uses.
@@ -389,3 +400,85 @@ Main was merged at `956fef5`. It brings the D1 guard hotfix (PR #221,
 `isReflectionConflict` accepts `PT409` and the legacy `40001`. The opt-in
 `40001` retry probe is replaced by a PostgREST test that the guard answers
 409 at once (§8). There are no new migrations.
+
+## 11. Final acceptance checks (2026-12-14)
+
+Run on the reviewed head `9d178ac` (production build against the isolated
+stand-in, both flags on) with `scripts/qa/touring-d2-acceptance-e2e.mjs`.
+The script creates its own search, three accounts (owner, co-buyer,
+replacement co-buyer) and six homes through the app's own functions
+(`savePriorities`, `createInvitation`, `acceptInvitation`, `setActiveSearch`)
+and deletes them at the end. It never touches the stand-in's shared fixture
+and never uses Production. Result: **10 / 10**. No product code changed.
+
+### 11.1 Answer conflict on phones (320, 375, 390 px)
+
+Real touch viewports (`isMobile`, `hasTouch`, 700 px tall) with the fixed
+bottom navigation present. On each width the buyer answers, a same-criterion
+answer is saved meanwhile, and the buyer taps **Save my answers**. Then
+"Keep my answer", "Use the saved answer" and Save are each reached by
+ordinary wheel scrolling until the control sits above the navigation's top
+edge; `document.elementFromPoint` at the control's centre must return the
+control itself (not the navigation, the Feedback tab or anything else); every
+control is at least 44 px tall; and the choice is made with a real
+`touchscreen.tap` at that point. At the end of the page, the last control
+(Skip for now) is above the navigation: the page reserves the navigation's
+height. 320 and 390 keep the buyer's answer, 375 takes the saved one; the
+database holds the chosen value and the unrelated answer each time.
+
+The 375 px full-page screenshot earlier in review showed the navigation over
+"Keep my answer". That is a capture artifact: a full-page capture paints the
+fixed navigation once, at the bottom of the expanded canvas, over whatever
+content is there. On a real viewport the navigation covers content only until
+it is scrolled, and every control is reachable and tappable. No layout
+correction was needed. Evidence (viewport captures, not full page):
+`screenshots/d2/acceptance-conflict-320.png`,
+`acceptance-conflict-375-end.png`, `acceptance-conflict-390.png`. At 320 px
+the existing Feedback tab sits near the right end of "Use the saved answer"
+when that button is at the same height; the button's centre stays clear and
+the button scrolls past the tab.
+
+### 11.2 Co-buyer removal (app and database membership path)
+
+The owner shares feeling and notes with the co-buyer, who reads them. Then:
+
+| Check | Result |
+|---|---|
+| Context change: a read in flight for one home (held, carrying the shared notes) is released after the view moves to another home | nothing from the first home appears |
+| Removal through the UI: My Search → Your People → "Remove … from this search" → Remove (`removeMember`, `search_members` DELETE) | membership row gone; `revoke_departed_reflection_shares` cleared `share_feeling`, `share_notes`, `shared_with_user_id` |
+| A delayed earlier answer: the co-buyer's read answered by the database before the removal (it carries the notes) is released after the removal and the revalidation | the revoked content does not come back |
+| The removed participant, page and API (`resolve_shared_tour_reflections`, raw `home_tour_reflections`) | nothing shared, no rows |
+| Re-invite the same co-buyer | sharing is not restored; nothing shown in the app or the API |
+| Replace with a new co-buyer | nothing shown; the author's controls name the new co-buyer, unchecked |
+| The author's reflection | feeling and notes intact; "Private to you." |
+
+### 11.3 Intentional Match refinement
+
+Audit: the existing Match interface already gives the intentional way back.
+Home → Match Criteria (`/homes/{id}?section=match`, `MatchCriteria` with
+`answerCriterion`) lists the same personal Yes / No criteria with
+Yes / No / Unknown and saves them to the same `home_member_state.checks`. It
+is not gated by reflections. No duplicate questionnaire was built.
+
+Checked in the browser: the buyer reflects, is offered Kitchen Island, and
+skips (nothing written). In Match Criteria they answer Kitchen Island Yes; the
+database holds `features:Kitchen Island = true`. An ordinary edit (notes),
+and a second edit that changes the feeling, end on the updated outcome
+without the questions; the Match answer is kept.
+
+### 11.4 F5 scope
+
+F5 is deferred (§7). A PostgREST test pins its limit: the co-buyer's direct
+`is_favorite` write succeeds on their own row only. The co-buyer and an
+outsider read zero rows of the owner's `home_member_state` (answers) and
+`home_tour_reflections`, their updates to the owner's row match nothing,
+nothing is resolved as shared, and the owner's answers, Favorite and notes are
+unchanged. (Reads of `home_member_state` are own-row, plus the search's
+Realtor for its decision makers, by the existing policy; D2 changes no
+policy.)
+
+### 11.5 Accepted limitations
+
+PostgreSQL 17.6 is not available in the build environment; database tests ran
+on 16.15 (no further installation was attempted). Nothing was verified on
+hosted Preview or Production.

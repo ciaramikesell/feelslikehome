@@ -197,6 +197,35 @@ restTest('the updated_at compare-and-swap survives the URL round trip (timestamp
   assert.deepEqual(other.data ?? [], []);
 });
 
+// F5 (deferred, documented in d2-implementation.md §7 / §11.4): a participant
+// can still set is_favorite on THEIR OWN home_member_state row straight
+// through the API (the after-a-visit rule is an app rule). This pins the
+// limit of that: it never reaches the other participant's reflection or
+// private answers, for reading or writing.
+restTest('F5 scope over HTTP: a direct is_favorite write is own-row only; no access to the other participant’s reflection or answers', async () => {
+  const p = await household();
+  await reflect(p.owner, p.home, 0, 'home', 'Owner-only note.');
+  db.exec(`update public.home_member_state set checks = '{"features:Fireplace":true}' where home_id = '${p.home}' and user_id = '${p.owner}'`);
+  // The deferred gap itself: the co-buyer's own row accepts is_favorite.
+  const own = await rest(p.coBuyer).from('home_member_state').upsert({ home_id: p.home, user_id: p.coBuyer, is_favorite: true }, { onConflict: 'home_id,user_id' }).select('user_id, is_favorite');
+  assert.equal(own.error, null);
+  assert.deepEqual(own.data, [{ user_id: p.coBuyer, is_favorite: true }]);
+  for (const user of [p.coBuyer, p.outsider]) {
+    const answers = await rest(user).from('home_member_state').select('user_id, checks, is_favorite').eq('home_id', p.home).eq('user_id', p.owner);
+    assert.deepEqual(answers.data ?? [], [], 'the owner’s answers are not readable');
+    const write = await rest(user).from('home_member_state').update({ is_favorite: false, checks: {} }).eq('home_id', p.home).eq('user_id', p.owner).select('home_id');
+    assert.deepEqual(write.data ?? [], [], 'the owner’s row is not writable');
+    const reflection = await rest(user).from('home_tour_reflections').select('notes, feeling').eq('home_id', p.home);
+    assert.deepEqual(reflection.data ?? [], [], 'the owner’s reflection is not readable');
+    assert.deepEqual(await T.loadSharedTourReflections(rest(user), p.search, [p.home]).catch(() => []), [], 'nothing shared, nothing resolved');
+  }
+  const after = db.admin(`select is_favorite, checks from public.home_member_state where home_id = '${p.home}' and user_id = '${p.owner}'`)[0];
+  assert.deepEqual(after.checks, { 'features:Fireplace': true });
+  assert.equal(after.is_favorite, true, 'the owner’s own Favorite (set by the reflection) is unchanged');
+  const notes = db.admin(`select notes from public.home_tour_reflections where home_id = '${p.home}' and user_id = '${p.owner}'`)[0].notes;
+  assert.equal(notes, 'Owner-only note.');
+});
+
 restTest('post-tour answers over HTTP: a same-criterion answer saved meanwhile is kept and reported; an unrelated one merges', async () => {
   const p = await household();
   await reflect(p.owner, p.home, 0, 'unsure');
