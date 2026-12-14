@@ -45,7 +45,7 @@ export default async function ReflectionPage({ params, searchParams }) {
       <TourReflectionFlow
         home={home} priorities={normalizePriorities(priorities)} commuteDestinations={commuteDestinations}
         initialRecord={recordState.record} recordsAvailable={recordState.available} editing={query.edit === '1'}
-        userId={user.id} searchId={search.id} renderId={globalThis.crypto.randomUUID()} partnerName={partner?.displayName || null}
+        userId={user.id} searchId={search.id} renderId={globalThis.crypto.randomUUID()} partner={partner}
       />
     );
   });

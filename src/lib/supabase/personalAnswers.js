@@ -12,9 +12,15 @@
 //      (the hms_set_updated_at trigger moves it on every write),
 //   4. retries from step 1 when another write got there first (0 rows),
 //      at most PERSONAL_WRITE_ATTEMPTS times.
+// A retry re-derives from the newer row, so another tab's change to a
+// DIFFERENT column or criterion is kept. A newer answer to the SAME criterion
+// is never overwritten silently: post-tour answers carry the value each
+// criterion had when the buyer answered (baseline), and a criterion whose
+// saved answer has since changed to something else is left as saved and
+// reported as a conflict for the buyer to resolve (savePostTourAnswers).
 // Columns the change does not touch are never written. Nothing here touches
 // shared home facts, Match scoring, provenance or the reflection itself.
-import { criterionAnswerPatch } from '../matchCriteria.js';
+import { criterionAnswer, criterionAnswerPatch } from '../matchCriteria.js';
 import { SHARED_BOOLEAN_FACT_FIELDS } from '../matching.js';
 import { archiveHome } from '../lifecycle.js';
 
@@ -84,11 +90,46 @@ export function personalAnswerPatch(row, entries, searchType) {
   return { checks: home.checks, ratings: home.ratings };
 }
 
-export async function savePostTourAnswers(client, { homeId, userId, answers, allowedKeys, searchType }) {
+// The answer each criterion has in a personal row (true | 'no' | undefined).
+export const savedAnswerOf = (row, key, searchType) => criterionAnswer({ checks: row?.checks || {}, ratings: row?.ratings || {} }, key, searchType);
+
+// Per criterion, compares what is saved now with what the buyer saw when they
+// answered (baseline[key]; undefined = Unknown):
+//   'write'    still as seen: write the buyer's answer;
+//   'same'     already saved with the buyer's answer: nothing to write;
+//   'conflict' changed meanwhile (another tab or device) to something else:
+//              left as saved, reported with both values.
+// An explicit "Keep my answer" moves that criterion's baseline to the value
+// the buyer chose to replace, so only that exact value is overwritten.
+export function planPostTourAnswers(row, entries, { baseline = {}, searchType } = {}) {
+  const write = [];
+  const conflicts = [];
+  for (const [key, value] of entries) {
+    const saved = savedAnswerOf(row, key, searchType);
+    if (saved === value) continue;
+    if (saved !== baseline[key]) conflicts.push({ key, saved: saved ?? null, mine: value });
+    else write.push([key, value]);
+  }
+  return { write, conflicts };
+}
+
+// baseline: { [criterionKey]: the answer shown when the buyer answered }.
+// Resolves with { row, attempts, changed, written, conflicts }: `written`
+// counts the criteria saved by this call; `conflicts` the ones left as saved
+// because they changed meanwhile ([{ key, saved, mine }]).
+export async function savePostTourAnswers(client, { homeId, userId, answers, allowedKeys, searchType, baseline = {} }) {
   const entries = answersToWrite(answers, allowedKeys);
-  if (!entries.length) return { row: null, attempts: 0, changed: false, written: 0 };
-  const result = await updateOwnPersonalStateIf(client, { homeId, userId, derive: (row) => personalAnswerPatch(row, entries, searchType) });
-  return { ...result, written: entries.length };
+  if (!entries.length) return { row: null, attempts: 0, changed: false, written: 0, conflicts: [] };
+  let plan = { write: [], conflicts: [] };
+  const result = await updateOwnPersonalStateIf(client, {
+    homeId, userId,
+    derive: (row) => {
+      // Re-planned from each row read, so a retry sees the newer answers.
+      plan = planPostTourAnswers(row, entries, { baseline, searchType });
+      return plan.write.length ? personalAnswerPatch(row, plan.write, searchType) : {};
+    },
+  });
+  return { ...result, written: result.changed ? plan.write.length : 0, conflicts: plan.conflicts };
 }
 
 // "Archive this home" after a negative reflection (L6): the existing

@@ -526,7 +526,7 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
             reflectionsOn={Boolean(reflection)}
             reflectionSlot={reflection && <>
               <YourReflection home={home} initialRecord={reflection.record} available={reflection.available} renderId={reflection.renderId} userId={userId} searchId={reflection.searchId} partner={reflection.partner} />
-              {reflection.partner && <SharedReflections searchId={reflection.searchId} homeId={home.id} />}
+              {reflection.partner && <SharedReflections searchId={reflection.searchId} homeId={home.id} userId={userId} partnerUserId={reflection.partner.userId} />}
             </>}
             onArchive={() => setArchiveTarget(home)}
             onRestore={() => applyChange({ ...home, ...restoreHome(home) })}

@@ -233,6 +233,10 @@
 .tx-answer-option.is-selected span { border: 2px solid var(--tx-forest); background: var(--tx-honey-soft); color: var(--tx-forest); }
 .tx-answer-option:has(input:focus-visible) span { outline: 3px solid var(--tx-forest); outline-offset: 2px; }
 .tx-answer:disabled .tx-answer-option span { opacity: .7; }
+.tx-answer-conflict { margin-top: 12px; padding: 12px 14px; border-radius: 6px; border: 1px solid var(--tx-honey); background: var(--tx-honey-soft); font-size: 15px; line-height: 1.45; }
+.tx-answer-conflict p { margin: 0; overflow-wrap: anywhere; }
+.tx-answer-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tx-answer-conflict-actions .tx-button { min-height: 44px; }
 
 /* Outcomes */
 .tx-outcome-note { display: inline-flex; margin: 14px 0 0; padding: 4px 10px; border-radius: 999px; background: var(--tx-paper); border: 1px solid var(--tx-line); font-size: 13.5px; font-weight: 600; color: var(--tx-ink); }

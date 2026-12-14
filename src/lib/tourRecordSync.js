@@ -31,11 +31,11 @@ import { createClient } from '@/lib/supabase/client';
 import { loadTourRecords } from '@/lib/supabase/tourReflections';
 import { boardTourRecord } from '@/lib/touringLifecycle';
 import {
-  applyDatabaseRead, applyLocalRecord, applyServerSnapshot, beginTourRead, createTabLedger, createTourRecordState, isNewerRecord,
-  isReplayedRender, nextTourSequence, noteDatabaseRead, noteLearnedRecord, revisionOf, visibleTourRecords, withTabKnowledge,
+  applyDatabaseRead, applyLocalRecord, applyServerSnapshot, beginTourRead, createTabLedger, createTourRecordState, isFullTourRecord, isNewerRecord,
+  isReplayedRender, nextTourSequence, noteDatabaseRead, noteKnownRevision, noteLearnedRecord, reflectionFreshness, revisionOf, visibleTourRecords, withTabKnowledge,
 } from '@/lib/tourRecordFreshness';
 
-export { isNewerRecord, isReplayedRender };
+export { isFullTourRecord, isNewerRecord, isReplayedRender };
 const CHANNEL = 'flh-tour-records';
 
 // D1 views send the three D1 fields. A reflection view (D2) also sends the
@@ -133,68 +133,174 @@ function useReplayReconcile(renderId, reconcile) {
 }
 
 // The caller's tour records for `homeIds`, ordered by tourRecordFreshness.js.
-//   context    `${userId}|${searchId}` (null: off — returns null, does nothing)
+//   context    `${userId}|${searchId}...` (null: off — returns null, does nothing)
 //   snapshot   the server's records ({ homeId: record } or Map)
 //   renderId   the server render's id (Back / Forward replay detection)
 //   available  whether the server could read the table (no re-read if not)
 //   load       (client, homeIds) => Promise<Map<homeId, record>>
-// Returns { records, applyLocal(homeId, record) }.
 //   scope      `${userId}|${searchId}`: the tab ledger is emptied when it changes
-export function useTourRecordState({ context, userId, snapshot, renderId, available, homeIds, load, client = null, scope = null }) {
+//   project    (record) => the shape this view keeps (the board keeps its own
+//              shape only, so full notes are never held for board rendering)
+//   requireFull  (D2 reflection views) only full records are shown; a partial
+//              record of a newer revision is never adopted: it marks the view
+//              'stale' and one authoritative re-read is made (latest wins).
+// Returns { records, applyLocal(homeId, record), freshness, refresh }.
+//   freshness  { [homeId]: 'fresh' | 'stale' | 'checking' | 'unconfirmed' | 'none' }
+//              (requireFull only; otherwise {})
+//   refresh    () => Promise: re-read now (requireFull views)
+export function useTourRecordState({ context, userId, snapshot, renderId, available, homeIds, load, client = null, scope = null, project = null, requireFull = false }) {
   if (context && scope) enterLedgerScope(scope);
+  const shapeRef = useRef(project);
+  shapeRef.current = project;
+  const shape = (record) => (record && shapeRef.current ? shapeRef.current(record) : record);
+  const shapeMap = (records) => {
+    if (!records) return records;
+    const map = records instanceof Map ? records : new Map(Object.entries(records));
+    return new Map([...map].map(([homeId, record]) => [homeId, shape(record)]));
+  };
+  // requireFull: what is accepted as a record, and the newest revision heard of.
+  const accept = (record) => !requireFull || isFullTourRecord(record);
+  const acceptMap = (records) => {
+    const map = shapeMap(records);
+    return map && requireFull ? new Map([...map].filter(([, record]) => accept(record))) : map;
+  };
+  const ledgerKnown = () => {
+    let known = {};
+    if (!requireFull || !userId) return known;
+    for (const homeId of homeIds || []) known = noteKnownRevision(known, homeId, tabLedger.get(`${userId}|${homeId}`)?.record);
+    return known;
+  };
   const [state, setState] = useState(() => (context
-    ? withTabKnowledge(createTourRecordState(context, snapshot, nextTourSequence()), tabLedger, userId, homeIds)
+    ? withTabKnowledge(createTourRecordState(context, acceptMap(snapshot), nextTourSequence()), ledgerFor(requireFull, shapeRef.current), userId, homeIds)
     : null));
+  const [known, setKnown] = useState(() => (context ? ledgerKnown() : {}));
+  const knownRef = useRef(known);
+  knownRef.current = known;
   const ids = useRef(homeIds);
   ids.current = homeIds;
+  // Re-reads answer in any order; only the latest one started may be applied
+  // to the freshness bookkeeping (records themselves are revision-ordered).
+  const readSeq = useRef(0);
+  const [reading, setReading] = useState({}); // { [homeId]: 'checking' | 'unconfirmed' }
+  const lastContext = useRef(context);
   // A new server payload, or another context, for this mounted view; then
   // anything newer this tab already knows.
   useEffect(() => {
     const seq = nextTourSequence();
     setState((current) => (context
-      ? withTabKnowledge(applyServerSnapshot(current, context, snapshot, ids.current, seq), tabLedger, userId, ids.current)
+      ? withTabKnowledge(applyServerSnapshot(current, context, acceptMap(snapshot), ids.current, seq), ledgerFor(requireFull, shapeRef.current), userId, ids.current)
       : null));
+    // Another context (a sign-in, search or home change) starts from nothing
+    // it heard before, and any read still in flight is disowned.
+    if (lastContext.current !== context) {
+      lastContext.current = context;
+      readSeq.current += 1;
+      setReading({});
+      setKnown(ledgerKnown());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [context, snapshot, userId]);
   const applyLocal = useCallback((homeId, record) => {
     const seq = nextTourSequence();
     noteLearnedRecord(tabLedger, userId, homeId, record, seq);
-    setState((current) => applyLocalRecord(current, homeId, record, seq));
-  }, [userId]);
+    if (requireFull) setKnown((current) => noteKnownRevision(current, homeId, record));
+    if (!accept(record)) return;
+    const shaped = shape(record);
+    setState((current) => applyLocalRecord(current, homeId, shaped, seq));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, requireFull]);
   useTourRecordBroadcasts(context ? userId : null, (homeId, record) => {
     if (ids.current.includes(homeId)) applyLocal(homeId, record);
   });
   const stateRef = useRef(state);
   stateRef.current = state;
-  useReplayReconcile(context ? renderId : null, () => {
-    if (!available || !userId || !stateRef.current) return;
+  const reread = useCallback(() => {
+    if (!available || !userId || !stateRef.current) return Promise.resolve();
     const token = beginTourRead(stateRef.current, ids.current, nextTourSequence());
-    load(client || createClient(), token.scope).then((fresh) => {
+    readSeq.current += 1;
+    const mine = readSeq.current;
+    if (requireFull) setReading(Object.fromEntries(token.scope.map((homeId) => [homeId, 'checking'])));
+    return load(client || createClient(), token.scope).then((fresh) => {
       const seq = nextTourSequence();
-      noteDatabaseRead(tabLedger, userId, token, fresh, seq);
-      setState((current) => applyDatabaseRead(current, token, fresh, seq));
-    }).catch(() => { /* keep what is shown; nothing is claimed */ });
-  });
+      const shaped = shapeMap(fresh);
+      noteDatabaseRead(tabLedger, userId, token, shaped, seq);
+      setState((current) => applyDatabaseRead(current, token, acceptMap(shaped), seq));
+      if (requireFull && mine === readSeq.current) {
+        // A database read that began after we heard of a revision is the
+        // truth for it: a missing row means it is gone.
+        // A row older than a revision we heard of (a read that raced a write)
+        // is not settled: say so and wait for an explicit refresh, never loop.
+        const behind = token.scope.filter((homeId) => {
+          const row = shaped?.get(homeId);
+          return row && revisionOf(row) < (knownRef.current?.[homeId] || 0);
+        });
+        setKnown((current) => {
+          let next = { ...(current || {}) };
+          for (const homeId of token.scope) {
+            const row = shaped?.get(homeId);
+            if (!row) delete next[homeId];
+            else next = noteKnownRevision(next, homeId, row);
+          }
+          return next;
+        });
+        setReading(Object.fromEntries(behind.map((homeId) => [homeId, 'unconfirmed'])));
+      }
+    }).catch(() => {
+      // Keep what is shown; nothing is claimed.
+      if (requireFull && mine === readSeq.current) setReading(Object.fromEntries(token.scope.map((homeId) => [homeId, 'unconfirmed'])));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [available, userId, client, load, requireFull]);
+  useReplayReconcile(context ? renderId : null, () => { reread(); });
   const records = useMemo(() => visibleTourRecords(state, homeIds), [state, homeIds]);
-  return { records, applyLocal };
+  const freshness = useMemo(() => {
+    if (!requireFull || !records) return {};
+    const out = {};
+    for (const homeId of homeIds || []) {
+      const base = reflectionFreshness(records[homeId] ?? null, known?.[homeId] || 0);
+      out[homeId] = base === 'stale' && reading[homeId] ? reading[homeId] : base;
+    }
+    return out;
+  }, [requireFull, records, homeIds, known, reading]);
+  // A view that needs the full record re-reads once whenever it learns of a
+  // newer revision than it holds (never polls; a failed read waits for refresh).
+  const staleKey = requireFull ? (homeIds || []).filter((homeId) => freshness[homeId] === 'stale').map((homeId) => `${homeId}@${known?.[homeId] || 0}`).join(',') : '';
+  useEffect(() => {
+    if (staleKey && available) reread();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staleKey, available]);
+  return { records, applyLocal, freshness, refresh: reread };
+}
+
+// The tab ledger as one view may use it: in that view's shape (the board never
+// takes full notes from it), and for a view that needs full records only the
+// full entries (the partial ones only say a newer revision exists).
+function ledgerFor(requireFull, shape) {
+  return {
+    get: (key) => {
+      const entry = tabLedger.get(key);
+      if (!entry || (requireFull && !isFullTourRecord(entry.record))) return undefined;
+      return shape ? { ...entry, record: shape(entry.record) } : entry;
+    },
+  };
 }
 
 // Saved Homes: { [homeId]: { tourStartedAt, reflectedAt, revision } } | null;
 // with reflections (D2) also { feeling, excerpt } — never the full notes.
 export function useTourRecords(touring, userId, searchId, homeIds) {
   const reflections = Boolean(touring?.reflections);
+  // The board keeps only its own shape everywhere (its state, its re-reads
+  // and what those re-reads teach the tab ledger): full notes are never held
+  // for board rendering. A reflection view that needs the full row reads it.
+  const project = useCallback((record) => boardTourRecord(record, { reflections }), [reflections]);
   const load = useCallback(async (client, scope) => {
     const fresh = await loadTourRecords(client, userId, scope);
-    // With reflections the tab ledger keeps the full row (a reflection view
-    // may start from it); the board trims it below for display.
-    if (reflections) return fresh;
-    return new Map([...fresh].map(([homeId, record]) => [homeId, boardTourRecord(record, { reflections })]));
-  }, [userId, reflections]);
+    return new Map([...fresh].map(([homeId, record]) => [homeId, project(record)]));
+  }, [userId, project]);
   const { records } = useTourRecordState({
     context: touring && userId && searchId ? `${userId}|${searchId}` : null,
-    userId, snapshot: touring?.records ?? null, renderId: touring?.renderId, available: touring?.available, homeIds, load,
+    userId, snapshot: touring?.records ?? null, renderId: touring?.renderId, available: touring?.available, homeIds, load, project,
     scope: touring && userId && searchId ? `${userId}|${searchId}` : null,
   });
-  // A broadcast or ledger record can carry full notes (D2 reflection views);
-  // the board keeps only its own shape.
-  return useMemo(() => (records ? Object.fromEntries(Object.entries(records).map(([homeId, record]) => [homeId, boardTourRecord(record, { reflections })])) : records), [records, reflections]);
+  return records;
 }

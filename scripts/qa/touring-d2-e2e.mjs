@@ -111,6 +111,7 @@ addHome('legacyFav', '22 Birch Ln, Berkley, MI (D2 QA)', { is_favorite: true, re
 addHome('negative', '9 Cedar Rd, Clawson, MI (D2 QA)', { status: 'Want to Tour' });
 addHome('archive', '310 Walnut St, Royal Oak, MI (D2 QA)');
 addHome('lost', '47 Spruce Way, Madison Heights, MI (D2 QA)');
+addHome('answers', '5 Linden Pl, Hazel Park, MI (D2 QA)', { status: 'Want to Tour' });
 const hms = (home, user = OWNER) => q(`select status, toured_at, is_favorite, reaction, checks, updated_at from public.home_member_state where home_id = '${home}' and user_id = '${user}'`)[0] || null;
 const refl = (home, user = OWNER) => q(`select feeling, notes, reflected_at, reflection_updated_at, revision, share_feeling, share_notes, shared_with_user_id from public.home_tour_reflections where home_id = '${home}' and user_id = '${user}'`)[0] || null;
 const shot = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); } };
@@ -224,9 +225,9 @@ if (phase === 'on') {
     await page.waitForURL(/reflect\?edit=1/);
     await page.locator('#tx-reflect-notes').fill('Morning light in the kitchen. Ask about the roof.');
     await page.getByRole('button', { name: 'Save my reflection' }).click();
-    await page.getByRole('heading', { name: /Your reflection is updated\.|Did you find any answers\?/ }).waitFor();
-    if (await page.getByRole('button', { name: 'Skip for now' }).isVisible().catch(() => false)) await page.getByRole('button', { name: 'Skip for now' }).click();
+    // An ordinary edit never reopens the answers step (product decision).
     await page.getByRole('heading', { name: 'Your reflection is updated.' }).waitFor();
+    assert(!(await page.getByRole('heading', { name: 'Did you find any answers?' }).isVisible().catch(() => false)), 'answers step reopened after an edit');
     const after = refl(homes.positive);
     assert(after.reflected_at === before.reflected_at, 'first reflection time kept');
     assert(after.revision === before.revision + 1, 'one write');
@@ -371,6 +372,158 @@ if (phase === 'on') {
 
   await check('Realtor cannot open a reflection route', async () => {
     await notFoundShown(await open('realtor', `/tour/${homes.positive}/reflect`));
+  });
+
+  /* ---------------------------- review corrections ---------------------------- */
+  // A same-browser message exactly as another view would post it (tourRecordSync.js).
+  const postRecord = (p, homeId, record) => p.evaluate(([userId, home, rec]) => {
+    const channel = new BroadcastChannel('flh-tour-records'); channel.postMessage({ userId, homeId: home, record: rec }); channel.close();
+  }, [OWNER, homeId, record]);
+  const asOwner = (sql) => psql(`begin; set local role authenticated; set local request.jwt.claim.sub = '${OWNER}'; ${sql}; commit;`);
+
+  await check('privacy: the four saved combinations, named recipient; editing shared notes says edits stay shared', async () => {
+    const owner = await open('owner', `/homes/${homes.positive}?section=tour`);
+    const line = owner.locator('.tx-reflection-privacy');
+    await line.filter({ hasText: 'Private to you.' }).waitFor();
+    await owner.getByRole('checkbox', { name: /how I felt/i }).click();
+    await line.filter({ hasText: /^How you felt is shared with .+\. Your notes are private to you\.$/ }).waitFor();
+    await owner.getByRole('checkbox', { name: /notes/i }).click();
+    await line.filter({ hasText: /^How you felt and your notes are shared with .+\.$/ }).waitFor();
+    await owner.getByRole('checkbox', { name: /how I felt/i }).click();
+    await line.filter({ hasText: /^Your notes are shared with .+\. How you felt is private to you\.$/ }).waitFor();
+    const name = (await line.innerText()).match(/shared with (.+?)\./)[1];
+    await shot(owner, 'detail-shared-notes-1280');
+    const before = refl(homes.positive);
+    assert(before.share_notes && !before.share_feeling && before.shared_with_user_id === CO, `state ${JSON.stringify(before)}`);
+    await owner.getByLabel('Your reflection').getByRole('link', { name: 'Edit my reflection' }).click();
+    await owner.waitForURL(/reflect\?edit=1/);
+    const hint = owner.locator('#tx-notes-hint');
+    await hint.filter({ hasText: `Your notes are shared with ${name}, so changes to your notes will be shared with them too when you save.` }).waitFor();
+    assert(!/Private to you\. You can choose/.test(await hint.innerText()), 'never claims private');
+    await shot(owner, 'flow-edit-shared-1280');
+    await owner.locator('#tx-reflect-notes').fill('Morning light in the kitchen. Roof is 6 years old.');
+    await owner.getByRole('button', { name: 'Save my reflection' }).click();
+    await owner.getByRole('heading', { name: 'Your reflection is updated.' }).waitFor();
+    const after = refl(homes.positive);
+    assert(after.share_notes && !after.share_feeling && after.shared_with_user_id === CO, 'saving never changes sharing');
+    const co = await open('coBuyer', `/homes/${homes.positive}?section=tour`);
+    await co.getByText('Roof is 6 years old.', { exact: false }).waitFor();
+    await owner.close(); await co.close();
+  });
+
+  await check('shared reflections: an older answer held back past a revocation never resurrects the notes', async () => {
+    const co = await (await contextFor('coBuyer')).newPage();
+    co.on('pageerror', (error) => errors.push(`coBuyer ordering: ${error.message}`));
+    let release; const gate = new Promise((resolve) => { release = resolve; });
+    let calls = 0; let second = false;
+    await co.route('**/rest/v1/rpc/resolve_shared_tour_reflections', async (route) => {
+      calls += 1;
+      if (calls === 1) { const response = await route.fetch(); await gate; return route.fulfill({ response }); }
+      await route.continue();
+      second = true;
+      return undefined;
+    });
+    await co.goto(`${base}/homes/${homes.positive}?section=tour`, { waitUntil: 'domcontentloaded' });
+    await waitFor(async () => calls >= 1, 'mount read');
+    asOwner(`update public.home_tour_reflections set share_feeling = false, share_notes = false, revision = revision + 1 where home_id = '${homes.positive}' and user_id = '${OWNER}'`);
+    await co.getByRole('heading', { name: 'Your reflection' }).waitFor();
+    await co.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(async () => calls >= 2 && second, 'revalidation read');
+    await settle(800);
+    release();
+    await settle(1200);
+    const text = await co.locator('.flh-overlay').innerText();
+    assert(!/Roof is 6 years old|Shared by/.test(text), 'the revoked notes came back');
+    await co.close();
+  });
+
+  await check('freshness: a newer minimal (D1) record never blanks notes or sharing in Your reflection; it re-reads', async () => {
+    const owner = await open('owner', `/homes/${homes.positive}?section=tour`);
+    await owner.locator('.tx-reflection-privacy', { hasText: 'Private to you.' }).waitFor();
+    asOwner(`update public.home_tour_reflections set share_feeling = true, shared_with_user_id = '${CO}', revision = revision + 1 where home_id = '${homes.positive}' and user_id = '${OWNER}'`);
+    const r = refl(homes.positive);
+    const reads = [];
+    owner.on('request', (request) => { if (/home_tour_reflections/.test(request.url()) && request.method() === 'GET') reads.push(request.url()); });
+    await postRecord(owner, homes.positive, { tourStartedAt: null, reflectedAt: r.reflected_at, revision: r.revision });
+    await owner.locator('.tx-reflection-privacy', { hasText: /^How you felt is shared with .+\. Your notes are private to you\.$/ }).waitFor();
+    assert(reads.length >= 1, 'an authoritative re-read was made');
+    const text = await owner.locator('.flh-overlay').innerText();
+    assert(/Roof is 6 years old/.test(text) && /Yes, I could see myself here\./.test(text), 'full notes and feeling kept');
+    await owner.close();
+  });
+
+  await check('freshness: a board excerpt never initialises the editor; a newer one is replaced by the full row', async () => {
+    const owner = await open('owner', `/tour/${homes.positive}/reflect?edit=1`);
+    await waitFor(async () => /Roof is 6 years old/.test(await owner.locator('#tx-reflect-notes').inputValue()), 'full notes in the editor');
+    asOwner(`select public.complete_home_reflection('${homes.positive}', ${refl(homes.positive).revision}, '${randomUUID()}', 'home', 'Changed in another tab.\nSecond line.')`);
+    const r = refl(homes.positive);
+    await postRecord(owner, homes.positive, { tourStartedAt: null, reflectedAt: r.reflected_at, revision: r.revision, feeling: 'home', excerpt: '“Changed in another tab.”' });
+    await waitFor(async () => (await owner.locator('#tx-reflect-notes').inputValue()) === 'Changed in another tab.\nSecond line.', 'the full row, not the excerpt');
+    await owner.close();
+  });
+
+  await check('freshness: board → Edit my reflection → Back / Forward never shows an excerpt or older notes in the editor (production navigation)', async () => {
+    const board = await open('owner', '/homes?view=favorites');
+    asOwner(`update public.home_member_state set is_favorite = true where home_id = '${homes.positive}' and user_id = '${OWNER}'`);
+    await board.reload({ waitUntil: 'networkidle' });
+    const card = board.locator('.hh-home-card', { hasText: '14 Maple Ct' });
+    await card.locator('.tx-strip-excerpt', { hasText: 'Changed in another tab.' }).waitFor();
+    await card.getByRole('link', { name: 'Edit my reflection' }).first().click();
+    await board.waitForURL(/reflect\?edit=1/);
+    const notes = board.locator('#tx-reflect-notes');
+    await waitFor(async () => (await notes.inputValue()) === 'Changed in another tab.\nSecond line.', 'full notes after a board navigation');
+    await board.goBack(); await board.waitForURL(/view=favorites/);
+    asOwner(`select public.complete_home_reflection('${homes.positive}', ${refl(homes.positive).revision}, '${randomUUID()}', 'home', 'Newest notes.')`);
+    await board.goForward(); await board.waitForURL(/reflect\?edit=1/);
+    await waitFor(async () => (await board.locator('#tx-reflect-notes').inputValue()) === 'Newest notes.', 'a replayed editor re-reads the newest full row');
+    assert(!/“/.test(await board.locator('#tx-reflect-notes').inputValue()), 'never the excerpt');
+    await board.close();
+  });
+
+  await check('answers: a same-criterion answer from another tab is kept; explicit choice; unrelated answer saved', async () => {
+    const p = await open('owner', `/tour/${homes.answers}/reflect`);
+    await chooseFeeling(p, 'I’m still thinking about it.');
+    await p.getByRole('button', { name: 'Save my reflection' }).click();
+    await p.getByRole('heading', { name: 'Did you find any answers?' }).waitFor();
+    await p.locator('.tx-answer', { hasText: 'Kitchen Island' }).locator('.tx-answer-option', { hasText: 'Yes' }).click();
+    await p.locator('.tx-answer', { hasText: 'Walk-in Pantry' }).locator('.tx-answer-option', { hasText: 'Yes' }).click();
+    psql(`update public.home_member_state set checks = checks || '{"features:Kitchen Island":"no"}' where home_id = '${homes.answers}' and user_id = '${OWNER}'`);
+    await p.getByRole('button', { name: 'Save my answers' }).click();
+    await p.locator('.tx-answer-conflict').waitFor();
+    let checks = hms(homes.answers).checks;
+    assert(checks['features:Kitchen Island'] === 'no' && checks['features:Walk-in Pantry'] === true, `checks ${JSON.stringify(checks)}`);
+    assert(await p.locator('.tx-answer', { hasText: 'Kitchen Island' }).locator('.tx-answer-option.is-selected', { hasText: 'Yes' }).count() === 1, 'my answer kept selected');
+    assert(await p.getByRole('button', { name: 'Save my answers' }).isDisabled(), 'choose first');
+    await shot(p, 'flow-answers-conflict-1280');
+    await p.setViewportSize({ width: 375, height: 844 });
+    const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert(overflow <= 0, `375px conflict overflow ${overflow}`);
+    const small = await p.evaluate(() => [...document.querySelectorAll('.tx-answer-conflict button')].map((el) => el.getBoundingClientRect()).filter((r) => r.height < 44).length);
+    assert(small === 0, 'conflict buttons are 44px targets');
+    await shot(p, 'flow-answers-conflict-375');
+    await p.setViewportSize({ width: 1280, height: 900 });
+    await p.getByRole('button', { name: 'Keep my answer' }).click();
+    await p.getByRole('button', { name: 'Save my answers' }).click();
+    await p.getByRole('heading', { name: 'Take your time.' }).waitFor();
+    checks = hms(homes.answers).checks;
+    assert(checks['features:Kitchen Island'] === true && checks['features:Walk-in Pantry'] === true, `kept: ${JSON.stringify(checks)}`);
+    assert(refl(homes.answers).revision === 1, 'the reflection was written once');
+    await p.close();
+  });
+
+  await check('rental search: no reflection route, entry or Your reflection', async () => {
+    const saved = psql(`select priorities::text from public.search_member_priorities where user_id = '${OWNER}'`);
+    psql(`update public.search_member_priorities set priorities = jsonb_set(priorities, '{searchType}', '"rent_home"') where user_id = '${OWNER}'`);
+    try {
+      await notFoundShown(await open('owner', `/tour/${homes.positive}/reflect`));
+      const board = await open('owner', '/homes');
+      assert(!/Edit my reflection|Share your impressions/.test(await board.content()), 'no D2 entry on a rental board');
+      const detail = await open('owner', `/homes/${homes.positive}?section=tour`);
+      assert(!/Your reflection<|Remove from Favorites/.test(await detail.content()), 'no Your reflection on a rental search');
+      await board.close(); await detail.close();
+    } finally {
+      psql(`update public.search_member_priorities set priorities = ${lit(saved)}::jsonb where user_id = '${OWNER}'`);
+    }
   });
 
   await check('320–1440: no horizontal overflow, 44px targets on the flow and home detail', async () => {

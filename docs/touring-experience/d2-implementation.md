@@ -91,29 +91,41 @@ Focus moves to each step's heading; errors are `role="alert"` and linked with
 - Private by default. Two independent checkboxes: "Share how I felt with …",
   "Share my notes with …" (the notes box appears when there are notes or
   notes are already shared). The only recipient is the other current
-  decision-maker (owner ↔ co-buyer); with no co-buyer there are no controls.
+  decision-maker (owner ↔ co-buyer); with no co-buyer there are no controls,
+  except to turn off a share saved for someone who has since left.
+- The sharing line describes the SAVED state of the full record (§10.1): all
+  four combinations, the current recipient by name, and "Checking what's
+  shared…" (never "Private") while that state is not known to be current.
+  Editing a shared reflection says saved changes stay shared; saving never
+  changes sharing.
 - Turning both off clears `shared_with_user_id` (database trigger + client).
 - Others' reflections are read only through `resolve_shared_tour_reflections`
-  (recipient-only projection) on mount and on `visibilitychange`, and are
-  dropped on unmount: never cached across navigation, users or searches.
+  (recipient-only projection) on mount and on `visibilitychange`. Only the
+  latest read is shown, and a revalidation clears the old content first. A
+  change of account, search, home or co-buyer, or unmounting, disowns any read
+  in flight (§10.2). Never cached across navigation, users or searches.
 - The reader has no edit rights (no controls, RLS + grants).
 
 ### Answers step (§7.2)
 
 Candidates are exactly the visit-observable, still-Unknown **Must Have and
-Important** items Before Your Visit listed (`buildTourPreparation`, Important
-capped at 5), filtered to personal Yes / No criteria
+Important** items Before Your Visit listed (`buildTourPreparation`), at most
+**five** in all, Must Have first, filtered to personal Yes / No criteria
 (`answerableCriteriaKeys`), excluding the shared-fact exceptions (Pets
 Allowed, Utilities Included, In-Unit Laundry) and `location:Commute`. Only
 Yes (`true`) and No (`'no'`) are written, through `criterionAnswerPatch`;
 Unsure stays Unknown. Match Reveal is claimed exactly as elsewhere (own
-persisted save that crosses the threshold).
+persisted save that crosses the threshold). The step follows only a buyer's
+**first** reflection on a home; an ordinary edit never reopens it. A
+criterion answered meanwhile in another tab or on another device is not
+overwritten. The buyer chooses "Keep my answer" or "Use the saved answer",
+and their own answer stays selected until they do (§10.4).
 
 ### Legacy retirement (D0 §5, §9) — only with D2 on
 
 | ID | Entry point | D2 on | D2 off |
 |---|---|---|---|
-| F1 | `HomeDetail.jsx` header heart | Unchanged: `HomeDetail` is reached only by Realtors (`/people/…`, read-only) and a dev preview | unchanged |
+| F1 | `HomeDetail.jsx` header heart | Unchanged. Production reachability audited (§10.5): `HomeDetail` is mounted only by the Realtor route (`/people/…`, Realtor membership required, always `readOnly`, every Favorite and take control behind `!readOnly`) and by a `*.dev.js` preview that production builds exclude | unchanged |
 | F2/F3 | Tour Feedback Favorite toggle (overlay) | Replaced by **"Remove from Favorites"** (only when a Favorite); no add | unchanged |
 | F4 | Favorites empty state / tutorial | "No favorites yet." / "Homes you loved after a visit appear here."; tutorial steps 3 and 5 re-worded ("Visit, then tell us if it felt like home. …") | unchanged |
 | F5 | Direct API `is_favorite` | **Unchanged** — the hms own-row policy still accepts `is_favorite` from the participant (tested); the after-a-visit rule is an app rule. Restricting it needs a migration (not in scope) | unchanged |
@@ -121,7 +133,7 @@ persisted save that crosses the threshold).
 | R2 | Native card sheet "Edit my thoughts" | Same link | unchanged |
 | R3 | Board `PostTourModal` | Not rendered; `handleVerdict` refuses | unchanged |
 | R4 | Tour Feedback Record / Edit your take | Replaced by `YourReflection`; an existing legacy take is shown read-only ("Your earlier take") | unchanged |
-| R5 | `HomeDetail.jsx` wiring | Unchanged (Realtor read-only / dev only) | unchanged |
+| R5 | `HomeDetail.jsx` wiring | Unchanged (Realtor read-only / dev only; audited, §10.5) | unchanged |
 | R6 | Overlay `PostTourModal` | Not rendered | unchanged |
 | M1 | `applyPostTourVerdict` | Unreachable from buyer UI with D2 on; reflections never write `reaction`, `ratings` or `homes.notes` | unchanged |
 
@@ -144,7 +156,9 @@ Historical takes stay readable (read-only). No data migration.
    the existing helpers, `update … where home_id, user_id, updated_at = <read>`
    (the `hms_set_updated_at` trigger moves it on every write), retry from a
    fresh read on 0 rows, at most 3 times, then "contended". The existing
-   whole-row `saveHomePersonalState` is not used here.
+   whole-row `saveHomePersonalState` is not used here. A retry re-plans from
+   the newer row: unrelated changes are merged, and a newer answer to the
+   SAME criterion is kept and reported as a conflict (§10.4).
 5. **Sharing**: one revision-guarded update; after an uncertain failure the
    app re-reads and shows what is shared now (`reconciled`); it never resends.
 6. **Freshness across navigation, reload, Back / Forward and tabs**: reuses
@@ -153,10 +167,12 @@ Historical takes stay readable (read-only). No data migration.
    channel for confirmed personal rows (ordered by `updated_at` through
    `confirmedHomeSaves`). The ledger is scoped to user + search and cleared
    on a change; messages from another user are ignored. The board keeps only
-   feeling + a 90-character excerpt, never full notes. Nothing is written to
-   localStorage / sessionStorage / IndexedDB.
+   feeling + a 90-character excerpt, never full notes: its state, its re-reads
+   and what they teach the ledger are all in the board's shape. The reflection
+   editor and Your reflection accept only full records (§10.3). Nothing is
+   written to localStorage / sessionStorage / IndexedDB.
 
-## 5. PostgREST audit (real PostgREST 12.2.3)
+## 5. PostgREST audit (real PostgREST 12.2.3 and 14.5)
 
 `test/touring-d2-postgrest-db.test.js` runs the app's own data functions
 through a real PostgREST binary and `@supabase/postgrest-js` with signed JWTs.
@@ -174,20 +190,31 @@ Observed:
 | Recipient projection / revocation / Realtor recipient | recipient-only; revocation immediate; Realtor refused |
 | `updated_at` CAS through the URL | timestamptz with offset and microseconds round-trips; a write in between → 0 rows → merged retry |
 | Lost response (closed port) | reflection op kept and retried → `saved` once; sharing reconciled by read, not resent |
+| Direct PATCH without the revision filter (guard conflict) | answers at once with HTTP 409 `PT409` since PR #221; recognised as a conflict; not retried (§8) |
+| Post-tour answers with a same-criterion answer saved in between | first conditional write matches 0 rows; the retry keeps the newer answer, saves the unrelated one and reports the conflict; "Keep my answer" then replaces exactly that value |
 
 ## 6. Tests and results (local stand-in; not hosted verification)
+
+Re-run after the review corrections (§10), on the branch reconciled with main
+at `956fef5`. PostgreSQL 16.15, PostgREST 14.5. The production build ran
+against the isolated stand-in.
 
 | Suite | Result |
 |---|---|
 | `test/touring-d2.test.js` | 22 / 22 |
-| `test/touring-d2-db.test.js` (Postgres 16) | 6 / 6 |
-| `test/touring-d2-postgrest-db.test.js` (PostgREST 12.2.3) | 7 / 7 (+ 1 opt-in probe, run separately: reproduces §8) |
-| Full suite with Postgres + PostgREST | 2016 tests: 2013 pass, 0 fail, 3 skipped (2 pre-existing + the opt-in probe) |
-| Full suite without Postgres | 2016 tests: 1666 pass, 0 fail, 350 skipped (database tests skip with a reason) |
-| `scripts/qa/touring-d2-e2e.mjs on`, production build | 18 / 18; also 18 / 18 in `next dev`; also with V9 on |
-| Flag matrix, production build | Touring on / Reflections off: D1 e2e 16 / 16 + `d1` 3 / 3; Reflections only: D1 `off` 4 / 4 + `reflections-only` 3 / 3; both off: D1 `off` 4 / 4 + `off` 3 / 3; Touring + V9: D1 `both` 6 / 6; V9 only: D1 `profile` 2 / 2 |
-| Widths 320 / 375 / 390 / 430 / 768 / 1280 / 1440 | no horizontal overflow; no D2 target under 44 px |
-| axe (WCAG 2.1 AA) | flow: 0 violations; home detail: 2 `color-contrast` nodes, both pre-existing Tour Feedback styles (`.flh-tour-empty-line`, 4.45:1), not D2 |
+| `test/touring-d2-review.test.js` (review corrections, F1/R5 audit, answers decisions) | 24 / 24 |
+| `test/touring-d2-db.test.js` (PostgreSQL) | 6 / 6 |
+| `test/touring-d2-postgrest-db.test.js` (PostgREST 14.5) | 9 / 9 |
+| `test/touring-d1.test.js` | 31 / 31 |
+| Full suite with PostgreSQL + PostgREST | 2070 tests: 2068 pass, 0 fail, 2 skipped (RentCast live fixtures, not captured) |
+| Full suite without PostgreSQL | 2070 tests: 1693 pass, 0 fail, 377 skipped (database tests skip with a reason) |
+| `scripts/qa/touring-d2-e2e.mjs on`, production build, signed in | 25 / 25, with Home Discovery V9 off and with it on |
+| Flag matrix, production build | Touring only: D2 `d1` 3 / 3, D1 `on` 16 / 16. Reflections only: D2 `reflections-only` 3 / 3, D1 `off` 4 / 4. Both off: D2 `off` 3 / 3, D1 `off` 4 / 4, drafts conflict `off` 2 / 2. V9 only: D2 `off` 3 / 3, D1 `profile` 2 / 2, drafts conflict `on` 4 / 4. All three on: D2 `on` 25 / 25, D1 `both` 6 / 6, drafts conflict `on` 4 / 4 |
+| Widths 320 / 375 / 390 / 430 / 768 / 1280 / 1440 | no horizontal overflow; no D2 target under 44 px (including the answer-conflict buttons at 375) |
+
+The D1 e2e `on` phase asserts the D1-only experience ("no D2 entry"), so it
+is run with Touring alone. With both flags on, it fails only that one check,
+as designed.
 
 ## 7. Interpretations and limitations (for review)
 
@@ -197,10 +224,11 @@ Observed:
 - **Answers list** = Before Your Visit's Must Have + Important (cap 5), limited
   to personal Yes / No criteria. Numeric, categorical and shared facts are
   never asked.
-- **Answers after an edit**: the step is offered again when candidates remain;
-  it is skipped when the save was superseded by a newer version.
-- **Sharing controls live on home detail only**; the flow says "Private to
-  you" and where to share.
+- **Answers after an edit**: never offered again (product decision). The
+  step follows a first reflection only, and not when that save was
+  superseded by a newer version.
+- **Sharing controls live on home detail only**. The flow describes the saved
+  sharing state, and says where to share.
 - **Archive from the outcome** writes `status` only (an empty reason), through
   the conditional write.
 - **Strip excerpt** = the first line of the notes (quoted, 90 characters), else
@@ -208,9 +236,18 @@ Observed:
 - **Initial focus**: the flow moves focus between steps; first paint leaves
   focus to Next.js route announcement (as Before Your Visit does).
 - **F1 / R5** (`HomeDetail.jsx`) are Realtor read-only and dev-only and stay
-  unchanged; **F5** (direct-API `is_favorite`) is unchanged (needs a migration).
+  unchanged (audited, §10.5); **F5** (direct-API `is_favorite`) is unchanged (needs a migration).
 - The Supabase/Vercel hosts are not reachable from the build environment:
   nothing here was verified on Preview or Production.
+- Database tests ran on PostgreSQL 16.15, not Production's 17.6 (no permitted
+  17.6 build). D2 adds no migration.
+- Shared-reflection ordering, recipient removal and context switching are
+  covered by deterministic unit tests. The browser run holds back an older
+  answer past a revocation. Removing a co-buyer in the browser run would
+  change the shared fixture, so it is not done there.
+- Hook-level behaviour (useTourRecordState) is covered in the signed-in
+  production-build run, not by unit tests: the repository has no DOM test
+  environment, so the unit tests cover the pure rules it uses.
 
 ## 8. Guard conflict SQLSTATE (resolved by PR #221)
 
@@ -236,3 +273,119 @@ activation: unset `FLH_TOUR_REFLECTIONS` (leave `FLH_TOURING_EXPERIENCE` on)
 and redeploy — live D1 is preserved exactly; reflections already saved stay
 in `home_tour_reflections` (unused by D1) and Favorites / Toured written by
 them stay as they are. No schema change to undo.
+
+## 10. Review corrections (2026-12-14)
+
+### 10.1 Privacy messaging follows the saved sharing state
+
+`sharingState`, `sharingSummary` and `editorSharingNote` in
+`tourReflectionFlow.js` work from the full record's saved `share_feeling`,
+`share_notes` and `shared_with_user_id`:
+
+| Saved state | Your reflection | Reflection editor (under the notes) |
+|---|---|---|
+| Nothing shared | "Private to you." | "Private to you. You can choose to share it with {name} later, from this home's Tour Feedback." |
+| Feeling only | "How you felt is shared with {name}. Your notes are private to you." | "How you felt is shared with {name}, so a change to how you felt will be shared with them too when you save. Your notes are private to you. You can stop sharing from this home's Tour Feedback." |
+| Notes only | "Your notes are shared with {name}. How you felt is private to you." | "Your notes are shared with {name}, so changes to your notes will be shared with them too when you save. How you felt is private to you. …" |
+| Both | "How you felt and your notes are shared with {name}." | "How you felt and your notes are shared with {name}, so your changes will be shared with them too when you save. …" |
+| Saved for someone no longer on the search | "… is still marked as shared, but the person it was shared with is no longer on this search, so no one else can read it." (the off switch stays available) | same |
+| Not known to be current | "Checking what's shared…"; if the re-read fails, "We couldn't check what's shared. Reload to see it." with a retry | the same, and the form is disabled |
+
+{name} is the recipient saved on the row, named only when that is the
+person this buyer can share with now. A new reflection is private: saving a
+reflection never sends sharing (`complete_home_reflection` does not touch it),
+and nothing enables or revokes sharing except the two controls.
+
+### 10.2 Shared reflections: latest request wins
+
+`createSharedReflectionsReader` (`src/lib/sharedReflectionsReader.js`)
+numbers each read. Only the answer to the most recent one is shown, so an
+older answer that lands late (from before a revocation or a removal) is
+dropped. A revalidation on `visibilitychange` clears the shown content before
+it asks again. A failed read (no access) shows nothing. `SharedReflections`
+creates one reader per account, search, home and co-buyer. A change to any of
+them, or unmounting, calls `dispose()`, which clears the content and disowns
+reads in flight. There is no polling and no stored copy.
+
+### 10.3 Full, board and minimal records
+
+There are three shapes of the same row (`tourRecordFreshness.js`):
+
+- **full:** the whole row (`rowToTourRecord`, or a reflection view's broadcast);
+- **board:** times, revision, feeling and a 90-character excerpt;
+- **minimal:** a D1 view's broadcast (times and revision).
+
+`isFullTourRecord` tells them apart. Every merge uses `isBetterRecord`: a
+higher revision wins, and at the same revision a full record completes a
+partial one, never the reverse.
+
+- The reflection editor and Your reflection use
+  `useTourRecordState({ requireFull: true })`. They show and save only full
+  records. A partial record of a newer revision is never adopted: it raises
+  the highest revision the view has heard of, the view becomes `stale`, and
+  it makes one authoritative re-read. The latest re-read wins, and there is
+  no polling. Until that settles, the sharing line says "Checking…", the
+  controls and the form are disabled, and a save first re-reads instead of
+  sending. A re-read that is still older than a revision heard of is shown as
+  unconfirmed, with a retry, rather than looping.
+- A board excerpt can therefore never initialise the editor. Older full
+  answers never overwrite newer revisions, because revisions only grow and
+  are compared everywhere.
+- The views are keyed by user, search and home. A change starts from nothing
+  heard before and disowns reads in flight. The tab ledger is still cleared
+  when the user or search changes.
+- The board passes `project: boardTourRecord`. Its server snapshot, its
+  re-reads and the ledger knowledge it starts from are all in the board's
+  shape, so full notes are not held for board rendering.
+- D1 views pass neither option, so D1's ordering, ledger and replay re-read
+  are unchanged. The D1 tests and the D1 e2e pass unchanged in behaviour;
+  their source-pattern assertions were updated for the new parameter names.
+- When the newer revision changed only sharing or the tour time, the editor
+  moves its draft onto it without a conflict prompt.
+
+### 10.4 Concurrent personal Match answers
+
+When the answers step opens, it records the criteria shown and the answer
+each had then (its `baseline`). `savePostTourAnswers` re-plans from every row
+it reads (`planPostTourAnswers`), per criterion:
+
+- **write:** still as seen;
+- **same:** already the buyer's answer;
+- **conflict:** changed meanwhile to something else. It is left as saved and
+  reported with both values.
+
+Unrelated criteria and columns are still merged through the conditional
+write, and its bounded retries are unchanged. The step stays open with the
+buyer's answer selected and offers two choices:
+
+- "Keep my answer" moves that criterion's baseline to the value seen, so
+  only exactly that value is replaced on the next save, and a further change
+  conflicts again.
+- "Use the saved answer" adopts it.
+
+"Save my answers" waits until every conflict is settled. A failed answer save
+still keeps the reflection untouched and offers Retry. The reflection is
+never resent or altered by this step.
+
+### 10.5 Legacy F1 / R5 reachability (production)
+
+`HomeDetail.jsx` is imported only by:
+
+- `src/app/(app)/people/[searchId]/homes/[homeId]/page.js`, which requires a
+  Realtor membership (`getRealtorSearchContext`: `role = 'realtor'`) and
+  always passes `readOnly`;
+- `HomeFactsPreview.jsx`, used only by `src/app/dev/home-facts/page.dev.js`.
+  Production builds exclude `*.dev.js` routes (`next.config.mjs`
+  `pageExtensions`).
+
+Every Favorite toggle (F1) and take entry (R5) in `HomeDetail` and
+`TourFeedback` is behind `!readOnly`. So with D2 on, no buyer can reach F1 or
+R5 in production. `test/touring-d2-review.test.js` asserts this.
+
+### 10.6 Reconciled with main
+
+Main was merged at `956fef5`. It brings the D1 guard hotfix (PR #221,
+`PT409`) and the drafts safeguards (PRs #222 and #223).
+`isReflectionConflict` accepts `PT409` and the legacy `40001`. The opt-in
+`40001` retry probe is replaced by a PostgREST test that the guard answers
+409 at once (§8). There are no new migrations.

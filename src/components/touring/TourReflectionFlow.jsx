@@ -28,12 +28,13 @@ import { broadcastPersonalState, broadcastTourRecord, useTourRecordState } from 
 import { evaluateCommute } from '@/lib/commute';
 import { useCommuteObserver } from '@/lib/useCommuteObserver';
 import { computeMatch } from '@/lib/matching';
+import { criterionAnswer } from '@/lib/matchCriteria';
 import { crossedRevealThreshold, matchCompleteness } from '@/lib/matchReveal';
 import { homeIdentity } from '@/lib/homePresentation';
 import { formatHomePrice } from '@/lib/homeDisplay';
 import { FEELINGS, feelingLabel, NOTES_LIMIT, touringViewHref } from '@/lib/touringLifecycle';
 import {
-  ANSWER_OPTIONS, answerCandidates, OUTCOME_COPY, reflectionOperationFor, reflectionOutcome, runReflectionOperation, validateReflectionDraft,
+  ANSWER_OPTIONS, answerCandidates, editorSharingNote, offersAnswersStep, OUTCOME_COPY, reflectionOperationFor, reflectionOutcome, runReflectionOperation, validateReflectionDraft,
 } from '@/lib/tourReflectionFlow';
 import { BackLink, TouringRoot, TourUnavailable } from './BeforeYourVisit';
 import './touring.css';
@@ -41,6 +42,7 @@ import './touring.css';
 const NOTES_WARN_AT = 500; // show the remaining count once this close to the limit
 const TIER_LABEL = { must: 'Must Have', important: 'Important' };
 const homeDetailHref = (homeId) => `/homes/${encodeURIComponent(homeId)}?section=tour`;
+const answerLabel = (value) => (value === true ? 'Yes' : value === 'no' ? 'No' : 'Unknown');
 
 function SavedVersion({ record }) {
   if (!record?.reflectedAt) return null;
@@ -56,7 +58,7 @@ function SavedVersion({ record }) {
 // `client` is for the development preview only; the app uses the browser Supabase client.
 export default function TourReflectionFlow({
   home, priorities, commuteDestinations = [], initialRecord = null, recordsAvailable = true,
-  userId = null, searchId = null, renderId = null, editing = false, partnerName = null, client: previewClient = null,
+  userId = null, searchId = null, renderId = null, editing = false, partner = null, client: previewClient = null,
 }) {
   const router = useRouter();
   const client = useMemo(() => previewClient || createClient(), [previewClient]);
@@ -66,11 +68,17 @@ export default function TourReflectionFlow({
     const record = await loadTourRecord(readClient, userId, home.id);
     return new Map(record && scope.includes(home.id) ? [[home.id, record]] : []);
   }, [userId, home.id]);
-  const { records, applyLocal } = useTourRecordState({
-    context: `${userId ?? 'preview'}|${home.id}`, userId, snapshot, renderId, available: recordsAvailable, homeIds, load: loadOwn, client,
-    scope: userId && searchId ? `${userId}|${searchId}` : null,
+  // Only the FULL record may back the editor (never the board's excerpt or a
+  // D1 view's minimal record). A newer revision heard of from one of those
+  // marks this view 'stale' and it re-reads the full row before the draft is
+  // initialised or a save is sent (tourRecordFreshness.js).
+  const { records, applyLocal, freshness: freshnessByHome, refresh } = useTourRecordState({
+    context: `${userId ?? 'preview'}|${searchId ?? ''}|${home.id}`, userId, snapshot, renderId, available: recordsAvailable, homeIds, load: loadOwn, client,
+    scope: userId && searchId ? `${userId}|${searchId}` : null, requireFull: true,
   });
   const record = records?.[home.id] ?? null;
+  const freshness = freshnessByHome?.[home.id] ?? 'none';
+  const settled = freshness === 'fresh' || freshness === 'none';
 
   // The draft and the saved version it started from. A save always expects
   // THAT version's revision, so a newer save from another tab is never
@@ -82,6 +90,10 @@ export default function TourReflectionFlow({
   const [otherTabSaved, setOtherTabSaved] = useState(false);
   useEffect(() => {
     if (!record || (Number(record.revision) || 0) <= (Number(base.record?.revision) || 0)) return;
+    // Only sharing (or the tour time) moved: the saved feeling and notes this
+    // draft started from are unchanged, so the draft simply moves onto it.
+    const saved = draftFrom(record);
+    if (saved.feeling === base.feeling && saved.notes === base.notes) { setBase((current) => ({ ...current, record })); return; }
     if (!dirty) { setBase({ record, ...draftFrom(record) }); setDraft(draftFrom(record)); setOtherTabSaved(false); }
     else setOtherTabSaved(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,6 +110,12 @@ export default function TourReflectionFlow({
   const [freshHome, setFreshHome] = useState(null);
   const [answers, setAnswers] = useState({});
   const [answersState, setAnswersState] = useState('idle'); // 'idle' | 'saving' | 'error'
+  // The answers step is fixed when it opens: its criteria and the answer each
+  // had then (baseline). A criterion another tab answers meanwhile is not
+  // overwritten silently; it comes back as a conflict for the buyer to settle.
+  const [answerItems, setAnswerItems] = useState([]);
+  const [answerBaseline, setAnswerBaseline] = useState({});
+  const [answerConflicts, setAnswerConflicts] = useState([]); // [{ key, saved, mine }]
   const [archiveState, setArchiveState] = useState('idle'); // 'idle' | 'saving' | 'archived' | 'kept' | 'error'
   const [revealOpen, setRevealOpen] = useState(false);
   const headingRef = useRef(null);
@@ -108,7 +126,6 @@ export default function TourReflectionFlow({
   const { setRef: commuteRef, getState: getCommuteState } = useCommuteObserver(home, commuteDestinations);
   const commuteEvaluation = evaluateCommute(commuteDestinations, getCommuteState);
   const currentHome = freshHome || home;
-  const candidates = useMemo(() => answerCandidates(currentHome, priorities, commuteEvaluation), [currentHome, priorities, commuteEvaluation]);
   const identity = homeIdentity(home, priorities);
   const price = formatHomePrice(home.price, priorities?.searchType);
 
@@ -137,10 +154,15 @@ export default function TourReflectionFlow({
   async function saveReflection(event) {
     event?.preventDefault();
     if (busy) return; // duplicate taps while a request is in flight do nothing
+    // Freshness uncertain: get the authoritative full row first. If it is
+    // newer than the version this draft started from, the effect above shows
+    // both versions and nothing is sent until the buyer saves again.
+    if (!settled) { await refresh(); return; }
     const found = validateReflectionDraft(draft);
     setErrors(found);
     if (found.feeling) { feelingRef.current?.querySelector('input')?.focus(); return; }
     if (found.notes) { notesRef.current?.focus(); return; }
+    const wasReflected = Boolean(base.record?.reflectedAt);
     const operation = reflectionOperationFor(base.record, draft, pending);
     setBusy(true);
     setNotice(null);
@@ -171,17 +193,23 @@ export default function TourReflectionFlow({
     setBusy(false);
     setOutcome({ ...reflectionOutcome({ result: result.result, record: result.record, lifecycle: result.lifecycle, home: reread || home }), message: result.message });
     const next = answerCandidates(reread || home, priorities, commuteEvaluation);
-    setStep(next.length && !result.superseded ? 'answers' : 'outcome');
+    const openAnswers = offersAnswersStep({ wasReflected, superseded: result.superseded, candidates: next });
+    if (openAnswers) {
+      setAnswerItems(next);
+      setAnswerBaseline(Object.fromEntries(next.map((item) => [item.key, criterionAnswer(reread || home, item.key, priorities?.searchType)])));
+      setAnswerConflicts([]);
+    }
+    setStep(openAnswers ? 'answers' : 'outcome');
   }
 
   async function saveAnswers(event) {
     event?.preventDefault();
-    if (answersState === 'saving') return;
+    if (answersState === 'saving' || answerConflicts.length) return;
     setAnswersState('saving');
     const before = currentHome;
     try {
       const saved = await savePostTourAnswers(client, {
-        homeId: home.id, userId, answers, allowedKeys: candidates.map((item) => item.key), searchType: priorities.searchType,
+        homeId: home.id, userId, answers, allowedKeys: answerItems.map((item) => item.key), searchType: priorities.searchType, baseline: answerBaseline,
       });
       const after = saved.row ? adoptPersonalRow(saved.row) : before;
       setAnswersState('idle');
@@ -191,11 +219,22 @@ export default function TourReflectionFlow({
         const crossed = crossedRevealThreshold(matchCompleteness(computeMatch(before, priorities, commuteEvaluation)), matchCompleteness(computeMatch(after, priorities, commuteEvaluation)));
         if (crossed) claimMatchReveal(client, home.id, { token: globalThis.crypto.randomUUID() }).then((claimed) => { if (claimed) setRevealOpen(true); }).catch(() => {});
       }
+      // Unrelated answers are saved; any criterion answered meanwhile is left
+      // as saved and the buyer's own answer stays selected until they choose.
+      if (saved.conflicts?.length) { setAnswerConflicts(saved.conflicts); return; }
       setStep('outcome');
     } catch {
       // The reflection is already saved and is never resent or undone here.
       setAnswersState('error');
     }
+  }
+
+  // Settling one conflict: keep my answer (replace exactly the value now
+  // saved, on the next save) or use the saved one (my answer is dropped).
+  function resolveAnswerConflict(conflict, choice) {
+    setAnswerConflicts((current) => current.filter((item) => item.key !== conflict.key));
+    setAnswerBaseline((current) => ({ ...current, [conflict.key]: conflict.saved ?? undefined }));
+    if (choice === 'saved') setAnswers((current) => ({ ...current, [conflict.key]: conflict.saved ?? undefined }));
   }
 
   async function archive() {
@@ -242,6 +281,12 @@ export default function TourReflectionFlow({
                 <h1 id="tx-reflect-title" className="tx-title" ref={headingRef} tabIndex={-1}>Did it feel like home?</h1>
                 <p className="tx-lead" id="tx-reflect-lead">Could you picture yourself living here?</p>
                 {!recordsAvailable && <p className="tx-notice is-info" role="status">Reflections aren’t available right now. Please try again later.</p>}
+                {recordsAvailable && !settled && (
+                  <p className="tx-notice is-info" role="status">
+                    {freshness === 'unconfirmed' ? 'We couldn’t load your latest reflection.' : 'Loading your latest reflection…'}
+                    {freshness === 'unconfirmed' && <button type="button" className="tx-notice-action" onClick={() => refresh()}>Try again</button>}
+                  </p>
+                )}
                 {otherTabSaved && <p className="tx-notice is-info" role="status">Your reflection was just updated in another tab. Your changes here haven’t been saved; saving will show you both versions.</p>}
                 {conflictRecord && <SavedVersion record={conflictRecord} />}
                 <fieldset className="tx-feelings" ref={feelingRef} aria-describedby={errors.feeling ? 'tx-feeling-error' : 'tx-reflect-lead'} aria-invalid={errors.feeling ? 'true' : undefined}>
@@ -250,7 +295,7 @@ export default function TourReflectionFlow({
                     const checked = draft.feeling === feeling.value;
                     return (
                       <label key={feeling.value} className={`tx-feeling${checked ? ' is-selected' : ''}`} data-feeling={feeling.value}>
-                        <input type="radio" name="feeling" value={feeling.value} checked={checked} disabled={busy || !recordsAvailable}
+                        <input type="radio" name="feeling" value={feeling.value} checked={checked} disabled={busy || !recordsAvailable || !settled}
                           onChange={() => { setDraft((current) => ({ ...current, feeling: feeling.value })); setErrors((current) => ({ ...current, feeling: undefined })); }} />
                         <span className="tx-feeling-mark" aria-hidden="true">{checked && <Check size={16} strokeWidth={3} />}</span>
                         <span className="tx-feeling-text">{feeling.label}</span>
@@ -262,17 +307,17 @@ export default function TourReflectionFlow({
                 <div className="tx-field">
                   <label htmlFor="tx-reflect-notes" className="tx-field-label">Anything you want to remember? <span>Optional</span></label>
                   <textarea
-                    id="tx-reflect-notes" ref={notesRef} className="tx-textarea" rows={5} maxLength={NOTES_LIMIT} value={draft.notes} disabled={busy || !recordsAvailable}
+                    id="tx-reflect-notes" ref={notesRef} className="tx-textarea" rows={5} maxLength={NOTES_LIMIT} value={draft.notes} disabled={busy || !recordsAvailable || !settled}
                     aria-describedby={`tx-notes-hint${remaining <= NOTES_WARN_AT ? ' tx-notes-count' : ''}${errors.notes ? ' tx-notes-error' : ''}`} aria-invalid={errors.notes ? 'true' : undefined}
                     onChange={(event) => { setDraft((current) => ({ ...current, notes: event.target.value })); setErrors((current) => ({ ...current, notes: undefined })); }}
                   />
-                  <p className="tx-field-hint" id="tx-notes-hint">Private to you.{partnerName ? ` You can choose to share it with ${partnerName} later, from this home’s Tour Feedback.` : ''}</p>
+                  <p className="tx-field-hint" id="tx-notes-hint">{editorSharingNote(record ?? base.record, { partner, freshness })}</p>
                   {remaining <= NOTES_WARN_AT && <p className="tx-field-hint" id="tx-notes-count" aria-live="polite">{remaining.toLocaleString('en-US')} characters left</p>}
                   {errors.notes && <p className="tx-field-error" id="tx-notes-error" role="alert"><AlertCircle size={15} aria-hidden="true" />{errors.notes}</p>}
                 </div>
                 {status}
                 <div className="tx-actions">
-                  <button type="submit" className="tx-button is-primary" disabled={busy || !recordsAvailable} aria-busy={busy ? 'true' : undefined}>{busy ? 'Saving…' : 'Save my reflection'}</button>
+                  <button type="submit" className="tx-button is-primary" disabled={busy || !recordsAvailable || !settled} aria-busy={busy ? 'true' : undefined}>{busy ? 'Saving…' : 'Save my reflection'}</button>
                   <Link href={homeDetailHref(home.id)} className="tx-button is-secondary">Not now</Link>
                 </div>
               </form>
@@ -285,9 +330,11 @@ export default function TourReflectionFlow({
                 <p className="tx-lead">There were a few things we weren’t sure about before your visit. Tell us what you discovered to help refine your Match.</p>
                 <p className="tx-field-hint">Your confirmed answers help personalize your Match. Anything you’re unsure about stays unchanged.</p>
                 <ul role="list" className="tx-answers">
-                  {candidates.map((item) => (
+                  {answerItems.map((item) => {
+                    const conflict = answerConflicts.find((entry) => entry.key === item.key);
+                    return (
                     <li key={item.key}>
-                      <fieldset className="tx-answer" disabled={answersState === 'saving'}>
+                      <fieldset className={`tx-answer${conflict ? ' is-conflict' : ''}`} disabled={answersState === 'saving'} aria-describedby={conflict ? `tx-answer-conflict-${item.key}` : undefined}>
                         <legend><span className="tx-answer-label">{item.label}</span><span className={`tx-tier is-${item.tier}`}>{TIER_LABEL[item.tier]}</span></legend>
                         <div className="tx-answer-options">
                           {ANSWER_OPTIONS.map((option) => {
@@ -300,17 +347,28 @@ export default function TourReflectionFlow({
                             );
                           })}
                         </div>
+                        {conflict && (
+                          <div className="tx-answer-conflict" id={`tx-answer-conflict-${item.key}`} role="group" aria-label={`Choose an answer for ${item.label}`}>
+                            <p>Saved as <strong>{answerLabel(conflict.saved)}</strong> in another tab or on another device while you were answering. Your answer here is <strong>{answerLabel(conflict.mine)}</strong>.</p>
+                            <div className="tx-answer-conflict-actions">
+                              <button type="button" className="tx-button is-secondary" onClick={() => resolveAnswerConflict(conflict, 'mine')}>Keep my answer</button>
+                              <button type="button" className="tx-button is-secondary" onClick={() => resolveAnswerConflict(conflict, 'saved')}>Use the saved answer</button>
+                            </div>
+                          </div>
+                        )}
                       </fieldset>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
+                {answerConflicts.length > 0 && <p className="tx-notice is-info" role="status">Your other answers are saved. Choose which answer to keep{answerConflicts.length > 1 ? ' for each item above' : ' above'}, then save.</p>}
                 {answersState === 'error' && (
                   <p className="tx-notice is-error" role="alert">Your answers weren’t saved. Your reflection is safe.
                     <button type="submit" className="tx-notice-action">Retry</button>
                   </p>
                 )}
                 <div className="tx-actions">
-                  <button type="submit" className="tx-button is-primary" disabled={answersState === 'saving'} aria-busy={answersState === 'saving' ? 'true' : undefined}>{answersState === 'saving' ? 'Saving…' : 'Save my answers'}</button>
+                  <button type="submit" className="tx-button is-primary" disabled={answersState === 'saving' || answerConflicts.length > 0} aria-busy={answersState === 'saving' ? 'true' : undefined}>{answersState === 'saving' ? 'Saving…' : 'Save my answers'}</button>
                   <button type="button" className="tx-button is-secondary" onClick={() => setStep('outcome')} disabled={answersState === 'saving'}>Skip for now</button>
                 </div>
               </form>

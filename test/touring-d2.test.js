@@ -304,11 +304,12 @@ test('archive after a negative reflection writes status and reason only, and onl
 
 /* ------------------------------------- sharing ------------------------------------- */
 
-test('sharing summary: private by default; each item is told apart', () => {
-  assert.equal(sharingSummary(null, 'Sam'), 'Private to you.');
-  assert.equal(sharingSummary({ shareFeeling: true }, 'Sam'), 'How you felt is shared with Sam. Your notes are private to you.');
-  assert.equal(sharingSummary({ shareNotes: true }, 'Sam'), 'Your notes are shared with Sam. How you felt is private to you.');
-  assert.equal(sharingSummary({ shareFeeling: true, shareNotes: true }, null), 'Your feeling and notes are shared with your co-buyer.');
+test('sharing summary: private by default; each item is told apart (full matrix: touring-d2-review.test.js)', () => {
+  const sam = { userId: 'u2', displayName: 'Sam' };
+  assert.equal(sharingSummary(null, { partner: sam }), 'Private to you.');
+  assert.equal(sharingSummary({ shareFeeling: true, sharedWithUserId: 'u2' }, { partner: sam }), 'How you felt is shared with Sam. Your notes are private to you.');
+  assert.equal(sharingSummary({ shareNotes: true, sharedWithUserId: 'u2' }, { partner: sam }), 'Your notes are shared with Sam. How you felt is private to you.');
+  assert.equal(sharingSummary({ shareFeeling: true, shareNotes: true, sharedWithUserId: 'u2' }, { partner: { userId: 'u2' } }), 'How you felt and your notes are shared with your co-buyer.');
 });
 
 test('sharing change: applied or conflict from one write; a lost answer re-reads and is never resent', async () => {

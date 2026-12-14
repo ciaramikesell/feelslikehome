@@ -197,6 +197,40 @@ restTest('the updated_at compare-and-swap survives the URL round trip (timestamp
   assert.deepEqual(other.data ?? [], []);
 });
 
+restTest('post-tour answers over HTTP: a same-criterion answer saved meanwhile is kept and reported; an unrelated one merges', async () => {
+  const p = await household();
+  await reflect(p.owner, p.home, 0, 'unsure');
+  const real = rest(p.owner);
+  let interfered = false;
+  // Another tab answers between this save's read and its conditional write.
+  const client = {
+    from(table) {
+      const builder = real.from(table);
+      const update = builder.update.bind(builder);
+      builder.update = (patch) => {
+        if (!interfered) { interfered = true; db.exec(`update public.home_member_state set checks = checks || '{"exterior:Fenced yard":"no","features:Fireplace":"no"}' where home_id = '${p.home}' and user_id = '${p.owner}'`); }
+        return update(patch);
+      };
+      return builder;
+    },
+  };
+  const saved = await savePostTourAnswers(client, {
+    homeId: p.home, userId: p.owner, answers: { 'exterior:Fenced yard': true, 'features:Island': true },
+    allowedKeys: ['exterior:Fenced yard', 'features:Island'], searchType: 'purchase', baseline: {},
+  });
+  assert.equal(saved.attempts, 2, 'the first conditional write matched no row');
+  assert.deepEqual(saved.conflicts, [{ key: 'exterior:Fenced yard', saved: 'no', mine: true }]);
+  assert.deepEqual(db.admin(`select checks from public.home_member_state where home_id = '${p.home}' and user_id = '${p.owner}'`)[0].checks,
+    { 'exterior:Fenced yard': 'no', 'features:Fireplace': 'no', 'features:Island': true });
+  // "Keep my answer": replaces exactly the value now saved.
+  const kept = await savePostTourAnswers(real, {
+    homeId: p.home, userId: p.owner, answers: { 'exterior:Fenced yard': true, 'features:Island': true },
+    allowedKeys: ['exterior:Fenced yard', 'features:Island'], searchType: 'purchase', baseline: { 'exterior:Fenced yard': 'no' },
+  });
+  assert.deepEqual(kept.conflicts, []);
+  assert.equal(db.admin(`select checks->>'exterior:Fenced yard' as v from public.home_member_state where home_id = '${p.home}' and user_id = '${p.owner}'`)[0].v, 'true');
+});
+
 restTest('concurrent sharing at the same revision over HTTP: one applies, the other matches no row — the app never reaches the guard conflict', async () => {
   const p = await household();
   const { record } = await reflect(p.owner, p.home, 0, 'home', 'Porch.');

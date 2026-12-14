@@ -106,14 +106,21 @@ export const ANSWER_OPTIONS = Object.freeze([
   { value: 'unsure', label: 'Unsure' },
 ]);
 
+// At most ANSWERS_LIMIT items, Must Have first (product decision: capped at five).
+export const ANSWERS_LIMIT = 5;
 export function answerCandidates(home, priorities, commuteEvaluation = null) {
   if (!home || !priorities) return [];
   const preparation = buildTourPreparation(home, priorities, commuteEvaluation);
   if (preparation.status !== 'ready') return [];
   const answerable = answerableCriteriaKeys(priorities);
   const pick = (tier) => (item) => answerable.has(item.key) && !SHARED_BOOLEAN_FACT_FIELDS[item.key] ? { ...item, tier } : null;
-  return [...preparation.must.map(pick('must')), ...preparation.important.map(pick('important'))].filter(Boolean);
+  return [...preparation.must.map(pick('must')), ...preparation.important.map(pick('important'))].filter(Boolean).slice(0, ANSWERS_LIMIT);
 }
+
+// The answers step follows only a buyer's FIRST reflection on a home; an
+// ordinary edit never reopens it (product decision), nor does a save that a
+// newer version superseded.
+export const offersAnswersStep = ({ wasReflected, superseded, candidates }) => !wasReflected && !superseded && candidates.length > 0;
 
 /* ----------------------------------------------------------- sharing ---- */
 // Item-level sharing (D0 §6, §10.1 client rules). The update is a direct,
@@ -123,14 +130,48 @@ export function answerCandidates(home, priorities, commuteEvaluation = null) {
 
 export const sharingOf = (record) => ({ shareFeeling: Boolean(record?.shareFeeling), shareNotes: Boolean(record?.shareNotes) });
 
-// The sharing wording for the author: what is shared, with whom.
-export function sharingSummary(record, partnerName) {
+// The author's SAVED sharing state (D2 review), never assumed:
+//   status     'unknown' (the full record is not known to be current, or not
+//              loaded), 'private', 'feeling', 'notes' or 'both';
+//   recipient  'current' when the saved recipient is the person this author can
+//              share with now (named), 'former' when it is someone else or
+//              nobody we can name (they left; the database also clears this),
+//              null when nothing is shared.
+// freshness comes from useTourRecordState ('fresh' | 'none' are settled).
+export function sharingState(record, { partner = null, freshness = 'fresh' } = {}) {
+  if (!(freshness === 'fresh' || freshness === 'none')) return { status: 'unknown', recipient: null, name: null, freshness };
+  if (!record) return { status: 'private', recipient: null, name: null, freshness };
   const { shareFeeling, shareNotes } = sharingOf(record);
-  const name = partnerName || 'your co-buyer';
-  if (shareFeeling && shareNotes) return `Your feeling and notes are shared with ${name}.`;
-  if (shareFeeling) return `How you felt is shared with ${name}. Your notes are private to you.`;
-  if (shareNotes) return `Your notes are shared with ${name}. How you felt is private to you.`;
-  return 'Private to you.';
+  const status = shareFeeling && shareNotes ? 'both' : shareFeeling ? 'feeling' : shareNotes ? 'notes' : 'private';
+  if (status === 'private') return { status, recipient: null, name: null, freshness };
+  const current = Boolean(partner?.userId) && record.sharedWithUserId === partner.userId;
+  return { status, recipient: current ? 'current' : 'former', name: current ? partner.displayName || 'your co-buyer' : null, freshness };
+}
+
+const SHARED_WHAT = { feeling: 'How you felt is', notes: 'Your notes are', both: 'How you felt and your notes are' };
+const PRIVATE_REST = { feeling: ' Your notes are private to you.', notes: ' How you felt is private to you.', both: '' };
+
+// One line for Your reflection: what is shared now, with whom. Never "Private"
+// while the saved state is unknown.
+export function sharingSummary(record, { partner = null, freshness = 'fresh' } = {}) {
+  const state = sharingState(record, { partner, freshness });
+  if (state.status === 'unknown') return state.freshness === 'unconfirmed' ? 'We couldn’t check what’s shared. Reload to see it.' : 'Checking what’s shared…';
+  if (state.status === 'private') return 'Private to you.';
+  if (state.recipient === 'former') return `${SHARED_WHAT[state.status]} still marked as shared, but the person it was shared with is no longer on this search, so no one else can read it.`;
+  return `${SHARED_WHAT[state.status]} shared with ${state.name}.${PRIVATE_REST[state.status]}`;
+}
+
+// The line under the reflection editor's notes. A new reflection is private;
+// editing one that is shared says the saved change is shared too. Saving
+// never changes sharing (complete_home_reflection does not touch it).
+export function editorSharingNote(record, { partner = null, freshness = 'fresh' } = {}) {
+  const state = sharingState(record, { partner, freshness });
+  const later = partner?.displayName ? ` You can choose to share it with ${partner.displayName} later, from this home’s Tour Feedback.` : '';
+  if (state.status === 'unknown') return state.freshness === 'unconfirmed' ? 'We couldn’t check what’s shared. Reload before you save.' : 'Checking what’s shared…';
+  if (!record?.reflectedAt || state.status === 'private') return `Private to you.${later}`;
+  if (state.recipient === 'former') return sharingSummary(record, { partner, freshness });
+  const changes = state.status === 'feeling' ? 'a change to how you felt' : state.status === 'notes' ? 'changes to your notes' : 'your changes';
+  return `${SHARED_WHAT[state.status]} shared with ${state.name}, so ${changes} will be shared with them too when you save.${PRIVATE_REST[state.status]} You can stop sharing from this home’s Tour Feedback.`;
 }
 
 // outcome 'applied' | 'conflict' | 'reconciled' | 'unconfirmed' | 'forbidden'
