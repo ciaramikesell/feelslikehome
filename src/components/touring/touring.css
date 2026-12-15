@@ -3,23 +3,36 @@
  * Every rule starts at a `.tx` / `.tx-*` class and every token is a custom
  * property on those classes (never :root), so loading this file cannot change
  * an existing screen. Palette: Neighborhood Desk (approved).
+ *
+ * Design Foundation: tokens whose value equals a shared --flh-* token are
+ * aliases of it (src/styles/foundation.css). Four Touring values differ from
+ * V9 and stay local until founder decision D1a: --tx-ink (#26352E, V9 ink is
+ * #183F33), --tx-muted, --tx-border and --tx-line. Each screen keeps its look.
  */
 .tx, .tx-filters, .tx-strip, .tx-profile-visit, .tx-embedded {
-  --tx-cream: #FAF5EA;
-  --tx-forest: #183F33;
-  --tx-forest-hover: #0F2E25;
-  --tx-powder: #D7E7F3;
-  --tx-honey: #F0C681;
-  --tx-honey-soft: #F7E7C8;
-  --tx-tomato: #AD392C;
+  --tx-cream: var(--flh-color-cream);
+  --tx-forest: var(--flh-color-forest);
+  --tx-forest-hover: var(--flh-color-forest-hover);
+  --tx-powder: var(--flh-color-powder);
+  --tx-honey: var(--flh-color-honey);
+  --tx-honey-soft: var(--flh-color-honey-soft);
+  --tx-tomato: var(--flh-color-tomato);
   --tx-ink: #26352E;
   --tx-muted: #516057;
   --tx-border: #758276;
   --tx-line: rgba(117, 130, 118, .32);
-  --tx-paper: #FFFDF8;
-  --tx-error-soft: #F6E1DC;
+  --tx-paper: var(--flh-color-paper);
+  --tx-error-soft: var(--flh-color-negative-soft);
+  /* Outside a Touring or V9 page (the My Homes board strips) these names were
+   * never loaded, so they render in the system font. Kept as is here; the
+   * board's own migration PR decides (docs/design-foundation-migration.md). */
   --tx-font-display: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
   --tx-font-body: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+/* On Touring and V9 pages, which loaded both typefaces, the self-hosted ones. */
+.tx, :is(.tx, .nd) :is(.tx-filters, .tx-strip, .tx-profile-visit, .tx-embedded) {
+  --tx-font-display: var(--flh-font-display);
+  --tx-font-body: var(--flh-font-body);
 }
 .tx-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 

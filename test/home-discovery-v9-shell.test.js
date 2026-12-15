@@ -289,10 +289,14 @@ test('design system: every Neighborhood Desk rule is scoped; nothing global chan
   }
   assert.ok(selectors.length > 50);
   for (const selector of selectors) assert.match(selector, /^\.nd(?:-[a-z-]+|\b)/, `unscoped selector: ${selector}`);
-  // Tokens are custom properties on .nd, and the approved palette is present.
-  for (const color of ['#FAF5EA', '#183F33', '#D7E7F3', '#F0C681', '#AD392C']) assert.ok(css.includes(color), color);
-  assert.match(css, /'Bricolage Grotesque'/);
-  assert.match(css, /'Figtree'/);
+  // Tokens are custom properties on .nd. Since the Design Foundation they are
+  // aliases of the shared --flh-* tokens, which hold the approved palette.
+  const foundation = read('src/styles/foundation.css');
+  for (const color of ['#FAF5EA', '#183F33', '#D7E7F3', '#F0C681', '#AD392C']) assert.ok(foundation.includes(color), color);
+  for (const name of ['cream', 'forest', 'powder', 'honey', 'tomato']) assert.ok(css.includes(`--nd-${name}: var(--flh-color-${name})`), name);
+  assert.match(css, /--nd-font-display: var\(--flh-font-display\)/);
+  assert.match(foundation, /'Bricolage Grotesque'/);
+  assert.match(foundation, /'Figtree'/);
   // globals.css is untouched by this package.
   assert.ok(!read('src/app/globals.css').includes('Bricolage'));
 });

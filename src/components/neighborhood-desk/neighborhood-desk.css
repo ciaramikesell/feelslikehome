@@ -4,46 +4,49 @@
  * custom property on `.nd` (never :root), so loading this file cannot change
  * any existing screen. Only components under src/components/neighborhood-desk
  * and src/components/discovery use these classes. Fonts (Bricolage Grotesque
- * for headings and the wordmark, Figtree for everything else) are requested by
- * <NdRoot> only on the screens that render it.
+ * for headings and the wordmark, Figtree for everything else) are self-hosted.
+ *
+ * Design Foundation: every --nd-* token is an alias of the shared --flh-*
+ * token with the same value (src/styles/foundation.css). Values are defined
+ * there only; test/design-foundation.test.js pins that they are unchanged.
  *
  * Breakpoints: phone < 600px, tablet 600–959px, desktop ≥ 960px.
  */
 
 .nd {
   /* Core palette (approved). */
-  --nd-cream: #FAF5EA;
-  --nd-forest: #183F33;
-  --nd-powder: #D7E7F3;
-  --nd-honey: #F0C681;
-  --nd-tomato: #AD392C;
+  --nd-cream: var(--flh-color-cream);
+  --nd-forest: var(--flh-color-forest);
+  --nd-powder: var(--flh-color-powder);
+  --nd-honey: var(--flh-color-honey);
+  --nd-tomato: var(--flh-color-tomato);
   /* Derived. */
-  --nd-ink: #183F33;
-  --nd-ink-soft: #4F5E56;
-  --nd-ink-muted: #5C6861;
-  --nd-paper: #FFFDF8;
-  --nd-surface: #F1ECE0;
-  --nd-surface-strong: #E8E2D3;
-  --nd-line: #DDD6C6;
-  --nd-line-strong: #B9B2A2;
-  --nd-forest-hover: #0F2E25;
-  --nd-forest-soft: #7E978C;
-  --nd-powder-line: #A9C6DC;
-  --nd-sage: #DEE7DE;
-  --nd-oat: #ECE8DE;
-  --nd-honey-soft: #F7E7C8;
-  --nd-error: #A3352A;
-  --nd-error-soft: #F6E1DC;
-  --nd-focus: #183F33;
+  --nd-ink: var(--flh-color-ink);
+  --nd-ink-soft: var(--flh-color-ink-soft);
+  --nd-ink-muted: var(--flh-color-ink-muted);
+  --nd-paper: var(--flh-color-paper);
+  --nd-surface: var(--flh-color-surface);
+  --nd-surface-strong: var(--flh-color-surface-strong);
+  --nd-line: var(--flh-color-line);
+  --nd-line-strong: var(--flh-color-line-strong);
+  --nd-forest-hover: var(--flh-color-forest-hover);
+  --nd-forest-soft: var(--flh-color-forest-soft);
+  --nd-powder-line: var(--flh-color-powder-line);
+  --nd-sage: var(--flh-color-sage);
+  --nd-oat: var(--flh-color-oat);
+  --nd-honey-soft: var(--flh-color-honey-soft);
+  --nd-error: var(--flh-color-negative);
+  --nd-error-soft: var(--flh-color-negative-soft);
+  --nd-focus: var(--flh-color-focus);
   /* Type. */
-  --nd-font-display: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
-  --nd-font-body: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nd-font-display: var(--flh-font-display);
+  --nd-font-body: var(--flh-font-body);
   /* Space and shape: restrained, square-ish corners. */
-  --nd-radius: 4px;
-  --nd-radius-lg: 6px;
+  --nd-radius: var(--flh-radius-sm);
+  --nd-radius-lg: var(--flh-radius-md);
   --nd-gutter: clamp(16px, 4.2vw, 40px);
   --nd-max: 1180px;
-  --nd-target: 44px;
+  --nd-target: var(--flh-target-min);
   --nd-field-font: max(14px, var(--flh-field-font-floor, 0px));
 
   min-height: 100vh;
