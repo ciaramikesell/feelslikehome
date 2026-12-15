@@ -12,6 +12,7 @@ Companion files in this folder:
 | `coverage-summary.md` | Counts by class, by search type and by category (generated from the JSON) |
 | `source-coverage-matrix.md` | Source × criterion matrix (which evidence source can speak to which criterion) |
 | this report | Narrative, method, verified capabilities, buyer model, roadmap, first package, reconsider list, founder questions |
+| `PI-0-listing-acquisition-mobile-import.md` | Extension: listing acquisition and mobile import feasibility (Share Extension, portals, screenshots/OCR, licensed providers) |
 
 The per-criterion table in §8 is generated from the JSON, so the report and the inventory cannot drift.
 
@@ -574,4 +575,14 @@ Columns: **Offered** (Buy/Rent/Apt or Legacy/Context), **Class** (primary A–E;
   - Dropped: foundation and architecture.
 - **Strategic implication:** RentCast's coverage of *currently advertised* homes is the binding constraint, more than its field list. Only 1 of 5 here had a current listing. Text the buyer pastes (and later floor plans and photos) is where most criterion evidence will come from. Any MLS/IDX decision (Q8) matters more than this audit first assumed.
 - **Test fix:** the never-run live-fixture test in `test/rentcast-real-fixtures.test.js` passed the import snapshot where the listing context was expected. It now calls `listingSnapshotContext` first, and all 16 tests pass. No application code changed.
+
+---
+
+## 14. Listing acquisition (extension)
+
+The live capture showed that RentCast cannot be FLH's primary source of current listing intelligence. A separate feasibility audit, `PI-0-listing-acquisition-mobile-import.md`, covers how listing evidence should reach FLH instead.
+
+**Recommendation:** "share once" import. The iOS Share Extension accepts a URL, text and several screenshots in one share. Screenshots are read on the device (Apple Vision), and the deterministic text pipeline is extended (Package 1 text concepts plus a "Label: Value" facts-list reader). RentCast becomes enrichment only.
+
+This **raises the priority of Package 1 step 4** (text concepts and the "No HOA" reader). Screenshots will feed the same pipeline, so those steps now serve the primary import path, not only the paste fallback. The structured-data steps in §7.1 are unchanged.
 
