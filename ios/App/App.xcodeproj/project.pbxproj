@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		760000000000000000000001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 760000000000000000000011 /* ShareViewController.swift */; };
 		760000000000000000000002 /* ShareURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 760000000000000000000012 /* ShareURL.swift */; };
+		760000000000000000000004 /* ShareDiagnosticsReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 760000000000000000000014 /* ShareDiagnosticsReport.swift */; };
+		760000000000000000000005 /* ShareDiagnosticsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 760000000000000000000015 /* ShareDiagnosticsViewController.swift */; };
 		760000000000000000000003 /* ShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 760000000000000000000010 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
@@ -48,6 +50,10 @@
 		760000000000000000000011 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		760000000000000000000012 /* ShareURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareURL.swift; sourceTree = "<group>"; };
 		760000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		760000000000000000000014 /* ShareDiagnosticsReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDiagnosticsReport.swift; sourceTree = "<group>"; };
+		760000000000000000000015 /* ShareDiagnosticsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDiagnosticsViewController.swift; sourceTree = "<group>"; };
+		760000000000000000000016 /* ShareDiagnostics.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShareDiagnostics.xcconfig; sourceTree = "<group>"; };
+		760000000000000000000017 /* Info-Diagnostics.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Diagnostics.plist"; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -80,8 +86,20 @@
 				760000000000000000000011 /* ShareViewController.swift */,
 				760000000000000000000012 /* ShareURL.swift */,
 				760000000000000000000013 /* Info.plist */,
+				760000000000000000000051 /* Diagnostics */,
 			);
 			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+		760000000000000000000051 /* Diagnostics */ = {
+			isa = PBXGroup;
+			children = (
+				760000000000000000000014 /* ShareDiagnosticsReport.swift */,
+				760000000000000000000015 /* ShareDiagnosticsViewController.swift */,
+				760000000000000000000016 /* ShareDiagnostics.xcconfig */,
+				760000000000000000000017 /* Info-Diagnostics.plist */,
+			);
+			path = Diagnostics;
 			sourceTree = "<group>";
 		};
 		504EC2FB1FED79650016851F = {
@@ -225,6 +243,8 @@
 			files = (
 				760000000000000000000001 /* ShareViewController.swift in Sources */,
 				760000000000000000000002 /* ShareURL.swift in Sources */,
+				760000000000000000000004 /* ShareDiagnosticsReport.swift in Sources */,
+				760000000000000000000005 /* ShareDiagnosticsViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -265,19 +285,20 @@
 /* Begin XCBuildConfiguration section */
 		760000000000000000000061 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 760000000000000000000016 /* ShareDiagnostics.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = QCQYKZVAC8;
-				INFOPLIST_FILE = ShareExtension/Info.plist;
+				INFOPLIST_FILE = "$(FLH_SHARE_INFOPLIST)";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.feelslikehome.mobile.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(FLH_SHARE_CONDITION)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};

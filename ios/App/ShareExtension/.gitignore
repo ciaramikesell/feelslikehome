@@ -1,1 +1,3 @@
 .build/
+# Founder phone test switch (local only; never committed).
+Diagnostics/ShareDiagnostics.local.xcconfig

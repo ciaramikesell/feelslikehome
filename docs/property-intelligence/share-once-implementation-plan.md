@@ -1,6 +1,6 @@
 # Share Once: technical implementation plan
 
-**Status:** plan for founder review (2026-12-15). The product direction is approved; implementation is **not** authorised yet. Nothing in this document has been built. No paid API calls, database changes or deployments.
+**Status:** plan for founder review (2026-12-15). The product direction is approved, and conditional RentCast enrichment (§R7) is approved as a direction. Only the debug-only phone-test diagnostic is implemented. The other packages await separate approval (see `delivery-sequence.md`; decisions in `founder-decisions.md`). Nothing in this document has been built. No paid API calls, database changes or deployments.
 **Builds on:**
 - `PI-0-criterion-intelligence-audit.md` (criteria, live RentCast results §13, Package 1);
 - `PI-0-listing-acquisition-mobile-import.md` (feasibility).
@@ -201,9 +201,10 @@ Details:
 - Cost: Google Routes **~$0.005 per origin–destination element [estimate; verify current Google pricing]**, session-cached as today.
 
 ### R10. Minimise confirmations
-- The review screen shows **only** findings that touch a criterion some participant selected, ordered must → important → nice. At most 5 on the first screen; the rest sit under "Review more".
-- Reported facts are already applied ("From your screenshots · Dec 15 · Undo"). Subjective claims are informational. Nothing is preselected in a conflict.
-- **Target: median ≤ 3 confirmations per import** (acceptance A-U3).
+- **The target of a median ≤ 3 confirmations per import is a usability goal, not a cap** (founder, 2026-12-15).
+- Unresolved questions are ordered by the buyer's preferences: **Must Have → Important → Nice to Have**, then by effect on Match. Findings that touch no selected criterion go under "More we found".
+- **No useful evidence is discarded or hidden to meet the number.** Everything stays available under "Review more" with source and date, and can be answered later from the home's page.
+- Reported facts are applied with source, date and undo (D3). Subjective claims are informational. Nothing is preselected in a conflict.
 
 ### R11. Graceful fallbacks
 
@@ -302,7 +303,7 @@ Details:
 | A-E3 | On the synthetic three-screenshot transcript in PI-0 extension §6.3, the all-criteria buyer reaches **≥ 25 of 72** evaluated after the default applied facts plus ≤ 5 confirmations |
 | A-U1 | Share → matched home visible in ≤ 8 s for 4 screenshots on an iPhone 12-class device |
 | A-U2 | Every fact shows its source and date; subjective claims never change Match (test) |
-| A-U3 | Median ≤ 3 confirmations across the fixture corpus |
+| A-U3 | Median ≤ 3 confirmations across the fixture corpus (usability goal; questions ordered Must → Important → Nice; no evidence hidden or discarded to meet it) |
 | A-R1 | Requests: URL-only import = 2 · rich import with address = ≤ 1 · low-confidence address = 0 (unit tests on the decision table) |
 | A-L1 | Commute and destination results appear within 5 s of the address being established; none for a conflicting address; destinations never visible to co-buyers |
 | A-F1 | Every §R11 fallback has a test or a device QA script step |

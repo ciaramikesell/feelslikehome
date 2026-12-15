@@ -9,9 +9,15 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG && FLH_SHARE_DIAGNOSTICS
+        // Founder phone test only (Debug + local switch): describe what was
+        // shared instead of opening FLH. See Diagnostics/ShareDiagnostics.xcconfig.
+        showShareDiagnostics()
+        #else
         logger.info("Share Extension loaded")
         configureView()
         Task { await handOffFirstUsableURL() }
+        #endif
     }
 
     private func configureView() {

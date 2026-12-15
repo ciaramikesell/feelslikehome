@@ -1,0 +1,19 @@
+// Founder phone test switch for the Share Extension. Applied ONLY to the
+// ShareExtension target's Debug configuration; Release never reads this file.
+// See docs/property-intelligence/share-once-phone-test.md.
+//
+// OFF by default. To turn it ON for a test, create the git-ignored file
+// ShareDiagnostics.local.xcconfig next to this one, containing one line:
+//     FLH_SHARE_DIAGNOSTICS = YES
+// To turn it OFF again, delete that file (or set NO), then build and run.
+
+FLH_SHARE_DIAGNOSTICS = NO
+#include? "ShareDiagnostics.local.xcconfig"
+
+FLH_SHARE_INFOPLIST_NO = ShareExtension/Info.plist
+FLH_SHARE_INFOPLIST_YES = ShareExtension/Diagnostics/Info-Diagnostics.plist
+FLH_SHARE_INFOPLIST = $(FLH_SHARE_INFOPLIST_$(FLH_SHARE_DIAGNOSTICS))
+
+FLH_SHARE_CONDITION_NO =
+FLH_SHARE_CONDITION_YES = FLH_SHARE_DIAGNOSTICS
+FLH_SHARE_CONDITION = $(FLH_SHARE_CONDITION_$(FLH_SHARE_DIAGNOSTICS))
