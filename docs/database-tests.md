@@ -33,6 +33,7 @@ FLH_TEST_PGHOST=$HOME/flh-test FLH_TEST_PGPORT=54329 npm test
 | `FLH_TEST_PGPORT` | Port | psql default |
 | `FLH_TEST_PGUSER` | Superuser | `postgres` |
 | `FLH_TEST_PGDATABASE` | Maintenance DB used to create/drop test DBs | `postgres` |
+| `FLH_TEST_POSTGREST_BIN` | A PostgREST binary (tested with 12.2.3 and 14.5). Enables the HTTP half of `test/touring-guard-hotfix-db.test.js` and `test/home-discovery-v9-drafts-conflict-fix-db.test.js` (each case runs a private PostgREST on its own throwaway database), and `test/touring-d2-postgrest-db.test.js` (puts a real PostgREST in front of the test database). All use signed JWTs and `@supabase/postgrest-js`. Needs `FLH_TEST_PGHOST` reachable over TCP without a password for a new `authenticator` role. | unset (skip) |
 
 Each test file creates its own `flh_test_<pid>_<time>` database and drops it.
 

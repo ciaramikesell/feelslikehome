@@ -88,9 +88,11 @@ test('Laundry Location is shown only when the database has it, as Unknown + thre
 });
 
 test('Tour Feedback keeps its own view of the overlay with every existing control', () => {
-  assert.match(overlay, /<TourFeedback[\s\S]*onRecordTake=\{\(\) => setReflecting\(true\)\}[\s\S]*onSaveNotes=[\s\S]*onAnswerInPerson=/);
+  // With Post-Tour Reflections (D2) on, the legacy take is retired; off, the
+  // overlay keeps exactly these controls.
+  assert.match(overlay, /<TourFeedback[\s\S]*onRecordTake=\{reflection \? null : \(\) => setReflecting\(true\)\}[\s\S]*onSaveNotes=[\s\S]*onAnswerInPerson=/);
   assert.match(overlay, /<RealtorContributions searchId=\{searchId\} homeId=\{home\.id\}/);
-  assert.match(overlay, /<PostTourModal home=\{home\}/);
+  assert.match(overlay, /\{reflecting && !reflection && <PostTourModal home=\{home\}/);
   assert.match(overlay, /Tour feedback &amp; notes/);
   // Cards still record a take directly.
   assert.match(board, /I toured this home/);

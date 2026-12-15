@@ -48,7 +48,7 @@ test('the flag is server-side and gates every page that renders plan cards', () 
 /* ----------------------------- flag off = as before ----------------------------- */
 
 test('flag off: the card renders only the Notes / Pros / Cons previews and mounts no viewer', () => {
-  assert.match(card, /floorPlans = null \}\) \{/);
+  assert.match(card, /floorPlans = null(, tourStrip = null)? \}\) \{/);
   assert.match(card, /\{floorPlans \? \([\s\S]*?\) : notesPreview\}/);
   assert.match(card, /const notesPreview = <HomeNotesPreview home=\{home\} href=\{`\$\{homeHref\}\$\{homeHref\.includes\('\?'\) \? '&' : '\?'\}section=tour`\} onOpen=\{onOpen\}/);
   assert.match(card, /const floorPlansAction = floorPlans && <FloorPlansAction/);

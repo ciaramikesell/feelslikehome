@@ -20,7 +20,7 @@ function sqlRetiredKeys(sql) {
 }
 
 test('the newest co-buyer Compare scorer skips exactly the JS retired purchase built-ins', () => {
-  assert.equal(latestDefinition.file, '2026-11-16-home-facts-match-fulfillment.sql');
+  assert.equal(latestDefinition.file, '2026-12-10-garage-capacity-match.sql');
   assert.deepEqual([...sqlRetiredKeys(latestDefinition.sql)].sort(), [...RETIRED_PURCHASE_BUILT_IN_KEYS].sort());
 });
 

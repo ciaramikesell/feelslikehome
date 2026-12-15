@@ -188,7 +188,10 @@ function PersonRow({ person, children, trailing }) {
   );
 }
 
-export default function YourPeople({ search, userId, isOwner, participantCount, memberUserId, people, invitations, collaboratorSummary = null }) {
+// `renderSummary` (optional) replaces the summary card with the caller's own
+// presentation of the same people (the Home Profile's Search Team); it gets
+// the existing actions only: open this sheet, or the existing co-buyer invite.
+export default function YourPeople({ search, userId, isOwner, participantCount, memberUserId, people, invitations, collaboratorSummary = null, renderSummary = null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [coBuyerInviteOpen, setCoBuyerInviteOpen] = useState(false);
@@ -270,7 +273,12 @@ export default function YourPeople({ search, userId, isOwner, participantCount, 
 
   return (
     <>
-      <SectionCard tone="warm" onClick={() => setOpen(true)} className="flh-together-summary flh-people-summary" ariaLabel={`Your People. ${summary.length ? `Searching with ${summary.join(', ')}` : 'Just you so far'}. Manage`}>
+      {renderSummary ? renderSummary({
+        openPeople: () => setOpen(true),
+        openCoBuyerInvite: () => setCoBuyerInviteOpen(true),
+        canInviteCoBuyer: isOwner && solo,
+        realtorInvitations: list,
+      }) : <SectionCard tone="warm" onClick={() => setOpen(true)} className="flh-together-summary flh-people-summary" ariaLabel={`Your People. ${summary.length ? `Searching with ${summary.join(', ')}` : 'Just you so far'}. Manage`}>
         <div className="flh-card-row">
           {summary.length
             ? <span className="flh-avatar-stack"><Avatar name="You" />{others.map((person) => <Avatar key={person.userId} name={person.displayName} />)}{realtors.map((person) => <Avatar key={person.userId} name={person.displayName} tone="sage" />)}</span>
@@ -284,7 +292,7 @@ export default function YourPeople({ search, userId, isOwner, participantCount, 
           {requests.length > 0 && <span className="flh-people-badge">{requests.length === 1 ? '1 request' : `${requests.length} requests`}</span>}
           <Chevron />
         </div>
-      </SectionCard>
+      </SectionCard>}
 
       <Sheet open={open} onClose={() => setOpen(false)} title="Your People" size="large" className="flh-people-sheet">
         <p className="flh-sheet-lead">One home search, more than one perspective. Everyone here sees this search; each buyer keeps their own priorities, ratings and reactions.</p>

@@ -96,6 +96,36 @@ export function garageReading(home, garagePreference = 'any') {
   return kind === preference ? true : 'no';
 }
 
+// Garage capacity, for a buyer's minimum number of garage spaces
+// (priorities.garageSpacesMin), from the same two garage facts:
+//   a count (garageSpacesCount)          that many spaces; '3+' / '2 or more'
+//                                        is a lower bound only
+//   type None, with no count or 0        0 spaces: a confirmed "no garage"
+//   type None with a count above 0, or
+//   type Attached / Detached with 0      a contradiction: Unknown
+//   anything else (a type, no count)     Unknown — a garage, size not known
+// Nothing is inferred: a garage type never implies a count. The database
+// scorer reads it with the same rules (2026-12-10-garage-capacity-match.sql).
+export function garageCapacityReading(home) {
+  const raw = home?.garageSpaces;
+  const spaces = garageSpacesCount(raw);
+  const type = home?.garageType;
+  if (type === 'none') return spaces === null || spaces === 0 ? { spaces: 0, atLeast: false } : null;
+  if (spaces === null) return null;
+  if (spaces === 0 && (type === 'attached' || type === 'detached')) return null;
+  return { spaces, atLeast: spaces > 0 && /\+|\bor more\b/i.test(String(raw)) };
+}
+
+// Whether a home meets a minimum of `min` garage spaces: true, 'no' or
+// undefined (Unknown). A lower bound below the minimum ('3+' against 4) is
+// Unknown, never a miss.
+export function garageCapacityAnswer(home, min) {
+  const reading = garageCapacityReading(home);
+  if (!reading || !(min > 0)) return undefined;
+  if (reading.spaces >= min) return true;
+  return reading.atLeast ? undefined : 'no';
+}
+
 // Central Air, from the Cooling text. Yes when it names central air (or a
 // provider's bare "Central") with no negation, hedge ("possibly", "maybe",
 // "?") or evaporative / swamp cooler; No only when it says there is no cooling at all ("None", "No A/C",

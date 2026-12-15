@@ -14,6 +14,7 @@ import InviteCoBuyer from '@/components/InviteCoBuyer';
 import BetaFeedback from '@/components/BetaFeedback';
 import Sheet from '@/components/Sheet';
 import { FeatureFlagsProvider } from '@/components/FeatureFlags';
+import { REFLECTION_TUTORIAL_LINE } from '@/lib/touringLifecycle';
 
 const TAB_ICONS = {
   homes: HomeIcon,
@@ -130,7 +131,21 @@ const HOW_TO_STEPS = [
   { title: 'Compare your finalists', body: "At some point, you're not looking for more homes — you're choosing between the right ones. Use Compare when the question becomes, “Which of these is actually right for me?”", icon: Scale },
 ];
 
-function HowToUseModal({ onClose }) {
+// Post-Tour Reflections (D2, FLH_TOUR_REFLECTIONS with Touring on, eligible
+// buyer searches only): Favorites now come from how a visit felt, so the two
+// steps that taught the retired Favorite-before-touring and Overall Feeling
+// flows are re-worded. Every other step, and the flag-off copy, is unchanged.
+const REFLECTION_STEP_COPY = {
+  "Decide what's worth seeing": 'Use Want to Tour to narrow the field to the homes worth seeing in person. Fewer tabs, better contenders.',
+  'Tell us how it actually felt': `${REFLECTION_TUTORIAL_LINE} Homes that felt like home become your Favorites, and anything you want to remember stays private unless you choose to share it.`,
+};
+
+export function howToSteps({ tourReflections = false } = {}) {
+  if (!tourReflections) return HOW_TO_STEPS;
+  return HOW_TO_STEPS.map((step) => (REFLECTION_STEP_COPY[step.title] ? { ...step, body: REFLECTION_STEP_COPY[step.title] } : step));
+}
+
+function HowToUseModal({ onClose, tourReflections = false }) {
   return (
     <Sheet open onClose={onClose} title="How Feels Like Home works" size="journey" className="hh-how-to">
       <div className="hh-how-to-intro">
@@ -140,7 +155,7 @@ function HowToUseModal({ onClose }) {
       </div>
 
       <ol className="hh-how-to-steps">
-        {HOW_TO_STEPS.map((step, i) => {
+        {howToSteps({ tourReflections }).map((step, i) => {
           const Icon = step.icon;
           return (
             <li key={step.title} className="hh-how-to-step">
@@ -183,7 +198,7 @@ function HowToUseModal({ onClose }) {
 // header shows as text links: who this search is with, search switching,
 // invitations, Account & Settings, Realtor links and Sign out. Nothing here is
 // new behavior; each row reuses the existing destination or component.
-function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut }) {
+function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut, showHomeProfile = false }) {
   const [inviting, setInviting] = useState(false);
   const active = accessibleSearches?.find((search) => search.id === activeSearchId) || accessibleSearches?.[0] || null;
   const isOwner = active?.relationshipType === 'owner';
@@ -211,6 +226,7 @@ function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, a
           {isCollaborative && (
             <li><Link href="/search" onClick={onClose}><Users size={18} aria-hidden="true" /><span>People in this search</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           )}
+          {showHomeProfile && <li><Link href="/profile" onClick={onClose}><HomeIcon size={18} aria-hidden="true" /><span>My Home Profile</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           <li><Link href="/archive" onClick={onClose}><ArchiveIcon size={18} aria-hidden="true" /><span>Archived homes</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           {showRealtorLinks && <li><Link href="/realtor" onClick={onClose}><Compass size={18} aria-hidden="true" /><span>Realtor Home</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           {showRealtorLinks && <li><Link href="/people" onClick={onClose}><Users size={18} aria-hidden="true" /><span>My Clients</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
@@ -282,7 +298,7 @@ function NameCompletionPrompt({ userId, onSaved }) {
   );
 }
 
-export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null }) {
+export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, tourReflections = false, homeProfileEnabled = false }) {
   const pathname = usePathname();
   const router = useRouter();
   const [howToOpen, setHowToOpen] = useState(false);
@@ -294,6 +310,9 @@ export default function AppShell({ children, userEmail, userId, firstName = null
   const vocabulary = homeVocabulary(priorities);
   const hasRealtorRelationships = accessibleSearches?.some((search) => search.relationshipType === 'realtor');
   const isRealtorWorkspace = workspace === 'realtor';
+  // The Home Profile (Home Discovery V9, off in Production) for a Home to Buy
+  // search. With the flag off nothing here changes.
+  const showHomeProfile = homeProfileEnabled && workspace === 'buyer' && searchIntent === 'purchase';
   // Search-scoped chrome (tabs, switcher, My Search) only renders with a buyer
   // search; Realtor workspaces and a search-less Account page have none.
   const hasBuyerSearch = workspace === 'buyer';
@@ -356,6 +375,12 @@ export default function AppShell({ children, userEmail, userId, firstName = null
                 aria-current={pathname === '/search' ? 'page' : undefined}
               >
                 My Search
+              </Link>}
+              {showHomeProfile && <Link
+                href="/profile"
+                className="hh-shell-action hh-shell-action-primary"
+              >
+                Home Profile
               </Link>}
               <Link href="/account" className={`hh-shell-action hh-account-entry ${pathname === '/account' ? 'active' : ''}`} aria-label="Account & Settings" aria-current={pathname === '/account' ? 'page' : undefined}>
                 <span className="hh-account-entry-label">Account</span>
@@ -426,11 +451,11 @@ export default function AppShell({ children, userEmail, userId, firstName = null
           onFinish={finishTour}
         />
       )}
-      {howToOpen && <HowToUseModal onClose={() => setHowToOpen(false)} />}
+      {howToOpen && <HowToUseModal onClose={() => setHowToOpen(false)} tourReflections={tourReflections} />}
       {hasBuyerSearch && pathname === '/homes' && (
         <NativeSearchContextSheet
           open={contextOpen} onClose={() => setContextOpen(false)} userId={userId} accessibleSearches={accessibleSearches}
-          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut}
+          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut} showHomeProfile={showHomeProfile}
         />
       )}
       <BetaFeedback userId={userId} searchId={activeSearchId || undefined} searchType={searchIntent || undefined} appVersion={appVersion} />

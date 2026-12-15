@@ -38,6 +38,8 @@ before(() => {
 after(() => db?.drop());
 
 const MIGRATION = 'supabase/migrations/2026-10-15-cobuyer-compare-mudroom-parity.sql';
+// A later scorer (minimum garage spaces) is applied after this one in production order.
+const GARAGE_CAPACITY_SCORER = 'supabase/migrations/2026-12-10-garage-capacity-match.sql';
 const LATER_SCORER = 'supabase/migrations/2026-10-18-lot-size-units-match-parity.sql';
 const LATEST_SCORER = 'supabase/migrations/2026-11-02-home-facts-match-parity.sql';
 // PR #187's scorer body builds on that one too.
@@ -135,7 +137,7 @@ dbTest('the co-buyer’s Mudroom counts the same in their own Match and in the o
 dbTest('production path: preflight on pre-migration data, then the migration — saved Mudroom choices start counting and nothing is rewritten', async () => {
   // Production as it was before this migration: the later scorer body
   // (2026-10-18 lot-size units) builds on it, so it is left out too.
-  const legacy = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => ![MIGRATION, LATER_SCORER, LATEST_SCORER, NEWEST_SCORER].includes(step.file)) });
+  const legacy = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => ![MIGRATION, LATER_SCORER, LATEST_SCORER, NEWEST_SCORER, GARAGE_CAPACITY_SCORER].includes(step.file)) });
   try {
     const owner = legacy.createUser({ email: 'owner.legacy.mudroom@example.com', firstName: 'Ciara', lastName: 'M' });
     const coBuyer = legacy.createUser({ email: 'cobuyer.legacy.mudroom@example.com', firstName: 'Andrew', lastName: 'M' });

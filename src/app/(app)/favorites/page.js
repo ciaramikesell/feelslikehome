@@ -1,9 +1,11 @@
+import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { resolveTouringAccess } from '@/lib/supabase/touringAccess';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import HomesBoard from '@/components/HomesBoard';
 import { PageIntro } from '@/components/ui';
 import { normalizePriorities } from '@/lib/constants';
-import { floorPlansEnabled } from '@/lib/featureFlags';
+import { floorPlansEnabled, touringExperienceEnabled } from '@/lib/featureFlags';
 import { loadFloorPlanCardState } from '@/lib/homeFloorPlans';
 import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getCommuteDestinations } from '@/lib/supabase/collaboration';
 
@@ -11,7 +13,10 @@ export default async function FavoritesPage() {
   return withAuthRecovery(async () => {
     const supabase = await createClient();
     const user = await requireUser(supabase);
-    const { search } = await resolveActiveSearch(supabase, user.id);
+    const { search, isOwner } = await resolveActiveSearch(supabase, user.id);
+    // The Touring Experience (flag off by default): eligible buyers get this
+    // list as a personal view of Saved Homes instead.
+    if (touringExperienceEnabled() && await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities: await resolvePriorities(supabase, search, user.id) })) redirect('/homes?view=favorites');
     const [priorities, homes, sharedFactAwareness, commuteDestinations, participantIds] = await Promise.all([
       resolvePriorities(supabase, search, user.id),
       getHomesForUser(supabase, user.id, search.id),
