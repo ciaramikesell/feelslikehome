@@ -134,7 +134,7 @@ final class ShareDiagnosticsViewController: UIViewController {
         title.numberOfLines = 0
 
         reportView.isEditable = false
-        reportView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        reportView.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
         reportView.adjustsFontForContentSizeCategory = true
         reportView.text = "Reading what was shared…"
         reportView.accessibilityLabel = "Diagnostic report"
