@@ -1,0 +1,111 @@
+{
+  "fixture": "long-term-rental",
+  "mode": "rental",
+  "requestedAddress": "90005 N Fixture St, Fixtureville, MI 00005",
+  "note": "Sanitized real RentCast response (phase 5). Address, ids, names, contacts replaced; coordinates 2 dp; money and areas rounded; dates shifted by a constant whole number of weeks. Keys, nesting, nulls, booleans and enum strings as returned.",
+  "property": {
+    "endpoint": "/v1/properties",
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:18:00 GMT"
+    },
+    "unknownStrings": [],
+    "body": [
+      {
+        "id": "fixture-5-property",
+        "formattedAddress": "90005 N Fixture St, Fixtureville, MI 00005",
+        "addressLine1": "90005 N Fixture St",
+        "addressLine2": null,
+        "city": "Fixtureville",
+        "state": "MI",
+        "stateFips": "56",
+        "zipCode": "00005",
+        "county": "Fixture",
+        "countyFips": "678",
+        "latitude": 42.29,
+        "longitude": -83.75,
+        "propertyType": "Single Family",
+        "bedrooms": 2,
+        "bathrooms": 1,
+        "squareFootage": 680,
+        "lotSize": 6530,
+        "yearBuilt": 1890,
+        "assessorID": "789012345678",
+        "legalDescription": "XXXX XXXXXXX XX XXXXXX XX XXX XXXXXXXXX XXX & XXXXXXXX & XXXXXXX XXX XX X XX X XXXX XX & X XX XXXX XXX XX & 89 XX X XX X X X XXXX XX XXX XXX 01 X2X X3X",
+        "subdivision": "FIXTURE SUBDIVISION",
+        "zoning": "AG",
+        "features": {
+          "garage": true,
+          "garageType": "Garage",
+          "heating": true,
+          "heatingType": "Forced Air",
+          "unitCount": 1,
+          "cooling": true,
+          "coolingType": "Commercial"
+        },
+        "taxAssessments": {
+          "2024": {
+            "year": 2024,
+            "value": 101000
+          },
+          "2025": {
+            "year": 2025,
+            "value": 120000
+          }
+        },
+        "propertyTaxes": {
+          "2016": {
+            "year": 2016,
+            "total": 3480
+          },
+          "2023": {
+            "year": 2023,
+            "total": 6120
+          }
+        },
+        "owner": {
+          "names": [
+            "[redacted]"
+          ]
+        },
+        "ownerOccupied": false
+      }
+    ]
+  },
+  "listing": {
+    "endpoint": "/v1/listings/rental/long-term",
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:18:00 GMT"
+    },
+    "unknownStrings": [],
+    "body": [
+      {
+        "id": "fixture-5-listing",
+        "formattedAddress": "90005 N Fixture St, Fixtureville, MI 00005",
+        "addressLine1": "90005 N Fixture St",
+        "addressLine2": null,
+        "city": "Fixtureville",
+        "state": "MI",
+        "stateFips": "56",
+        "zipCode": "00005",
+        "county": "Fixture",
+        "countyFips": "678",
+        "latitude": 42.29,
+        "longitude": -83.75,
+        "propertyType": "Single Family",
+        "bedrooms": 3,
+        "bathrooms": 1,
+        "status": "Inactive",
+        "price": 2400,
+        "listedDate": "2021-10-21T01:52:14.000Z",
+        "removedDate": "2022-05-02T04:49:20.000Z",
+        "createdDate": "2020-04-16T12:44:46.000Z",
+        "lastSeenDate": "2021-11-09T02:11:26.000Z",
+        "daysOnMarket": 194
+      }
+    ]
+  }
+}

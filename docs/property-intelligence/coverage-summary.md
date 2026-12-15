@@ -8,9 +8,9 @@ Generated from `criterion-inventory.json` (155 canonical rows). Each row has exa
 |---|---:|---:|---:|---:|---:|---:|
 | All-criteria Home to Buy buyer (offered, scored) | 73 | 10 (13.7%) | 2 (2.7%) | 7 (9.6%) | 45 (61.6%) | 9 (12.3%) |
 | Home to Rent (offered, scored) | 46 | 11 (23.9%) | 3 (6.5%) | 8 (17.4%) | 23 (50.0%) | 1 (2.2%) |
-| Apartment to Rent (offered, scored) | 53 | 10 (18.9%) | 3 (5.7%) | 5 (9.4%) | 20 (37.7%) | 15 (28.3%) |
+| Apartment to Rent (offered, scored) | 53 | 10 (18.9%) | 2 (3.8%) | 5 (9.4%) | 21 (39.6%) | 15 (28.3%) |
 | Legacy only (still supported, not offered) | 22 | 1 (4.5%) | 1 (4.5%) | 3 (13.6%) | 5 (22.7%) | 12 (54.5%) |
-| All unique scored-capable criteria | 137 | 14 (10.2%) | 7 (5.1%) | 17 (12.4%) | 62 (45.3%) | 37 (27.0%) |
+| All unique scored-capable criteria | 137 | 14 (10.2%) | 6 (4.4%) | 17 (12.4%) | 63 (46.0%) | 37 (27.0%) |
 | Context collected but never scored | 18 | 0 (0.0%) | 2 (11.1%) | 15 (83.3%) | 1 (5.6%) | 0 (0.0%) |
 
 ## By criterion category (all rows)
@@ -31,7 +31,7 @@ Generated from `criterion-inventory.json` (155 canonical rows). Each row has exa
 | Kitchen | 8 | 0 | 0 | 0 | 7 | 1 | 7 |
 | Lifestyle spaces | 8 | 0 | 1 | 0 | 6 | 1 | 4 |
 | Bath | 6 | 0 | 0 | 0 | 6 | 0 | 6 |
-| Basement | 6 | 0 | 1 | 0 | 5 | 0 | 4 |
+| Basement | 6 | 0 | 0 | 0 | 6 | 0 | 4 |
 | Systems | 3 | 1 | 0 | 0 | 2 | 0 | 2 |
 | Architectural | 6 | 0 | 0 | 0 | 4 | 2 | 6 |
 | Rental terms & building | 9 | 3 | 0 | 0 | 5 | 1 | 0 |

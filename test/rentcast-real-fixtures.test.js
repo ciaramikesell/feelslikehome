@@ -18,7 +18,7 @@ const { redactBody, leakCheck, syntheticLine1 } = await import('../scripts/ops/r
 const { classify, coverageRows, enumValues, loadFixtures, matrixMarkdown } = await import('../scripts/ops/rentcast-capture/coverage.mjs');
 const { normalizeRentCastFields, rentCastAddressMatch, propertyAddressKey, rentCastListingType } = await import('../src/lib/rentcast.js');
 const { listingImportSnapshot } = await import('../src/lib/importSnapshot.js');
-const { countyRecordContext, listingSnapshotLines } = await import('../src/lib/listingContext.js');
+const { countyRecordContext, listingSnapshotContext, listingSnapshotLines } = await import('../src/lib/listingContext.js');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const NOW = new Date('2026-11-13T12:00:00Z');
@@ -275,6 +275,6 @@ test('live fixtures: phase 3 normalization holds on real shapes', { skip: NO_FIX
     // What the buyer would see renders without throwing.
     const snapshot = listingImportSnapshot({ ...result, searchedAddress: fx.requestedAddress }, '2026-11-13T12:00:00.000Z');
     countyRecordContext(snapshot);
-    listingSnapshotLines(snapshot);
+    listingSnapshotLines(listingSnapshotContext(snapshot));
   }
 });

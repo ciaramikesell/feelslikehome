@@ -1,0 +1,200 @@
+{
+  "fixture": "fireplace-pool",
+  "mode": "sale",
+  "requestedAddress": "90002 Fixture Dr, Fixtureville, FL 00002",
+  "note": "Sanitized real RentCast response (phase 5). Address, ids, names, contacts replaced; coordinates 2 dp; money and areas rounded; dates shifted by a constant whole number of weeks. Keys, nesting, nulls, booleans and enum strings as returned.",
+  "property": {
+    "endpoint": "/v1/properties",
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:17:58 GMT"
+    },
+    "unknownStrings": [],
+    "body": [
+      {
+        "id": "fixture-2-property",
+        "formattedAddress": "90002 Fixture Dr, Fixtureville, FL 00002",
+        "addressLine1": "90002 Fixture Dr",
+        "addressLine2": null,
+        "city": "Fixtureville",
+        "state": "FL",
+        "stateFips": "45",
+        "zipCode": "00002",
+        "county": "Fixture",
+        "countyFips": "567",
+        "latitude": 28.48,
+        "longitude": -82.47,
+        "propertyType": "Single Family",
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "squareFootage": 1400,
+        "lotSize": 8280,
+        "yearBuilt": 1985,
+        "assessorID": "X6789012345678901234",
+        "legalDescription": "XXXXX XXXXXXX XXXXX X XXX 7 XXX 89 XXX 012 XX 345",
+        "subdivision": "FIXTURE SUBDIVISION",
+        "lastSaleDate": "2025-04-01T00:00:00.000Z",
+        "lastSalePrice": 310000,
+        "hoa": {
+          "fee": 45
+        },
+        "features": {
+          "cooling": true,
+          "coolingType": "Commercial",
+          "exteriorType": "Siding",
+          "fireplace": true,
+          "floorCount": 1,
+          "foundationType": "Block with Runner",
+          "garage": true,
+          "garageType": "Garage",
+          "heating": true,
+          "pool": true,
+          "poolType": "Reinforced Concrete",
+          "roofType": "Asphalt",
+          "roomCount": 6,
+          "unitCount": 1
+        },
+        "taxAssessments": {
+          "2022": {
+            "year": 2022,
+            "value": 191000,
+            "land": 20000,
+            "improvements": 171000
+          },
+          "2023": {
+            "year": 2023,
+            "value": 164000,
+            "land": 930,
+            "improvements": 163000
+          },
+          "2024": {
+            "year": 2024,
+            "value": 181000
+          },
+          "2025": {
+            "year": 2025,
+            "value": 85000
+          }
+        },
+        "propertyTaxes": {
+          "2022": {
+            "year": 2022,
+            "total": 2790
+          },
+          "2024": {
+            "year": 2024,
+            "total": 3420
+          },
+          "2025": {
+            "year": 2025,
+            "total": 650
+          }
+        },
+        "history": {
+          "2006-08-14": {
+            "event": "Sale",
+            "date": "2006-08-14T00:00:00.000Z",
+            "price": 180000
+          },
+          "2025-04-01": {
+            "event": "Sale",
+            "date": "2025-04-01T00:00:00.000Z",
+            "price": 310000
+          }
+        },
+        "owner": {
+          "names": [
+            "[redacted]"
+          ],
+          "type": "[redacted]",
+          "mailingAddress": {
+            "id": "[redacted]",
+            "formattedAddress": "[redacted]",
+            "addressLine1": "[redacted]",
+            "addressLine2": null,
+            "city": "[redacted]",
+            "state": "[redacted]",
+            "stateFips": "[redacted]",
+            "zipCode": "[redacted]"
+          }
+        },
+        "ownerOccupied": true
+      }
+    ]
+  },
+  "listing": {
+    "endpoint": "/v1/listings/sale",
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:17:58 GMT"
+    },
+    "unknownStrings": [],
+    "body": [
+      {
+        "id": "fixture-2-listing",
+        "formattedAddress": "90002 Fixture Dr, Fixtureville, FL 00002",
+        "addressLine1": "90002 Fixture Dr",
+        "addressLine2": null,
+        "city": "Fixtureville",
+        "state": "FL",
+        "stateFips": "45",
+        "zipCode": "00002",
+        "county": "Fixture",
+        "countyFips": "567",
+        "latitude": 28.48,
+        "longitude": -82.47,
+        "propertyType": "Single Family",
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "squareFootage": 1400,
+        "lotSize": 8280,
+        "yearBuilt": 1985,
+        "hoa": {
+          "fee": 45
+        },
+        "status": "Active",
+        "price": 275000,
+        "listingType": "Standard",
+        "listedDate": "2026-09-22T00:00:00.000Z",
+        "removedDate": null,
+        "createdDate": "2024-11-10T00:00:00.000Z",
+        "lastSeenDate": "2027-07-05T10:50:08.000Z",
+        "daysOnMarket": 287,
+        "mlsName": "FixtureMLS",
+        "mlsNumber": "X6789012",
+        "listingAgent": {
+          "name": "[redacted]",
+          "phone": "[redacted]",
+          "email": "[redacted]",
+          "website": "[redacted]"
+        },
+        "listingOffice": {
+          "name": "[redacted]",
+          "phone": "[redacted]",
+          "email": "[redacted]",
+          "website": "[redacted]"
+        },
+        "history": {
+          "2026-09-18": {
+            "event": "Sale Listing",
+            "price": 325000,
+            "listingType": "Standard",
+            "listedDate": "2026-09-18T00:00:00.000Z",
+            "removedDate": "2027-04-13T00:00:00.000Z",
+            "daysOnMarket": 207
+          },
+          "2026-09-22": {
+            "event": "Sale Listing",
+            "price": 275000,
+            "listingType": "Standard",
+            "listedDate": "2026-09-22T00:00:00.000Z",
+            "removedDate": null,
+            "daysOnMarket": 287
+          }
+        }
+      }
+    ]
+  }
+}

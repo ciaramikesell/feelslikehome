@@ -1,0 +1,40 @@
+{
+  "fixture": "condo-hoa-unit",
+  "mode": "sale",
+  "requestedAddress": null,
+  "note": "Sanitized real RentCast response (phase 5). Address, ids, names, contacts replaced; coordinates 2 dp; money and areas rounded; dates shifted by a constant whole number of weeks. Keys, nesting, nulls, booleans and enum strings as returned.",
+  "property": {
+    "endpoint": "/v1/properties",
+    "httpStatus": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:17:59 GMT"
+    },
+    "unknownStrings": [
+      "error",
+      "message"
+    ],
+    "body": {
+      "status": 404,
+      "error": "[redacted]",
+      "message": "[redacted]"
+    }
+  },
+  "listing": {
+    "endpoint": "/v1/listings/sale",
+    "httpStatus": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:17:59 GMT"
+    },
+    "unknownStrings": [
+      "error",
+      "message"
+    ],
+    "body": {
+      "status": 404,
+      "error": "[redacted]",
+      "message": "[redacted]"
+    }
+  }
+}

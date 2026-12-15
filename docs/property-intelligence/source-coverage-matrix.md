@@ -95,7 +95,7 @@
 | PI-064 | Full basement | D |  | ● |  |  |  |  |  | ● |  |  |  |  | ● |  |  |  | ● |  |
 | PI-065 | Finished basement (V9) | D |  | ● |  |  |  | ● | ● |  | ● |  |  |  | ● |  |  |  | ● |  |
 | PI-066 | Walkout basement (V9) | D |  | ● |  |  |  | ● | ● |  | ● |  |  |  |  |  | ● |  | ● |  |
-| PI-067 | Basement | B |  | ● |  |  |  | ● |  |  |  |  |  |  |  |  |  |  | ● |  |
+| PI-067 | Basement | D |  | ● |  |  |  | ● |  |  |  |  |  |  |  |  |  |  | ● |  |
 | PI-068 | Basement Storage | D |  |  |  |  |  |  |  | ● |  |  |  |  |  |  |  |  | ● |  |
 | PI-069 | Basement Bedroom | D |  |  |  |  |  |  |  | ● |  |  |  |  |  |  | ● |  | ● |  |
 | PI-070 | Single-floor living | B |  | ● |  |  |  |  |  | ● |  |  |  |  |  |  | ● |  | ● |  |

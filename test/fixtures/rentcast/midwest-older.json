@@ -1,0 +1,130 @@
+{
+  "fixture": "midwest-older",
+  "mode": "sale",
+  "requestedAddress": "90004 S Fixture St, Fixtureville, MI 00004",
+  "note": "Sanitized real RentCast response (phase 5). Address, ids, names, contacts replaced; coordinates 2 dp; money and areas rounded; dates shifted by a constant whole number of weeks. Keys, nesting, nulls, booleans and enum strings as returned.",
+  "property": {
+    "endpoint": "/v1/properties",
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:17:59 GMT"
+    },
+    "unknownStrings": [],
+    "body": [
+      {
+        "id": "fixture-4-property",
+        "formattedAddress": "90004 S Fixture St, Fixtureville, MI 00004",
+        "addressLine1": "90004 S Fixture St",
+        "addressLine2": null,
+        "city": "Fixtureville",
+        "state": "MI",
+        "stateFips": "89",
+        "zipCode": "00004",
+        "county": "Fixture",
+        "countyFips": "901",
+        "latitude": 42.72,
+        "longitude": -82.5,
+        "propertyType": "Single Family",
+        "bedrooms": 3,
+        "bathrooms": 1,
+        "squareFootage": 1820,
+        "lotSize": 5400,
+        "yearBuilt": 1920,
+        "assessorID": "01-23-456-7890-123",
+        "legalDescription": "X 1/2 XX XXX 34 XXXX X 5/6 XX XXX 789 XXX 0 XXX XX XXX XXXXXXX XX XXXXXX XX XXXXXXXX XX XXXXX X XX XXXXX XXX 12, 34 & 56 XX",
+        "subdivision": "FIXTURE SUBDIVISION",
+        "zoning": "R1",
+        "lastSaleDate": "2024-11-21T00:00:00.000Z",
+        "lastSalePrice": 218000,
+        "features": {
+          "floorCount": 2,
+          "heating": true,
+          "heatingType": "Forced Air"
+        },
+        "taxAssessments": {
+          "2024": {
+            "year": 2024,
+            "value": 81000
+          },
+          "2025": {
+            "year": 2025,
+            "value": 95000
+          }
+        },
+        "propertyTaxes": {
+          "2023": {
+            "year": 2023,
+            "total": 2120
+          },
+          "2024": {
+            "year": 2024,
+            "total": 2230
+          }
+        },
+        "history": {
+          "2024-11-21": {
+            "event": "Sale",
+            "date": "2024-11-21T00:00:00.000Z",
+            "price": 218000
+          }
+        },
+        "owner": {
+          "names": [
+            "[redacted]"
+          ],
+          "type": "[redacted]",
+          "mailingAddress": {
+            "id": "[redacted]",
+            "formattedAddress": "[redacted]",
+            "addressLine1": "[redacted]",
+            "addressLine2": null,
+            "city": "[redacted]",
+            "state": "[redacted]",
+            "stateFips": "[redacted]",
+            "zipCode": "[redacted]"
+          }
+        },
+        "ownerOccupied": true
+      }
+    ]
+  },
+  "listing": {
+    "endpoint": "/v1/listings/sale",
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 15 Dec 2026 02:18:00 GMT"
+    },
+    "unknownStrings": [],
+    "body": [
+      {
+        "id": "fixture-4-listing",
+        "formattedAddress": "90004 S Fixture St, Fixtureville, MI 00004",
+        "addressLine1": "90004 S Fixture St",
+        "addressLine2": null,
+        "city": "Fixtureville",
+        "state": "MI",
+        "stateFips": "89",
+        "zipCode": "00004",
+        "county": "Fixture",
+        "countyFips": "901",
+        "latitude": 42.72,
+        "longitude": -82.5,
+        "propertyType": "Single Family",
+        "bedrooms": 3,
+        "bathrooms": 1.5,
+        "squareFootage": 1820,
+        "lotSize": 5230,
+        "yearBuilt": 1920,
+        "status": "Inactive",
+        "price": 218000,
+        "listedDate": "2024-09-02T00:00:00.000Z",
+        "removedDate": "2024-10-08T00:00:00.000Z",
+        "createdDate": "2024-09-02T00:00:00.000Z",
+        "lastSeenDate": "2024-10-07T09:01:30.000Z",
+        "daysOnMarket": 36
+      }
+    ]
+  }
+}

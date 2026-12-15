@@ -40,7 +40,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer budget value",
-      "notes": "Price is never inferred from an inactive listing (correct)."
+      "notes": "Price is never inferred from an inactive listing (correct).",
+      "live_capture_2026_12": "Price present only for the 1 of 5 targets with a current Active listing; 2 stale Inactive (price withheld by design), 2 no record."
     },
     {
       "pi_id": "PI-002",
@@ -73,7 +74,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer minimum",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "Present in all 3 property records. Listing and county disagreed on baths for one home (1.5 vs 1); county value used."
     },
     {
       "pi_id": "PI-003",
@@ -106,7 +108,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer minimum",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "Present in all 3 records; one listing/county disagreement (1.5 listing vs 1 county)."
     },
     {
       "pi_id": "PI-004",
@@ -139,7 +142,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer target",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "Present in all 3 records."
     },
     {
       "pi_id": "PI-005",
@@ -172,7 +176,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer target",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "Present in all 3 records; listing and county differed by ~3% on one home."
     },
     {
       "pi_id": "PI-006",
@@ -205,7 +210,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer minimum",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "garageSpaces absent in all 3 live records."
     },
     {
       "pi_id": "PI-007",
@@ -238,7 +244,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer choices",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "propertyType \"Single Family\" in all 3 records."
     },
     {
       "pi_id": "PI-008",
@@ -271,7 +278,8 @@
       "primary_class": "B",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": "Verify floorCount/architectureType enum values against a live capture before mapping (no live RentCast fixtures exist in the repo)."
+      "notes": "Verify floorCount/architectureType enum values against a live capture before mapping (no live RentCast fixtures exist in the repo).",
+      "live_capture_2026_12": "features.floorCount present as an integer in 2 of 3 records (1 and 2). architectureType absent in all 3."
     },
     {
       "pi_id": "PI-009",
@@ -304,7 +312,8 @@
       "primary_class": "D",
       "secondary_class": "B,E",
       "depends_on_buyer_input": "",
-      "notes": "Mixes an objective fact (new construction) with two judgments; see reconsider list."
+      "notes": "Mixes an objective fact (new construction) with two judgments; see reconsider list.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-010",
@@ -337,7 +346,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "floorCount = 1 seen once; only a one-story home can answer Main Floor."
     },
     {
       "pi_id": "PI-011",
@@ -370,7 +380,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-012",
@@ -403,7 +414,8 @@
       "primary_class": "C",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-013",
@@ -436,7 +448,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": "exterior:Sidewalks is a retired purchase identity (ignored by Match for buyers)."
+      "notes": "exterior:Sidewalks is a retired purchase identity (ignored by Match for buyers).",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-014",
@@ -469,7 +482,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-015",
@@ -502,7 +516,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": "No definition exists; needs a product definition (e.g. N everyday destinations within a 15-minute walk)."
+      "notes": "No definition exists; needs a product definition (e.g. N everyday destinations within a 15-minute walk).",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-016",
@@ -535,7 +550,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-017",
@@ -568,7 +584,8 @@
       "primary_class": "C",
       "secondary_class": "D",
       "depends_on_buyer_input": "Canopy threshold (product)",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-018",
@@ -601,7 +618,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-019",
@@ -634,7 +652,8 @@
       "primary_class": "C",
       "secondary_class": "D",
       "depends_on_buyer_input": "Walking-time threshold; which school level",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-020",
@@ -667,7 +686,8 @@
       "primary_class": "A",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "hoa.fee 45 on both sources for one FL single-family home -> No HOA = No (correct). No fee field on the other two."
     },
     {
       "pi_id": "PI-021",
@@ -700,7 +720,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": "Catalog drift: mobile V3 offers an identity the purchase catalog retired."
+      "notes": "Catalog drift: mobile V3 offers an identity the purchase catalog retired.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-022",
@@ -733,7 +754,8 @@
       "primary_class": "C",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "viewType absent in all 3 records."
     },
     {
       "pi_id": "PI-023",
@@ -766,7 +788,8 @@
       "primary_class": "C",
       "secondary_class": "D,E",
       "depends_on_buyer_input": "Buyer-defined threshold / schools",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-024",
@@ -799,7 +822,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": "Ambiguous: which town centre?"
+      "notes": "Ambiguous: which town centre?",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-025",
@@ -832,7 +856,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": "location:Parks Nearby (rating) is offered to apartment renters in My Search and can never be evaluated."
+      "notes": "location:Parks Nearby (rating) is offered to apartment renters in My Search and can never be evaluated.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-026",
@@ -865,7 +890,8 @@
       "primary_class": "D",
       "secondary_class": "E",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-027",
@@ -898,7 +924,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-028",
@@ -931,7 +958,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-029",
@@ -964,7 +992,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-030",
@@ -997,7 +1026,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-031",
@@ -1030,7 +1060,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": "Duplicate concept of Walkable Neighborhood."
+      "notes": "Duplicate concept of Walkable Neighborhood.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-032",
@@ -1063,7 +1094,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-033",
@@ -1096,7 +1128,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-034",
@@ -1129,7 +1162,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-035",
@@ -1162,7 +1196,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-036",
@@ -1195,7 +1230,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance/time threshold (product default or buyer)",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-037",
@@ -1228,7 +1264,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "Buyer must name target schools/district",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-038",
@@ -1261,7 +1298,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer destination + max minutes",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-039",
@@ -1294,7 +1332,8 @@
       "primary_class": "B",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer destination + limit",
-      "notes": "V9 asks for a drive-time limit, shows \"not checked yet\", and never checks it."
+      "notes": "V9 asks for a drive-time limit, shows \"not checked yet\", and never checks it.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-040",
@@ -1327,7 +1366,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Destination + threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-041",
@@ -1360,7 +1400,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-042",
@@ -1393,7 +1434,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "V9 wording \"Peninsula / island\" broadens the stored identity \"Kitchen Island\"."
+      "notes": "V9 wording \"Peninsula / island\" broadens the stored identity \"Kitchen Island\".",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-043",
@@ -1426,7 +1468,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-044",
@@ -1459,7 +1502,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-045",
@@ -1492,7 +1536,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-046",
@@ -1525,7 +1570,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-047",
@@ -1558,7 +1604,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-048",
@@ -1591,7 +1638,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "V9 \"designated\" vs stored \"Formal\" — slightly different ideas."
+      "notes": "V9 \"designated\" vs stored \"Formal\" — slightly different ideas.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-049",
@@ -1623,7 +1671,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-050",
@@ -1655,7 +1704,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Ambiguous: a labelled guest room, or simply a spare bedroom?"
+      "notes": "Ambiguous: a labelled guest room, or simply a spare bedroom?",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-051",
@@ -1687,7 +1737,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-052",
@@ -1720,7 +1771,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Usage-dependent: any bedroom can be an office."
+      "notes": "Usage-dependent: any bedroom can be an office.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-053",
@@ -1753,7 +1805,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-054",
@@ -1786,7 +1839,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-055",
@@ -1819,7 +1873,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-056",
@@ -1852,7 +1907,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-057",
@@ -1885,7 +1941,8 @@
       "primary_class": "B",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Fully computable today; deliberately not."
+      "notes": "Fully computable today; deliberately not.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-058",
@@ -1917,7 +1974,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-059",
@@ -1950,7 +2008,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-060",
@@ -1983,7 +2042,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-061",
@@ -2016,7 +2076,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-062",
@@ -2049,7 +2110,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-063",
@@ -2082,7 +2144,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-064",
@@ -2115,7 +2178,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": "Needs a Home Facts basement-extent field before any fact can answer it."
+      "notes": "Needs a Home Facts basement-extent field before any fact can answer it.",
+      "live_capture_2026_12": "No basement field in any live record."
     },
     {
       "pi_id": "PI-065",
@@ -2148,7 +2212,8 @@
       "primary_class": "D",
       "secondary_class": "B,C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "No basement field in any live record."
     },
     {
       "pi_id": "PI-066",
@@ -2181,7 +2246,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "No basement field in any live record."
     },
     {
       "pi_id": "PI-067",
@@ -2210,10 +2276,11 @@
       "complexity": "S",
       "incremental_cost": "None",
       "priority": "P2",
-      "primary_class": "B",
-      "secondary_class": "D",
+      "primary_class": "D",
+      "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "foundationType \"Block with Runner\" (FL) is not in any slab/crawl/basement vocabulary; absent on the Michigan pre-1960 home. Reclassified B -> D."
     },
     {
       "pi_id": "PI-068",
@@ -2246,7 +2313,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Ambiguous: storage space vs a dedicated storage room."
+      "notes": "Ambiguous: storage space vs a dedicated storage room.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-069",
@@ -2279,7 +2347,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-070",
@@ -2312,7 +2381,8 @@
       "primary_class": "B",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": "Definition decision: one-story home vs \"can live on one floor\" (main-floor primary + laundry)."
+      "notes": "Definition decision: one-story home vs \"can live on one floor\" (main-floor primary + laundry).",
+      "live_capture_2026_12": "floorCount = 1 on one home (Florida ranch); confirms the stories path. architectureType absent."
     },
     {
       "pi_id": "PI-071",
@@ -2345,7 +2415,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-072",
@@ -2378,7 +2449,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-073",
@@ -2411,7 +2483,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-074",
@@ -2444,7 +2517,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-075",
@@ -2477,7 +2551,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": "ADA is a public-accommodation standard; residential \"accessibility\" needs specific features."
+      "notes": "ADA is a public-accommodation standard; residential \"accessibility\" needs specific features.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-076",
@@ -2510,7 +2585,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "coolingType \"Commercial\" (with cooling: true) on 2 of 3 records; centralAirReading correctly returns Unknown. Central Air was evaluated on 0 of 3 live homes (documented shapes predicted Yes)."
     },
     {
       "pi_id": "PI-077",
@@ -2543,7 +2619,8 @@
       "primary_class": "D",
       "secondary_class": "B",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "features.fireplace: true seen once (FL); fireplaceType absent."
     },
     {
       "pi_id": "PI-078",
@@ -2576,7 +2653,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-079",
@@ -2609,7 +2687,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-080",
@@ -2642,7 +2721,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-081",
@@ -2675,7 +2755,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Pasted listing text",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-082",
@@ -2708,7 +2789,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Pasted listing text",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-083",
@@ -2741,7 +2823,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "Pasted listing text",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-084",
@@ -2774,7 +2857,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-085",
@@ -2807,7 +2891,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-086",
@@ -2840,7 +2925,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-087",
@@ -2873,7 +2959,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-088",
@@ -2906,7 +2993,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-089",
@@ -2939,7 +3027,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-090",
@@ -2972,7 +3061,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-091",
@@ -3005,7 +3095,8 @@
       "primary_class": "A",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "garageType \"Garage\" (no attached/detached) with features.garage: true on 2 of 3 records, garageSpaces absent -> Garage stays Unknown. features.garage === true is an unused positive signal for buyers with garagePreference \"any\"."
     },
     {
       "pi_id": "PI-092",
@@ -3038,7 +3129,8 @@
       "primary_class": "B",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "Live garageType \"Garage\" never says attached/detached; this path is weaker than assumed."
     },
     {
       "pi_id": "PI-093",
@@ -3071,7 +3163,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-094",
@@ -3104,7 +3197,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-095",
@@ -3137,7 +3231,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-096",
@@ -3170,7 +3265,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-097",
@@ -3203,7 +3299,8 @@
       "primary_class": "B",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": "\"Sufficient\" (Apartment wording) is a judgment."
+      "notes": "\"Sufficient\" (Apartment wording) is a judgment.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-098",
@@ -3236,7 +3333,8 @@
       "primary_class": "B",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-099",
@@ -3269,7 +3367,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-100",
@@ -3302,7 +3401,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-101",
@@ -3335,7 +3435,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-102",
@@ -3368,7 +3469,8 @@
       "primary_class": "D",
       "secondary_class": "B,C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": "features.pool: true with poolType \"Reinforced Concrete\" seen once (FL)."
     },
     {
       "pi_id": "PI-103",
@@ -3401,7 +3503,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-104",
@@ -3434,7 +3537,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-105",
@@ -3467,7 +3571,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-106",
@@ -3500,7 +3605,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-107",
@@ -3533,7 +3639,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-108",
@@ -3566,7 +3673,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-109",
@@ -3598,7 +3706,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-110",
@@ -3631,7 +3740,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-111",
@@ -3664,7 +3774,8 @@
       "primary_class": "D",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-112",
@@ -3697,7 +3808,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-113",
@@ -3730,7 +3842,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-114",
@@ -3763,7 +3876,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-115",
@@ -3796,7 +3910,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-116",
@@ -3829,7 +3944,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Undefined umbrella criterion."
+      "notes": "Undefined umbrella criterion.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-117",
@@ -3862,7 +3978,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-118",
@@ -3895,7 +4012,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-119",
@@ -3928,7 +4046,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-120",
@@ -3961,7 +4080,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-121",
@@ -3994,7 +4114,8 @@
       "primary_class": "E",
       "secondary_class": "C",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-122",
@@ -4027,7 +4148,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-123",
@@ -4060,7 +4182,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Structural/condition matters belong to inspection, never inferred from photos."
+      "notes": "Structural/condition matters belong to inspection, never inferred from photos.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-124",
@@ -4093,7 +4216,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Never inferred from photos."
+      "notes": "Never inferred from photos.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-125",
@@ -4126,7 +4250,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-126",
@@ -4159,7 +4284,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Figma \"Natural light\" was not offered for Buy because the identity is retired."
+      "notes": "Figma \"Natural light\" was not offered for Buy because the identity is retired.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-127",
@@ -4192,7 +4318,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-128",
@@ -4225,7 +4352,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-129",
@@ -4258,7 +4386,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-130",
@@ -4291,7 +4420,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-131",
@@ -4324,7 +4454,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-132",
@@ -4357,7 +4488,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Factual criterion stored as a rating; unanswerable as built."
+      "notes": "Factual criterion stored as a rating; unanswerable as built.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-133",
@@ -4389,7 +4521,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-134",
@@ -4422,7 +4555,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Undefined Yes/No."
+      "notes": "Undefined Yes/No.",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-135",
@@ -4455,7 +4589,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Buyer yield threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-136",
@@ -4488,7 +4623,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-137",
@@ -4521,7 +4657,8 @@
       "primary_class": "E",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-138",
@@ -4554,7 +4691,8 @@
       "primary_class": "E",
       "secondary_class": "D",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-139",
@@ -4587,7 +4725,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-140",
@@ -4620,7 +4759,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-141",
@@ -4653,7 +4793,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-142",
@@ -4686,7 +4827,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-143",
@@ -4719,7 +4861,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": "Overlaps the scored \"A waterfront setting\" and \"Near Water\"."
+      "notes": "Overlaps the scored \"A waterfront setting\" and \"Near Water\".",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-144",
@@ -4752,7 +4895,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-145",
@@ -4785,7 +4929,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-146",
@@ -4818,7 +4963,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-147",
@@ -4851,7 +4997,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-148",
@@ -4884,7 +5031,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-149",
@@ -4917,7 +5065,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-150",
@@ -4950,7 +5099,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-151",
@@ -4983,7 +5133,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-152",
@@ -5016,7 +5167,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "Distance threshold",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-153",
@@ -5049,7 +5201,8 @@
       "primary_class": "D",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-154",
@@ -5082,7 +5235,8 @@
       "primary_class": "C",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     },
     {
       "pi_id": "PI-155",
@@ -5115,7 +5269,8 @@
       "primary_class": "B",
       "secondary_class": "",
       "depends_on_buyer_input": "",
-      "notes": ""
+      "notes": "",
+      "live_capture_2026_12": ""
     }
   ]
 }

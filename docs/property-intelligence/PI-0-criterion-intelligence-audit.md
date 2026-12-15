@@ -1,6 +1,7 @@
 # PI-0 — Complete Criterion Intelligence Audit
 
-**Status:** read-only audit, delivered for founder review. No application code, database, flags, integrations or PRs were changed, and no paid API request was made.
+**Status:** read-only audit, delivered for founder review. No application code, database, flags, integrations or PRs were changed.
+**Update (same day):** with founder approval, the existing capture tool made **10 live RentCast requests** (5 properties). Redacted results are in `test/fixtures/rentcast/`, and §13 reports what they changed. Estimates that came from documented shapes are now marked as such.
 **Branch:** `claude/adoring-meitner-ywmw55` · **Date:** 2026-12-15
 
 Companion files in this folder:
@@ -23,8 +24,8 @@ The per-criterion table in §8 is generated from the JSON, so the report and the
 **Today's answer: very little beyond the basics.**
 
 - An all-criteria **Home to Buy** buyer has **72–73 scored criteria** (72 selectable in the live Home to Buy experience; 73 counting `garageSpacesMin`, which only V9 Step 1 offers).
-- With a typical **documented RentCast import** (active listing + county property record), Match evaluates **9 of 72 (12.5%)**: property type, budget, square footage, lot size, beds, baths, garage spaces, Central Air and Garage. Everything else is Unknown — correctly, since Unknown is never a mismatch.
-- With a **sparse/inactive record**, coverage drops to **5 of 72 (6.9%)**.
+- **Live data (§13):** across the four sale properties captured, Match evaluated **7, 5, 0 and 0 of 72**, an average of **3 of 72 (4.2%)**. The best case is a current Active listing with a full county record: 7 of 72 (9.7%). Two of five addresses had **no RentCast record at all**. Two more had only **old inactive listings** (last seen about 2.4 and 4.8 years ago) although they are currently advertised.
+- The earlier estimate from **documentation-derived shapes** was 9 of 72 (12.5%) for a typical import and 5 of 72 (6.9%) for a sparse one. It was optimistic: live records omit `garageSpaces`, and they report cooling as `"Commercial"`, so Garage and Central Air stay Unknown. Everything else is Unknown too, correctly, since Unknown is never a mismatch.
 - If the buyer **pastes a listing description** and confirms every suggestion FLH already makes, coverage reaches **20 of 72 (27.8%)** — but every one of those extra answers needs a person to confirm it.
 - **No AI, vision, places, school, parcel or open-geodata source is used anywhere in the app.** The only external sources are RentCast (2 requests per lookup) and Google Places Autocomplete / Geocoding / Routes (drive time only).
 
@@ -38,7 +39,7 @@ The per-criterion table in §8 is generated from the JSON, so the report and the
 | D | Assisted discovery — evidence can be found, a person confirms | 45 | 61.6% |
 | E | Human assessment only | 9 | 12.3% |
 
-Across **all 137 unique scored-capable criteria** (every search type and legacy): A 14 (10.2%), B 7 (5.1%), C 17 (12.4%), D 62 (45.3%), E 37 (27.0%). A further 18 pieces of buyer input are **collected but never scored** (V9 neighborhood settings, nearby amenities, important destinations, search areas).
+Across **all 137 unique scored-capable criteria** (every search type and legacy): A 14 (10.2%), B 6 (4.4%), C 17 (12.4%), D 63 (46.0%), E 37 (27.0%) *(after the live capture moved Basement from B to D)*. A further 18 pieces of buyer input are **collected but never scored** (V9 neighborhood settings, nearby amenities, important destinations, search areas).
 
 **What this means.** FLH's ceiling for *fully automatic, trustworthy* answers is roughly **25–30%** of a maximal buyer's criteria (A + B + C). The large middle (D, ~60% for Buy) is where FLH's real product value lies: finding the evidence and asking the buyer to confirm it, quickly. Roughly an eighth (E) should stay human by design.
 
@@ -47,10 +48,17 @@ Across **all 137 unique scored-capable criteria** (every search type and legacy)
 1. **Data FLH already pays for is under-used.** RentCast `floorCount`, `architectureType` and `foundationType` are stored in the import snapshot but never reach Match; V9 important destinations (with a buyer's maximum drive minutes) are stored but never scored even though `/api/commute` already computes drive time; legacy Attached/Detached garage identities ignore `homes.garage_type`.
 2. **Text extraction is the cheapest lever and is half-built.** 29 criteria already get confirm-only suggestions from pasted text; ~36 more could with deterministic phrase concepts (Kitchen Island, Hardwood, High Ceilings, Front Porch, "No HOA"…). No AI is needed for these.
 3. **Five Apartment criteria can never be answered.** Apartment to Rent offers Walkability, Parks Nearby, Dog Parks Nearby, Groceries Nearby and Restaurants / Coffee / Shopping Nearby as rating-kind criteria; nothing (buyer or system) fills a rating for them before a tour. They inflate the selectable list and can never count. (§9)
-4. **No live RentCast fixtures exist.** Every RentCast mapping is tested against documentation-derived shapes (`test/support/rentcastDocumentedShapes.js`). Before any new field is relied on, a small founder-authorised live capture is needed to confirm real enum values. (§5.1)
+4. **RentCast coverage and freshness are the real constraint (live, §13).** Only 1 of 5 currently advertised properties had a current listing in RentCast. RentCast never returns description text, so pasted listing text, not more RentCast fields, is the main path to the D-class middle.
 5. **Catalog drift.** Mobile V3 (`priorityCategories.js`) still offers `location:Tree-lined street` for Buy although `constants.js` marks it retired for purchase; several overlapping identities exist (Walkability ×3, Lakeside/Waterfront/Near Water, Guest Bedroom/Extra Bedroom/Guest Suite). (§9)
 
-**Recommended first package (§7):** *"Use what we already pay for."* Score V9 destinations through the existing commute route; promote RentCast stories/architecture/foundation into provenance-labelled facts for layout, single-floor and basement-absence; read `homes.garage_type` for legacy garage identities; add ~16 deterministic text concepts and a "No HOA" reader. Zero new subscriptions; estimated lift for the all-criteria buyer from **9 → 12–14 automatic** per typical listing and **20 → ~32 assisted** when text is pasted, with a ~10-request live RentCast capture as the only prerequisite spend.
+**Recommended first package (§7, revised after the live capture):** *"Use what we already have, and make pasting the listing easy."*
+1. Score V9 destinations through the existing commute route.
+2. Promote RentCast `floorCount` into layout, single-floor and main-floor-primary facts.
+3. Count `features.garage: true` as Garage = Yes for buyers whose garage preference is "any".
+4. Add about 16 deterministic text concepts and a "No HOA" reader.
+5. When RentCast returns no record or only a stale listing, ask the buyer to paste the listing.
+
+The foundation→basement and architecture steps are **dropped**: the live data doesn't support them. On the live sample, the best-case home rises from **7 to about 11 of 72**. There are no new subscriptions.
 
 ---
 
@@ -130,7 +138,7 @@ Everything below was verified by reading code; nothing was assumed from provider
 - **Not available from RentCast:** listing description text, basement fields, laundry location, photos.
 - **Feeds Match directly:** budget, beds, baths, sqft, lot, garage spaces, property type, Central Air (cooling text), Garage (garage spaces/type), No HOA *(only when fee > 0 → No; $0 never proves No HOA)*.
 - **County fireplace/pool:** produce Yes-only *personal suggestions* via `recordListingAnswers` — confirm-only.
-- **Limitation:** no live response fixtures in the repo (`test/fixtures/rentcast` does not exist). Enum values for `architectureType`, `foundationType`, `coolingType`, etc. are therefore unverified.
+- **Live check (§13):** 5 redacted live fixtures now exist in `test/fixtures/rentcast/`. `architectureType`, `viewType`, `garageSpaces` and basement fields were absent from every record. `coolingType` was `"Commercial"`, `garageType` was `"Garage"` and `foundationType` was `"Block with Runner"`.
 
 ### 4.2 Listing import and text extraction
 - `parseListingText` (`matching.js`): price, beds, baths, sqft, lot, garage spaces, year built, DOM, property type, address, URL; rental shared facts (pets, utilities, in-unit laundry) **auto-fill**.
@@ -204,10 +212,13 @@ Synthetic all-criteria Home to Buy buyer (72 selectable scored criteria), run th
 
 | Scenario | Evidence | Evaluated by Match | Share | Notes |
 |---|---|---:|---:|---|
-| S1 | Documented-shape RentCast: active listing + county record | 9 | 12.5% | No HOA stays Unknown (fee $0); county Fireplace/Pool → 2 confirm-only suggestions |
+| S1 | Documented-shape RentCast: active listing + county record *(superseded by L1–L4)* | 9 | 12.5% | No HOA stays Unknown (fee $0); county Fireplace/Pool → 2 confirm-only suggestions |
+| L1 | **Live**: FL home, current Active listing + full county record | 7 | 9.7% | Garage and Central Air Unknown (`"Garage"`, `"Commercial"`); No HOA = No (fee $45); Fireplace/Pool suggestions |
+| L2 | **Live**: MI pre-1960 home, stale Inactive listing (~2.4 yrs) | 5 | 6.9% | No price (inactive, by design); no cooling or garage fields |
+| L3–L4 | **Live**: new construction (MI), condo with unit (MI) | 0 | 0% | RentCast had no record on either endpoint |
 | S2 | Sparse/inactive RentCast record | 5 | 6.9% | No price (inactive), no garage, no cooling |
 | S3 | S1 + pasted description, buyer confirms every suggestion | 20 | 27.8% | 12 personal + 6 Home Fact suggestions; kitchen island, hardwood, "No HOA" missed (no concepts) |
-| S4 (projected) | S1 + Package 1 | 12–14 | 17–19% | stories → layout/single-floor/primary location; foundation → basement negatives; destinations |
+| S4 (projected, revised) | L1 + revised Package 1 | ~11 (+1 per destination) | ~15% | stories = 1 → layout, single-floor, primary on main; `features.garage` → Garage; destinations |
 | S5 (projected) | S3 + Package 1 | ~32 assisted | ~44% | +16 text concepts, "No HOA" |
 
 ### 6.3 Criteria that depend on buyer input before any system can answer
@@ -216,22 +227,27 @@ Commute and important destinations (address + max minutes); proximity criteria (
 ---
 ## 7. Roadmap and first implementation package
 
-### 7.1 Package 1 (P0) — "Use what we already pay for" *(recommended first)*
-Greatest gain in automatic Match coverage using existing resources, no new subscriptions.
+### 7.1 Package 1 (P0): "Use what we already have, and make pasting easy" *(recommended first; revised after the live capture)*
+This package gives the biggest gain in Match coverage from existing resources, with no new subscriptions. The steps are ordered by the value the live data supports.
 
-| Step | Change | Criteria affected | Effect |
-|---|---|---|---|
-| 0 | **Prerequisite:** founder-authorised live RentCast capture (~10 requests, ~5 sale + ~5 rental, varied regions) stored as redacted fixtures | all RC rows | Verifies real enum values for `floorCount`, `architectureType`, `foundationType`, `coolingType`, `garageType` before relying on them |
-| 0b | Merge PR #211 (lookup contamination fix) first | all import rows | Prevents wrong-property facts being promoted |
-| 1 | Score V9 important destinations through the existing `/api/commute` (DRIVE, cached) against each destination's `maxDriveMinutes` | PI-039 | Turns a stored-but-ignored preference into an automatic answer |
-| 2 | Promote RentCast `floorCount` (+ `architectureType` ranch/single-level) into a provenance-labelled shared fact | PI-008 homeLayout, PI-070 Single-Floor Living, PI-010 primaryBedroomLocation (Main floor when 1 story) | homeLayout and Single-Floor Living automatic (class B); primary location answered only when the home is one story |
-| 3 | `foundationType` Slab / Crawl → *no basement* | PI-067 Basement, PI-064/065/066/068/069 negatives | Establishes negatives from a positive fact (not from silence) |
-| 4 | Legacy Attached/Detached garage identities read `homes.garage_type` (+ SQL co-buyer parity) | PI-092 | Legacy buyers get the same answer new buyers already get |
-| 5 | Deterministic text concepts: Kitchen Island, Eat-in Kitchen, Formal Dining, Double Vanity, Soaking Tub, Front Porch, Screened Porch, High Ceilings, Hardwood Flooring, Stainless Appliances, Walk-in Closet mapping fix, Exposed Brick/Beams, Fire Pit, Cul-de-sac, Fitness Center, Secure Entry | 16 D rows | More confirm-only suggestions; no automatic effect |
-| 6 | "No HOA" / "no association" phrase reader → Home Fact suggestion (`has_hoa = false`) | PI-020 | Fixes the most common No-HOA Unknown |
+| Step | Change | Criteria affected | Live evidence | Effect |
+|---|---|---|---|---|
+| 0 | ~~Live RentCast capture~~ **Done 2026-12-15** (§13) | all RC rows | — | Real values for the fields below are now known |
+| 0b | Merge PR #211 (lookup contamination fix) first | all import rows | — | Prevents facts from the wrong property being promoted |
+| 1 | Score V9 important destinations through the existing `/api/commute` (DRIVE, cached) against each destination's `maxDriveMinutes` | PI-039 | Independent of RentCast; needs only coordinates or the address | Turns a stored but ignored preference into an automatic answer for every home, including homes RentCast doesn't know |
+| 2 | Promote RentCast `features.floorCount` into a provenance-labelled shared fact (stories) | PI-008 homeLayout, PI-070 Single-Floor Living, PI-010 primaryBedroomLocation (Main Floor only when 1 story) | Integer in 2 of 3 records (1, 2) | 1–3 more automatic answers when present |
+| 3 | **New:** `features.garage === true` counts as Garage = Yes when the buyer's garage preference is "any" (with SQL co-buyer parity). Attached/detached preferences stay Unknown | PI-091 Garage | `garage: true` with `garageType: "Garage"` in 2 of 3 records; `garageSpaces` absent in all | Garage answered where it is Unknown today |
+| 4 | Deterministic text concepts: Kitchen Island, Eat-in Kitchen, Formal Dining, Double Vanity, Soaking Tub, Front Porch, Screened Porch, High Ceilings, Hardwood Flooring, Stainless Appliances, Walk-in Closet mapping fix, Exposed Brick/Beams, Fire Pit, Cul-de-sac, Fitness Center, Secure Entry | 16 D rows | RentCast returns no description text, so text is the only route for these | More confirm-only suggestions |
+| 5 | "No HOA" / "no association" phrase reader → Home Fact suggestion (`has_hoa = false`) | PI-020 | `hoa.fee` present on 1 of 3 records | Fixes the most common No HOA Unknown |
+| 6 | **New:** when RentCast returns no record, or only an Inactive listing, say so plainly and invite the buyer to paste the listing text | all D rows | 4 of 5 advertised homes: no record or a stale listing | Gets the text that steps 4–5 need, in exactly the cases RentCast can't help |
 
-**Expected result:** all-criteria buyer, typical listing: **9 → 12–14 automatic**; with pasted text **20 → ~32 confirmed**. Cost: the one-off capture (~10 RentCast requests) plus Routes calls for destinations (cached per home × destination).
-**Guardrails:** every promoted fact carries `source: rentcast_county` and remains overridable; disagreement between RentCast and the buyer resolves to the buyer; no negative derived from absence.
+**Dropped after the live capture:**
+- `foundationType` → no-basement negatives. The live value `"Block with Runner"` fits no slab/crawl/basement vocabulary, and the Michigan pre-1960 home had no foundation field at all.
+- `architectureType`. It was absent in every record.
+- Legacy Attached/Detached from `garage_type`. Live `garageType` never says attached or detached; this is now P2.
+
+**Expected result (live sample):** the best-case FL home rises from **7 to about 11 of 72** automatic, plus one per scored destination. Homes RentCast doesn't know gain only from destinations and pasted text. With pasted text and the buyer's confirmations, the earlier projection of about 32 confirmed answers still holds, because it depends on text, not RentCast. The only cost is Routes calls for destinations, cached per home and destination.
+**Guardrails:** every promoted fact carries `source: rentcast_county` and remains overridable. If RentCast and the buyer disagree, the buyer wins. No negative is derived from absence. Cooling `"Commercial"` stays Unknown: FLH should not guess what it means (founder question 18).
 
 ### 7.2 P1 — Location intelligence
 Places Nearby + walking/drive Routes + open geodata for groceries, parks, dog parks, restaurants, transit, water, downtown, walkability proxies, near-water/waterfront, cul-de-sac/street class. Converts the five unanswerable apartment ratings into answerable distance-based checks. Also lets the V9 nearby amenities and settings be scored (if the founder wants them scored). Requires: buyer thresholds, budget cap, Google ToS caching review.
@@ -325,7 +341,7 @@ Columns: **Offered** (Buy/Rent/Apt or Legacy/Context), **Class** (primary A–E;
 | PI-064 | Full basement | `features:Full Basement` | Buy | D (B) | No | foundationType: Slab / Crawl Space -> no basement -> No (negative only); "Basement" says … | P1 |
 | PI-065 | Finished basement (V9) · Finished Basement | `features:Finished basement` | Buy/Rent/Apt | D (B,C) | No (Match-wired to Home Fact basement_condition, which impo… | foundationType Slab/Crawl -> No (negative only) | P1 |
 | PI-066 | Walkout basement (V9) · Walkout Basement | `features:Walkout basement` | Buy/Rent/Apt | D (B) | No (Match-wired to Home Fact basement_style) | foundationType Slab/Crawl -> No | P1 |
-| PI-067 | Basement | `features:Basement` | Apt | B (D) | No | RentCast foundationType "Basement" -> Yes; "Slab"/"Crawl Space" -> No | P2 |
+| PI-067 | Basement | `features:Basement` | Apt | D (C) | No | RentCast foundationType "Basement" -> Yes; "Slab"/"Crawl Space" -> No | P2 |
 | PI-068 | Basement Storage | `features:Basement Storage` | Buy | D | No | Text; foundation (a basement exists) | P3 |
 | PI-069 | Basement Bedroom | `features:Basement Bedroom` | legacy | D | No | Text; floor plans | — |
 | PI-070 | Single-floor living | `features:Single-Floor Living` | Buy | B (D) | No | floorCount 1 -> Yes; >= 2 -> No only if "single-floor" means one story | P0 |
@@ -459,7 +475,7 @@ Columns: **Offered** (Buy/Rent/Apt or Legacy/Context), **Class** (primary A–E;
 6. **Photos:** is analysing buyer-uploaded photos acceptable? Listing photos remain off-limits?
 7. **PR #166:** authorise a capped paid smoke run (≤ $0.50)?
 8. **MLS/IDX:** is brokerage/IDX access on the strategic roadmap?
-9. **Live RentCast capture:** authorise ~10 requests to build redacted real fixtures?
+9. ~~**Live RentCast capture**~~: done 2026-12-15 (10 requests, §13).
 10. **Extra Bedroom (D3):** reconfirm: never inferred from bed count?
 11. **"No HOA" text:** may it set `has_hoa = false` as a confirm-only Home Fact?
 12. **Listing refresh:** should saved homes refresh price/status, and how often?
@@ -468,6 +484,11 @@ Columns: **Offered** (Buy/Rent/Apt or Legacy/Context), **Class** (primary A–E;
 15. **Shared vs personal:** derived facts (stories → single-floor) — shared Home Facts or personal suggestions?
 16. **Schools data:** acceptable licensing/vendor and attribution?
 17. **Parcel data:** acceptable vendor for lot/zoning/flood/waterfront?
+18. **Cooling "Commercial":** ask RentCast support what `coolingType: "Commercial"` means for a single-family home? Until then it stays Unknown for Central Air.
+19. **Garage from `features.garage`:** may a county "has a garage" flag answer Garage = Yes for buyers whose preference is "any"? (Package 1 step 3)
+20. **RentCast usage check:** does the dashboard now show **14** used (404s not counted; RentCast says only *successful* requests count) or **18**? This settles how no-record lookups are billed.
+21. **Stale listings:** when RentCast's latest listing is years old, should FLH show it at all, or only say "RentCast has no current listing"?
+22. **Property tax year:** the import takes the latest tax year, which for one live home was an outlier ($650 in 2025 vs $3,420 in 2024). Keep "latest year", or prefer the latest *complete-looking* year? (Not a Match criterion; import accuracy only.)
 
 ---
 
@@ -488,8 +509,69 @@ Columns: **Offered** (Buy/Rent/Apt or Legacy/Context), **Class** (primary A–E;
 
 ## 12. Limitations of this audit
 
-- **No live provider data.** RentCast behaviour is from code and documentation-derived shapes; real enums and fill rates are unverified. Per-listing numbers are simulations.
+- **Small live sample.** 5 addresses produced 3 county records and 1 current listing, all in MI and FL. Field fill rates in §13 are indicative, not statistical. S1–S5 remain simulations; L1–L4 use real (redacted) responses.
 - **Cost figures for Google Places/Routes and AI are estimates** from public list pricing, not measured; Google caching terms need a legal/ToS check before P1.
 - **PR #166 was read, not run.** Its accuracy is unknown.
-- **Fill rates vary by market.** County records are sparse in some regions (S2 shows the low end).
+- **Fill rates vary by market.** County records are sparse in some regions (L2 shows the low end).
 - **Classification is judgment.** The rule in §2.2 is applied consistently, and each row's notes explain borderline calls; the founder may move individual rows.
+
+---
+
+## 13. Live RentCast capture: results (2026-12-15)
+
+**What was run:** the repository's existing founder-gated tool (`scripts/ops/rentcast-capture`), with no changes to it.
+- **Requests:** 10, the cap: 5 founder-chosen, publicly advertised properties × (`/v1/properties` + the listing endpoint). These are the same two endpoints the app uses. No search or discovery requests, no retries after a RentCast response.
+- **One resend:** the first attempt failed inside this container, before reaching RentCast (Node `fetch` ignored the HTTPS proxy; DNS failed locally). The founder authorised resending it within the same 10-request cap.
+- **Pre-flight:** Developer plan, 42 remaining when the founder checked the dashboard. RentCast has **no hard usage caps** (its billing page says so). The tool's "no overage" condition was met only because 10 requests fit well inside the 42 remaining, **not** because RentCast blocks overage.
+- **Raw responses** stay in git-ignored `.rentcast-capture/`. Only the redacted fixtures in `test/fixtures/rentcast/` are committed, and they passed the tool's leak check.
+- **Licensing:** the RentCast API License (www.rentcast.io/terms-api) §1(iv) allows customers to "sublicense, disclose, display, resell and distribute the API Data to third parties, including through publicly accessible… websites", and §4 states that no attribution is required. §3 notes that some data is third-party data under its own terms. That is the reason for the redaction: listing agent, office, MLS number, owner, address and IDs are replaced.
+
+### 13.1 Outcome per target
+
+| Target | Property record | Listing | Listing freshness | Buy Match evaluated (of 72) |
+|---|---|---|---|---:|
+| New construction, MI | 404 no record | 404 no record | — | 0 |
+| Fireplace & pool, FL | 200 | 200 Active | Current (seen within a day) | 7 |
+| Condo with HOA and unit, MI | 404 no record | 404 no record | — | 0 |
+| Older two-story, MI | 200 | 200 Inactive | Last seen ~2.4 years ago | 5 |
+| Long-term rental, MI | 200 | 200 Inactive | Last seen ~4.8 years ago | (rental) |
+
+### 13.2 Field availability (county property records, n = 3)
+
+| Field | Seen | Values | Assumption it tests | Verdict |
+|---|---:|---|---|---|
+| bedrooms / bathrooms / squareFootage / lotSize / yearBuilt / propertyType | 3/3 | `"Single Family"` | Essentials automated | **Confirmed** |
+| `features.floorCount` | 2/3 | `1`, `2` (integers) | Stories → layout / single-floor | **Confirmed**: Package 1 step 2 |
+| `features.architectureType` | 0/3 | — | Ranch/single-level hint | **Not seen**: dropped from Package 1 |
+| `features.foundationType` | 1/3 | `"Block with Runner"` | Slab/crawl → no basement | **Not supported**: non-standard value, absent on the MI pre-1960 home |
+| basement fields | 0/3 | — | — | **Confirmed absent** (as documented) |
+| `features.garage` | 2/3 | `true` | — | **New opportunity**: Package 1 step 3 |
+| `features.garageType` | 2/3 | `"Garage"` | attached/detached | **Weaker than assumed**: never says which |
+| `features.garageSpaces` | 0/3 | — | Garage spaces criterion | **Not seen**: Garage Spaces and Garage stay Unknown |
+| `features.cooling` / `coolingType` | 2/3 | `true` / `"Commercial"` | Central Air from cooling text | **Discrepancy**: reader correctly returns Unknown; documented shapes predicted Yes |
+| `features.heatingType` | 3/3 | `"Forced Air"` | Context only | Confirmed |
+| `features.fireplace` / `fireplaceType` | 1/3 / 0/3 | `true` | Yes-only suggestion | Confirmed (boolean) |
+| `features.pool` / `poolType` | 1/3 | `true` / `"Reinforced Concrete"` | Yes-only suggestion | Confirmed |
+| `features.viewType` | 0/3 | — | Waterfront hint | Not seen |
+| `hoa.fee` | 1/3 (also on the listing) | `45` | Monthly fee; fee > 0 → No HOA = No | Consistent on both sources; period not independently verified |
+| `subdivision` | 3/3 | names (redacted) | No placeholder values | Confirmed |
+| `zoning` | 2/3 | `"R1"`, `"AG"` | Unused | Possible future use for setting / lot criteria |
+| `propertyTaxes` (latest year) | 3/3 | — | Latest year = annual tax | **Discrepancy**: one home's latest year was an outlier (founder Q22) |
+| `exteriorType` / `roofType` | 1/3 | `"Siding"` / `"Asphalt"` | Context | Confirmed |
+
+**Listings (n = 3):**
+- They carry only basics: price, beds, baths, sqft, lot, year, status, dates, HOA, MLS and agent. There are **no feature fields and no description**.
+- `listingType` was `"Standard"`, and `history` held 2 periods; both fit the phase 3 assumptions.
+- On one home, listing and county disagreed on bathrooms (1.5 vs 1) and lot size (~3%). The app used the county value.
+- Responses carried no usage or rate-limit headers, so the dashboard remains the only usage meter.
+
+### 13.3 What changed in this audit
+- **Per-listing coverage:** the documented-shape estimate of 9 of 72 (12.5%) becomes a live **3 of 72 on average (4.2%)** across the four sale targets, and **7 of 72 (9.7%)** in the best case.
+- **Classification:** Basement (PI-067) moves from B to D. All 21 affected rows carry a `live_capture_2026_12` note in the inventory.
+- **Package 1:**
+  - Kept and confirmed: destinations, `floorCount`.
+  - Added: `features.garage` for buyers whose preference is "any", and a no-record / stale-listing prompt to paste the listing text.
+  - Dropped: foundation and architecture.
+- **Strategic implication:** RentCast's coverage of *currently advertised* homes is the binding constraint, more than its field list. Only 1 of 5 here had a current listing. Text the buyer pastes (and later floor plans and photos) is where most criterion evidence will come from. Any MLS/IDX decision (Q8) matters more than this audit first assumed.
+- **Test fix:** the never-run live-fixture test in `test/rentcast-real-fixtures.test.js` passed the import snapshot where the listing context was expected. It now calls `listingSnapshotContext` first, and all 16 tests pass. No application code changed.
+
