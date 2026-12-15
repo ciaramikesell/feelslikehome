@@ -2,6 +2,8 @@ import { TIER_META, MULTISELECT_CATEGORIES, SINGLESELECT_CATEGORIES, getItemlist
 import { normalizeSearchIntent } from './searchIntent.js';
 import { EVIDENCE_STRENGTH, findingsFromFields } from './importDomain.js';
 import { lotSizeAcres } from './lotSize.js';
+import { extractAddressFromListingUrl } from './listingUrl.js';
+import { findListingAddress, labeledListingFields, listingReadingText, normalizeListingText } from './listingExtraction.js';
 import { garageCapacityAnswer, garageCapacityReading, garagePreferenceOf, garageSpacesCount, homeFactContext, resolveCriterionAnswer } from './homeFactCriteria.js';
 
 export function parseNum(v) {
@@ -221,8 +223,16 @@ export function parseRentalSharedFacts(text) {
   return out;
 }
 
-export function parseListingText(text, searchType = null) {
-  const t = text || '';
+// Extraction v2 (listingExtraction.js): the text is normalised first, and the
+// parts of a listing page that describe something else — price / sale / tax
+// history, other homes, payment calculators, portal estimates, agent details —
+// are set aside before any value is read, so "Sold 2019 $250,000" or a similar
+// home's "3 bd" never becomes this home's price or beds. Labelled facts
+// ("Bedrooms: 4", "Full bathrooms: 2", "Home type: Single Family") fill what
+// the inline readers miss; when the two disagree the field stays Unknown.
+export function parseListingText(text, searchType = null, { urlAddress = null } = {}) {
+  const original = text || '';
+  const t = listingReadingText(original);
   const out = {};
   const isRental = normalizeSearchIntent(typeof searchType === 'object' ? searchType?.searchType : searchType) === 'rental';
 
@@ -270,16 +280,37 @@ export function parseListingText(text, searchType = null) {
     Object.assign(out, parseRentalSharedFacts(t));
   }
 
-  const lines = t.split('\n').map((l) => l.trim()).filter(Boolean);
-  const addrLine = lines.find((l) => /^\d+\s+\S+/.test(l) && l.length < 100);
-  if (addrLine) out.address = addrLine;
+  // A labelled value fills a field the inline readers left empty; a labelled
+  // value that disagrees with the inline one leaves the field Unknown.
+  const labeled = labeledListingFields(t);
+  for (const [field, value] of Object.entries(labeled.fields)) {
+    if (out[field] === undefined) { out[field] = value; continue; }
+    if (field === 'baths' && Number(out.baths) !== Number(value)) {
+      // Portals often count a half bath as a whole one ("3 ba" for 2 full + 1
+      // half). Full and half counts stated separately are exact; a labelled
+      // total that only rounds the inline count up agrees with it.
+      if (labeled.bathsExact) out.baths = value;
+      else if (Math.ceil(Number(out.baths)) !== Number(value)) delete out.baths;
+      continue;
+    }
+    if (String(out[field]).toLowerCase() !== String(value).toLowerCase() && Number(out[field]) !== Number(value)) delete out[field];
+  }
+  for (const field of labeled.conflicts) delete out[field];
+
+  // A street address only: a street number, a name and a street suffix or a
+  // "City, ST 12345" tail. Stats lines ("4 bd 2.5 ba 2,140 sqft") never count,
+  // and two different addresses leave the address for the buyer.
+  const linkAddress = urlAddress || (normalizeListingText(original).match(/https?:\/\/\S+/g) || [])
+    .map((u) => extractAddressFromListingUrl(u.replace(/[),.]+$/, ''))?.address).find(Boolean) || null;
+  const address = findListingAddress(t, { urlAddress: linkAddress });
+  if (address.status === 'found') out.address = address.value;
 
   // A link in the text can be the listing's own page. An image link never
   // becomes the home's photo: listing photos belong to the listing site, and
   // FLH never fetches, copies or hotlinks them. A photo is only ever one the
   // buyer uploads or deliberately enters. Image links are also never taken as
   // the listing URL.
-  const urls = t.match(/https?:\/\/\S+/g) || [];
+  const urls = normalizeListingText(original).match(/https?:\/\/\S+/g) || [];
   const isImage = (u) => /\.(jpg|jpeg|png|webp|avif|gif|heic)(\?|#|$)/i.test(u.replace(/[),.]+$/, ''));
   const otherUrl = urls.find((u) => !isImage(u));
   if (otherUrl) out.listingUrl = otherUrl.replace(/[),.]+$/, '');

@@ -23,6 +23,7 @@ import {
   LISTING_TEXT_CONCEPTS, isHedgedMention, isUnclearMention, listingEvidenceExcerpt, listingTextScopes, readListingRule,
 } from './listingTextAnswers.js';
 import { homeFactConcept, homeFactAnswer } from './homeFactCriteria.js';
+import { labeledHomeFactCandidates, listingReadingText } from './listingExtraction.js';
 
 const isEmpty = (value) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 
@@ -374,9 +375,12 @@ export function readHomeFactsFromText(text) {
 // The readings and, separately, the fields the text states more than one way
 // (two values, contrary wording, or "no basement" beside a basement
 // description). Conflicting fields are never suggested; they are only named.
-function readWithConflicts(text) {
-  if (!String(text || '').trim()) return { facts: [], conflicts: [] };
-  const all = [...conceptCandidates(text), ...garageSpaceCandidates(text), ...hoaCandidates(text), ...schoolCandidates(text)];
+function readWithConflicts(rawText) {
+  if (!String(rawText || '').trim()) return { facts: [], conflicts: [] };
+  // Extraction v2: history, other homes, calculators, estimates and agent
+  // details set aside; portal "Label: Value" lines read by label meaning.
+  const text = listingReadingText(rawText);
+  const all = [...conceptCandidates(text), ...garageSpaceCandidates(text), ...hoaCandidates(text), ...schoolCandidates(text), ...labeledHomeFactCandidates(text)];
   const byField = new Map();
   for (const item of all) {
     const list = byField.get(item.field) || [];
