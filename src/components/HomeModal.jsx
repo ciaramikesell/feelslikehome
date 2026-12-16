@@ -35,7 +35,7 @@ import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
 import { importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
-import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearLookupFields, draftBuyerContent, draftContentPhrase, findHomeByAddress, findSwitchPlan, freshDraft, lookupCacheKey, lookupIsStale, removeCarriedValues, sameProperty as isSameProperty, staleLookupFields } from '@/lib/lookupSession';
+import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, lookupCacheKey, removeCarriedValues, sameProperty as isSameProperty, staleListingCheck } from '@/lib/lookupSession';
 import { findInputLabel, foundDetailsLine, foundHomeEssentials, foundHomePriceLine, savedHomeSummary } from '@/lib/addHomeSave';
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES, PHOTO_BUCKET, storagePathFromPublicUrl } from '@/lib/homePhoto';
 
@@ -792,16 +792,26 @@ function CarriedNotice({ carried, form, photoStaged, lookupFields, vocabulary, o
 // details that lookup filled may describe another property. They are removed,
 // or kept knowingly; either way that property's snapshot and map point are
 // never saved on this one.
-function StaleLookupNotice({ from, count, vocabulary, onRemove, onKeep }) {
+function StaleLookupNotice({ from, lookedUp = false, count = 0, answers = 0, link = '', vocabulary, onRemove, onKeep }) {
   const headingRef = useRef(null);
   const sectionRef = useRef(null);
   // The whole notice, answers included, comes into view (the desktop editor
   // scrolls as one page); focus goes to its heading.
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); sectionRef.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
-  const name = splitAddressLines(from).line1 || from;
+  const short = (address) => splitAddressLines(address).line1 || address;
+  const name = short(from);
+  const home = vocabulary.singularLower;
+  const answerNote = answers > 0 ? ` (${answers === 1 ? '1 Match answer' : `${answers} Match answers`} among them)` : '';
+  const linkNote = link ? `The listing link is for ${short(link)}, so it won’t be saved with this ${home}.` : '';
+  // Only the link is left: it is not saved here, and nothing else is asked.
+  if (count === 0) return <section ref={sectionRef} className="flh-switch-confirm flh-stale-lookup" role="alert" aria-labelledby="flh-stale-title">
+    <h2 id="flh-stale-title" ref={headingRef} tabIndex={-1}>This isn’t the address in the listing link</h2>
+    <p>{linkNote} To keep it, change the address back to {short(link)}.</p>
+    <div className="flh-switch-actions"><button type="button" className="hh-btn" onClick={onKeep}>Save without the link</button></div>
+  </section>;
   return <section ref={sectionRef} className="flh-switch-confirm flh-stale-lookup" role="alert" aria-labelledby="flh-stale-title">
-    <h2 id="flh-stale-title" ref={headingRef} tabIndex={-1}>This isn’t the address FLH looked up</h2>
-    <p>FLH looked up {name}. {count === 1 ? '1 detail' : `${count} details`} it found there {count === 1 ? 'is' : 'are'} still filled in and may not describe this {vocabulary.singularLower}.</p>
+    <h2 id="flh-stale-title" ref={headingRef} tabIndex={-1}>{lookedUp ? 'This isn’t the address FLH looked up' : 'This isn’t the address of the listing you pasted'}</h2>
+    <p>{lookedUp ? `FLH looked up ${name}.` : `The listing details you pasted are for ${name}.`} {count === 1 ? '1 detail' : `${count} details`} {lookedUp ? 'it found there' : 'from them'} {count === 1 ? 'is' : 'are'} still filled in{answerNote} and may not describe this {home}.{linkNote ? ` ${linkNote}` : ''}</p>
     <div className="flh-switch-actions">
       <button type="button" className="hh-btn" onClick={onRemove}>Remove details from {name}</button>
       <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep them and save</button>
@@ -914,8 +924,17 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // What the buyer chose to bring from the previous property ({ from, kept,
   // photoStaged }), shown until they save, remove it or change it.
   const [carried, setCarried] = useState(null);
-  // Save held because the draft's address is no longer the looked-up property.
+  // Save (or a paste) held because the draft's address is no longer the
+  // property its listing material or link is for: { quickSave } or { paste }.
   const [staleHold, setStaleHold] = useState(false);
+  // Issue #162 review. The address the pasted listing text was read for (''
+  // when it was pasted before there was an address: it then goes with the
+  // address the buyer gives), and the listing link FLH put on the draft with
+  // the address it names ({ url, address }; address '' when FLH could read
+  // none, so the address the buyer then gives is the link's). A link the
+  // buyer types in the editor is theirs (set() forgets the record).
+  const [pastedFor, setPastedFor] = useState('');
+  const [linkFor, setLinkFor] = useState(null);
   const [duplicateReason, setDuplicateReason] = useState('listing');
   const [switchNote, setSwitchNote] = useState('');
   // A Find for another property while this draft holds the buyer's own notes,
@@ -1020,7 +1039,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     set('photoUrl', '');
   };
 
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k, v) => { if (k === 'listingUrl') setLinkFor(null); setForm((f) => ({ ...f, [k]: v })); };
   // `quickSave` is Save Home on the found card: the photo there is optional, so
   // a failed upload saves the home without it (and says so) instead of
   // stopping, and a new home lands on the saved state instead of its overlay.
@@ -1032,10 +1051,13 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     // nobody changed are not saved silently either: the buyer removes them or
     // keeps them knowingly (StaleLookupNotice). With none left, the lookup is
     // just let go and the save runs again without it.
-    if (!savingRef.current && form.address.trim() && lookupIsStale(form, importResult)) {
-      if (staleLookupFields(form, importResult.fields, importApplied.current).some((key) => !COORDINATE_FIELDS.includes(key))) setStaleHold({ quickSave });
-      else { detachLookup(); setQueuedSave({ quickSave }); }
-      return;
+    if (!savingRef.current && form.address.trim()) {
+      const stale = staleNow();
+      if (stale.material || stale.link) {
+        if (stale.count > 0 || stale.link) setStaleHold({ quickSave });
+        else { detachListing(); setQueuedSave({ quickSave }); }
+        return;
+      }
     }
     if (!form.address.trim() || savingRef.current) return;
     savingRef.current = true;
@@ -1112,35 +1134,61 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       setSaving(false);
     }
   };
-  // A lookup for a property the draft no longer names (issue #162): forget it,
-  // so nothing saves its snapshot, and take back its map point. With
-  // `clearValues` ("Remove details from …") the details it filled that nobody
-  // changed go back to Unknown too; otherwise ("Keep them") they stay as the
-  // buyer's own values.
-  const detachLookup = ({ clearValues = false } = {}) => {
-    const lookupFields = importResult?.fields || {};
-    const applied = importApplied.current;
-    setForm((f) => {
-      const stale = staleLookupFields(f, lookupFields, applied);
-      return clearLookupFields(f, clearValues ? stale : stale.filter((key) => COORDINATE_FIELDS.includes(key)));
-    });
-    importApplied.current = Object.fromEntries(Object.entries(applied).filter(([key]) => !(key in lookupFields)));
-    setProviderResult(null); setImportResult(null); setLastLookupAddress(''); setStaleHold(false);
-    setImportPhase((phase) => (phase === 'success' ? 'empty' : phase));
+  // Issue #162 (and its review): the listing material on this draft (a lookup,
+  // pasted listing text, facts added and answers confirmed from it) is for the
+  // property it was read for; the link FLH set is for the property it names.
+  const materialFor = providerResult?.searchedAddress || pastedFor;
+  const staleNow = () => staleListingCheck(form, { materialFor, link: linkFor, applied: importApplied.current, usedFacts, confirmedAnswers });
+  // Let go of listing material for a property the draft no longer names, so
+  // nothing saves it as a snapshot, evidence, offered fact or map point (and
+  // no snapshot can be rebuilt from facts used from its text). With
+  // `clearValues` ("Remove details from …") what it filled that nobody changed
+  // goes back to Unknown, answers confirmed from it included; otherwise
+  // ("Keep them") those stay as the buyer's own values. A stale link is never
+  // kept. `keepText` leaves the paste box alone (the buyer is pasting anew).
+  const detachListing = ({ clearValues = false, keepText = false } = {}) => {
+    const stale = staleNow();
+    if (stale.material) {
+      const material = { applied: importApplied.current, usedFacts, confirmedAnswers };
+      setForm((f) => {
+        const held = heldListingMaterial(f, material);
+        return clearListingMaterial(f, clearValues ? held : { fields: held.fields.filter((key) => COORDINATE_FIELDS.includes(key)), answers: [] });
+      });
+      importApplied.current = {};
+      setProviderResult(null); setImportResult(null); setLastLookupAddress(''); setPastedFor('');
+      if (!keepText) { setPasteText(''); setParseMsg(''); }
+      setReviewedText(''); setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
+      setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
+      setImportPhase((phase) => (phase === 'success' || phase === 'text-success' ? 'empty' : phase));
+    }
+    if (stale.link) {
+      const url = linkFor?.url;
+      setForm((f) => (f.listingUrl === url ? { ...f, listingUrl: '' } : f));
+      setLinkFor(null);
+    }
+    setStaleHold(false);
   };
-  // "Keep them and save" saves once the detached state has rendered, through
-  // the one ordinary save path.
+  // "Keep them and save" (and a held paste, either way) runs once the detached
+  // state has rendered, through the one ordinary save or paste path.
   const [queuedSave, setQueuedSave] = useState(null);
   useEffect(() => {
     if (!queuedSave) return;
     setQueuedSave(null);
-    submit(queuedSave);
+    if (queuedSave.paste) runAutofill(); else submit(queuedSave);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queuedSave]);
-  const staleCount = staleHold && lookupIsStale(form, importResult)
-    ? staleLookupFields(form, importResult.fields, importApplied.current).filter((key) => !COORDINATE_FIELDS.includes(key)).length : 0;
-  const staleNotice = staleCount > 0 ? <StaleLookupNotice from={importResult.searchedAddress} count={staleCount} vocabulary={vocabulary}
-    onRemove={() => detachLookup({ clearValues: true })} onKeep={() => { detachLookup(); setQueuedSave({ quickSave: !!staleHold?.quickSave }); }} /> : null;
+  const staleState = staleHold ? staleNow() : null;
+  const resolveStale = ({ clearValues = false } = {}) => {
+    const hold = staleHold || {};
+    detachListing({ clearValues, keepText: !!hold.paste });
+    // Remove before a save: the buyer checks what is left and saves again.
+    if (hold.paste) setQueuedSave({ paste: true });
+    else if (!clearValues) setQueuedSave({ quickSave: !!hold.quickSave });
+  };
+  const staleNotice = staleState && (staleState.count > 0 || staleState.link) ? <StaleLookupNotice
+    from={staleState.material ? materialFor : linkFor?.address} lookedUp={staleState.material && !!providerResult}
+    count={staleState.count} answers={staleState.answers} link={staleState.link ? linkFor?.address || '' : ''} vocabulary={vocabulary}
+    onRemove={() => resolveStale({ clearValues: true })} onKeep={() => resolveStale()} /> : null;
   const nsKey = (cat, label) => `${cat}:${label}`;
   const setRatingItem = (cat, label, v) => setForm((f) => ({ ...f, ratings: { ...f.ratings, [nsKey(cat, label)]: v } }));
   // Explicit three-state setter: true = Yes, 'no' = No, undefined = clear back
@@ -1168,6 +1216,15 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Match answer: those are suggestions this buyer confirms one by one. A
   // Realtor suggesting a home gets the Home Facts suggestions but no answers.
   const runAutofill = () => {
+    // Issue #162 review: the draft still holds listing material for another
+    // property than its address now names. It is let go first (asked, when
+    // some of it is still filled in), then this text is read for this address.
+    const stale = staleNow();
+    if (stale.material) {
+      if (stale.count > 0) setStaleHold({ paste: true });
+      else { detachListing({ keepText: true }); setQueuedSave({ paste: true }); }
+      return;
+    }
     // Garage spaces come from the stricter Home Facts reader, as a suggestion.
     const findings = parseListingTextFindings(pasteText, priorities.searchType).filter((finding) => finding.concept !== 'garageSpaces');
     // Re-read Home Facts as if the ones used from earlier text were still Unknown.
@@ -1196,6 +1253,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setConfirmedAnswers(rerun.confirmed);
     setFactSuggestions(facts.suggestions);
     setReviewedText(pasteText);
+    setPastedFor((current) => current || String(next.address || '').trim());
     setUsedFacts(facts.used);
     setFactDecisions(Object.fromEntries(Object.keys(facts.used).map((id) => [id, 'used'])));
     // The evidence itself is listing material and is kept on the import snapshot,
@@ -1331,7 +1389,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
     setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
     setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
-    setLastLookupAddress(''); setEditDetailsOpen(false);
+    setLastLookupAddress(''); setEditDetailsOpen(false); setPastedFor(''); setLinkFor(null);
     importApplied.current = {};
     if (carry) setForm(carry.draft);
     else setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
@@ -1394,6 +1452,9 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setImportErrorMsg('');
     setUrlFallbackMsg('');
     setForm((f) => ({ ...f, address, ...(opts.listingUrl !== undefined ? { listingUrl: opts.listingUrl } : {}) }));
+    // The link is for the property it names; a link that named none is for
+    // the address the buyer gave it (the fallback lookup).
+    if (opts.listingUrl !== undefined) setLinkFor(opts.listingUrl ? { url: opts.listingUrl, address } : null);
 
     // Same property and kind already looked up in this session: reuse it, no request.
     const cacheKey = lookupCacheKey(address, lookupMode);
@@ -1504,6 +1565,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         setImportResult(null);
         setUrlFallbackMsg(identity ? '' : "We couldn't get much from that link, but you can still add the property.");
         setFallbackAddressInput(identity ? `${identity.propertyName}${identity.locality ? `, ${identity.locality}` : ''}` : '');
+        setLinkFor({ url: raw, address: '' });
         setForm((current) => ({
           ...current,
           listingUrl: raw,
@@ -1555,7 +1617,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Same exact-URL rule as Find and share intake, checked once more at the moment
   // of saving: a listing this search already holds is opened, never added twice.
   const addImportedHome = () => {
-    const existing = findHomeByListingUrl(existingHomes, form.listingUrl);
+    // A link for another property than the draft's address (issue #162) is not this home's.
+    const existing = linkIsStale(form, linkFor) ? null : findHomeByListingUrl(existingHomes, form.listingUrl);
     if (existing) { setDuplicateReason('listing'); setDuplicateHome(existing); return; }
     // The same property under another link, or typed by hand (strict address identity).
     const sameProperty = findHomeByAddress(existingHomes, form.address);

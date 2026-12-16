@@ -32,10 +32,10 @@ for (const number of [51690, 51691, 51692, 51693, 51694, 51695]) SCENARIOS[numbe
 // Issue #162 (add-home-cross-property-162-e2e.mjs): 51701–51709 and 51725/51727 are a
 // different, smaller house whose record is silent on year built, HOA, taxes,
 // heating, cooling, exterior, roof and garage, at another map point; 51711–51719
-// (odd) answer like 51613 but only after 5 s, so a slow first lookup can be
+// (odd), 51723, 51726 and 51729 answer like 51613 but only after 5 s, so a slow first lookup can be
 // overtaken; 51721 fails outright (503 on both lookups).
 for (const number of [51701, 51703, 51705, 51707, 51709, 51725, 51727]) SCENARIOS[number] = { other: true };
-for (const number of [51711, 51713, 51715, 51717, 51719]) SCENARIOS[number] = { delayMs: 5000 };
+for (const number of [51711, 51713, 51715, 51717, 51719, 51723, 51726, 51729]) SCENARIOS[number] = { delayMs: 5000 };
 SCENARIOS[51721] = { fail: 'both', status: 503 };
 const OTHER_PROPERTY = {
   bedrooms: 3, bathrooms: 1, squareFootage: 1240, lotSize: 6000, yearBuilt: null, propertyType: 'Single Family',

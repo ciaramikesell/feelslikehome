@@ -27,6 +27,15 @@
 //      step and restored): address changed after the lookup → Save is held;
 //      "Remove details" saves none of the looked-up property; "Keep them and
 //      save" saves the values as the buyer's, without its snapshot or point.
+//   7. (review) A listing link for slow A, Enter manually, B's address typed:
+//      Save is held for the link; "Save without the link" saves B with no link.
+//   8. (review) Slow A, A's listing text pasted and its facts added while A
+//      loads (the text disagrees with A's record: 4 beds, not 5), then B's
+//      address typed; A's late answer is dropped and Save is held for the
+//      pasted material. Desktop: Remove → nothing of A. iPhone: Keep → the
+//      values as the buyer's, with no snapshot, evidence or map point.
+//   9. (review, intended carry-over) A link FLH reads no address from, then
+//      the buyer's address: saved with that link, nothing held.
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -38,11 +47,15 @@ const info = JSON.parse(readFileSync(infoPath, 'utf8').split('\n')[0]);
 const outDir = resolve(outArg);
 mkdirSync(outDir, { recursive: true });
 const IGNORED_CONSOLE = /Download the React DevTools|favicon|maps\.googleapis|Google Maps|places|Failed to load resource/i;
-// [label, device, A, B, A-with-photo, B2, slow A, B3, A4, failing B, slow A5, B5, [apartment A, its new address, A', its new address]]
+// [label, device, A, B, A-with-photo, B2, slow A, B3, A4, failing B, slow A5, B5, [apartment A, its new address, A', its new address],
+//  [slow link A7, B7, slow pasted A8, B8, step 8's answer, unread-link address 9]]
 const VIEWPORTS = [
-  ['desktop-1440', { viewport: { width: 1440, height: 900 } }, 51613, 51701, 51614, 51703, 51711, 51722, 51616, 51721, 51713, 51705, [51630, 51631, 51632, 51633]],
-  ['iphone-390', devices['iPhone 13'], 51618, 51707, 51620, 51709, 51715, 51724, 51622, 51721, 51717, 51725, [51634, 51635, 51636, 51637]],
+  ['desktop-1440', { viewport: { width: 1440, height: 900 } }, 51613, 51701, 51614, 51703, 51711, 51722, 51616, 51721, 51713, 51705, [51630, 51631, 51632, 51633], [51719, 51702, 51726, 51706, 'remove', 51710]],
+  ['iphone-390', devices['iPhone 13'], 51618, 51707, 51620, 51709, 51715, 51724, 51622, 51721, 51717, 51725, [51634, 51635, 51636, 51637], [51723, 51704, 51729, 51708, 'keep', 51712]],
 ];
+const zillow = (number) => `https://www.zillow.com/homedetails/${number}-Sass-Rd-New-Baltimore-MI-48047/${number}0_zpid/`;
+// A's listing text: it says 4 beds where A's record says 5.
+const TEXT_A = '4 beds, 2 baths. Walkout basement with a wet bar. Laundry in the basement. HOA $120/month.';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const addr = (number) => `${number} Sass Rd, New Baltimore, MI 48047`;
 // What only A (the 51613-style house) has.
@@ -138,7 +151,7 @@ async function run() {
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
   psql(CLEANUP);
   // QA_ONLY=iphone-390 runs one viewport.
-  for (const [label, device, A, B, AP, B2, SLOW, B3, A4, FAIL, SLOW5, B5, [APT, APT_B, APT2, APT2_B]] of VIEWPORTS.filter(([name]) => !process.env.QA_ONLY || name === process.env.QA_ONLY)) {
+  for (const [label, device, A, B, AP, B2, SLOW, B3, A4, FAIL, SLOW5, B5, [APT, APT_B, APT2, APT2_B], [LINK_A, LINK_B, PASTE_A, PASTE_B, ANSWER, UNREAD]] of VIEWPORTS.filter(([name]) => !process.env.QA_ONLY || name === process.env.QA_ONLY)) {
     const owner = await signedIn(browser, 'owner', device);
     const open = () => [owner];
 
@@ -254,8 +267,13 @@ async function run() {
       assert(row && row.price === '' && row.beds === '' && row.year_built === '' && row.hoa_fee_monthly === null && row.listing_import === null && row.latitude === null,
         `failed-B row: ${JSON.stringify({ ...row, listing_import: !!row?.listing_import })}`);
       assert(rowsAt(A4).length === 0, 'A not saved');
-      psql(`delete from public.homes where search_id = ${lit(info.search)} and address like '${FAIL} Sass%'`);
       await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+      // The other viewport saves this address too. Delete the row only once My
+      // Homes is left, then load it afresh: a board still holding the deleted
+      // id would ask for it ("Invalid home batch") and break the next step.
+      await owner.goto('about:blank');
+      psql(`delete from public.homes where search_id = ${lit(info.search)} and address like '${FAIL} Sass%'`);
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
     }, open);
 
     await step(`[${label}] 5. slow A, Add Home closed and reopened, B looked up: A never shows; Save → only B`, async () => {
@@ -318,6 +336,91 @@ async function run() {
       } finally {
         psql(`update public.search_member_priorities set priorities = ${lit(saved)}::jsonb where search_id = ${lit(info.search)} and user_id = ${lit(info.users.owner.id)}`);
       }
+    }, open);
+
+    await step(`[${label}] 7. a link lookup for slow A abandoned, B typed: Save is held for the link; saved without it`, async () => {
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await search(owner, zillow(LINK_A));
+      await owner.getByRole('button', { name: /Finding…/ }).waitFor();
+      await owner.locator('.hh-manual-fallback summary').click();
+      await owner.getByRole('button', { name: 'Enter manually' }).click();
+      await waitAddressCard(owner);
+      assert(await owner.locator('#found-home-address').inputValue() === addr(LINK_A), 'the link’s address, as before');
+      await owner.locator('#found-home-address').fill(addr(LINK_B));
+      await owner.locator('#found-home-address').press('Escape').catch(() => {});
+      await owner.waitForTimeout(6000);
+      assert(await owner.locator('.flh-found-card').count() === 0, 'A’s late answer dropped');
+      await owner.getByRole('button', { name: /^Save Home$/ }).click();
+      const notice = owner.locator('.flh-stale-lookup');
+      await notice.waitFor({ timeout: 10000 });
+      const copy = await notice.innerText();
+      assert(/This isn’t the address in the listing link/.test(copy) && copy.includes(`The listing link is for ${LINK_A} Sass Rd, so it won’t be saved with this home.`), `held: ${copy}`);
+      assert(rowsAt(LINK_B).length === 0, 'nothing saved while held');
+      await shot(owner, `${label}-7-link-held`);
+      await owner.getByRole('button', { name: 'Save without the link' }).click();
+      await owner.locator('.flh-saved').waitFor({ timeout: 60000 });
+      const [row] = rowsAt(LINK_B);
+      assert(row && !row.listing_url && row.listing_import === null && row.beds === '' && row.latitude === null, `B7 row: ${JSON.stringify({ ...row, listing_import: !!row?.listing_import })}`);
+      assert(rowsAt(LINK_A).length === 0, 'A not saved');
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+    }, open);
+
+    await step(`[${label}] 8. slow A, A’s text pasted and facts added while it loads, B typed: A’s answer dropped; Save held; ${ANSWER}`, async () => {
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await search(owner, addr(PASTE_A));
+      await owner.getByRole('button', { name: /Finding…/ }).waitFor();
+      await owner.locator('.hh-manual-fallback summary').click();
+      await owner.locator('.hh-manual-fallback textarea').fill(TEXT_A);
+      await owner.getByRole('button', { name: /Fill in details/ }).click();
+      await waitAddressCard(owner);
+      const add = owner.getByRole('button', { name: /^Add \d+ facts?$/ });
+      await add.waitFor({ timeout: 10000 });
+      await add.click();
+      await owner.getByRole('button', { name: /^Undo/ }).first().waitFor({ timeout: 10000 });
+      await owner.locator('#found-home-address').fill(addr(PASTE_B));
+      await owner.locator('#found-home-address').press('Escape').catch(() => {});
+      await owner.waitForTimeout(6000);
+      assert(await owner.locator('.flh-found-card').count() === 0, 'A’s late answer dropped');
+      noATraces(await owner.locator('.flh-found').innerText(), 'the card after A’s late answer');
+      await owner.getByRole('button', { name: /^Save Home$/ }).click();
+      const notice = owner.locator('.flh-stale-lookup');
+      await notice.waitFor({ timeout: 10000 });
+      const copy = await notice.innerText();
+      assert(/This isn’t the address of the listing you pasted/.test(copy) && copy.includes(`The listing details you pasted are for ${PASTE_A} Sass Rd.`) && /details from them are still filled in/.test(copy), `held: ${copy}`);
+      assert(rowsAt(PASTE_B).length === 0, 'nothing saved while held');
+      await shot(owner, `${label}-8-paste-held`);
+      if (ANSWER === 'remove') {
+        await owner.getByRole('button', { name: `Remove details from ${PASTE_A} Sass Rd` }).click();
+        await notice.waitFor({ state: 'detached' });
+        await save(owner);
+      } else {
+        await owner.getByRole('button', { name: 'Keep them and save' }).click();
+        await owner.locator('.flh-saved').waitFor({ timeout: 60000 });
+      }
+      const [row] = rowsAt(PASTE_B);
+      assert(row && row.listing_import === null && row.latitude === null && !row.listing_url, `${ANSWER}: no snapshot, evidence, point or link: ${JSON.stringify([!!row?.listing_import, row?.latitude, row?.listing_url])}`);
+      assert(row.year_built === '' && row.price === '', `${ANSWER}: nothing of A’s record (${row.year_built}, ${row.price})`);
+      if (ANSWER === 'remove') assert(row.beds === '' && row.basement_style === null && row.hoa_fee_monthly === null, `remove: Unknown (${row.beds}, ${row.basement_style}, ${row.hoa_fee_monthly})`);
+      else assert(row.beds === '4' && row.basement_style === 'walkout' && Number(row.hoa_fee_monthly) === 120, `keep: kept knowingly (${row.beds}, ${row.basement_style}, ${row.hoa_fee_monthly})`);
+      assert(rowsAt(PASTE_A).length === 0, 'A not saved');
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+    }, open);
+
+    await step(`[${label}] 9. a link FLH reads no address from, then the buyer’s address: saved with that link, nothing held`, async () => {
+      const link = `https://example-realty.com/listing/${UNREAD}`;
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await search(owner, link);
+      await waitAddressCard(owner);
+      await owner.locator('#found-home-address').fill(addr(UNREAD));
+      await owner.locator('#found-home-address').press('Escape').catch(() => {});
+      await save(owner);
+      assert(await owner.locator('.flh-stale-lookup').count() === 0, 'nothing held');
+      const [row] = rowsAt(UNREAD);
+      assert(row && row.listing_url === link, `the link kept: ${row?.listing_url}`);
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
     }, open);
 
     await owner.context().close();

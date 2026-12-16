@@ -257,13 +257,15 @@ test('HomeModal: the switch question, the Kept notice and the held save', () => 
   assert.match(notice, /lookup says \$\{listingText\}/, 'where B’s lookup differs, both are shown');
   assert.match(notice, />Remove them<\/button>/);
   assert.match(modal, /\{!pendingSwitch && carried && importPhase !== 'loading' && <CarriedNotice /);
-  // Save: a stale lookup is held (or let go when only its map point is left)
-  // before the double-save guard, which stays the very next thing.
+  // Save: another property's lookup or pasted material, or its link, is held
+  // (or let go when only its map point is left) before the double-save guard,
+  // which stays the very next thing (details: cross-property-isolation-162-review).
   const submit = modal.match(/const submit = async \(options\) => \{[\s\S]*?savingRef\.current = true;/)[0];
-  assert.match(submit, /if \(!savingRef\.current && form\.address\.trim\(\) && lookupIsStale\(form, importResult\)\) \{[\s\S]*?setStaleHold\(\{ quickSave \}\);[\s\S]*?else \{ detachLookup\(\); setQueuedSave\(\{ quickSave \}\); \}\s*return;\s*\}\s*if \(!form\.address\.trim\(\) \|\| savingRef\.current\) return;\s*savingRef\.current = true;/);
-  // Both answers forget the lookup (no snapshot, no map point); Keep saves through the one save path.
-  assert.match(modal, /onRemove=\{\(\) => detachLookup\(\{ clearValues: true \}\)\} onKeep=\{\(\) => \{ detachLookup\(\); setQueuedSave\(\{ quickSave: !!staleHold\?\.quickSave \}\); \}\}/);
-  assert.match(modal, /setProviderResult\(null\); setImportResult\(null\); setLastLookupAddress\(''\); setStaleHold\(false\);/);
+  assert.match(submit, /const stale = staleNow\(\);[\s\S]*?setStaleHold\(\{ quickSave \}\);[\s\S]*?else \{ detachListing\(\); setQueuedSave\(\{ quickSave \}\); \}\s*return;\s*\}\s*\}\s*if \(!form\.address\.trim\(\) \|\| savingRef\.current\) return;\s*savingRef\.current = true;/);
+  // Both answers let the material go (no snapshot, no map point); Keep saves through the one save path.
+  assert.match(modal, /onRemove=\{\(\) => resolveStale\(\{ clearValues: true \}\)\} onKeep=\{\(\) => resolveStale\(\)\}/);
+  assert.match(modal, /else if \(!clearValues\) setQueuedSave\(\{ quickSave: !!hold\.quickSave \}\);/);
+  assert.match(modal, /setProviderResult\(null\); setImportResult\(null\); setLastLookupAddress\(''\); setPastedFor\(''\);/);
   assert.match(modal, /answerReview=\{answerReview\} factReview=\{factReview\} notice=\{staleNotice\}/);
   assert.match(modal, /photo=\{foundPhoto\} notice=\{staleNotice\} \/>/);
 });

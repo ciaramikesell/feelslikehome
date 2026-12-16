@@ -243,3 +243,73 @@ export function lookupIsStale(form = {}, lookup = null) {
   if (!searched || lookup?.source === 'raw-text') return false;
   return !sameProperty(form?.address, searched);
 }
+
+/* ------------- issue #162, review: listing material and links belong to one property ------------- */
+
+const COORDINATES = new Set(['latitude', 'longitude']);
+
+/**
+ * Whether something FLH produced for `boundTo` no longer fits `address`.
+ * Nothing bound ('') goes with whatever address the buyer gives: a link FLH
+ * could read no address from, or text pasted before there was an address.
+ */
+export function boundElsewhere(address, boundTo) {
+  return !!String(boundTo || '').trim() && !!String(address || '').trim() && !sameProperty(address, boundTo);
+}
+
+/**
+ * The listing link FLH put on the draft (`link`, { url, address }, recorded
+ * when FLH set form.listingUrl), when the draft's address now names another
+ * property. A link the buyer typed themselves (no record, or another URL) is
+ * theirs and never stale.
+ */
+export function linkIsStale(form = {}, link = null) {
+  return !!String(form?.listingUrl || '').trim() && !!link && link.url === form.listingUrl && boundElsewhere(form?.address, link.address);
+}
+
+/**
+ * Listing material the draft still holds unchanged: fields a lookup or a
+ * paste wrote (`applied`, whichever source got there first when the two
+ * disagree), shared facts added from pasted text (`usedFacts`) and Match
+ * answers confirmed from it (`confirmedAnswers`). A value the buyer changed
+ * since is theirs. The address and link are not material (see linkIsStale).
+ */
+export function heldListingMaterial(form = {}, { applied = {}, usedFacts = {}, confirmedAnswers = {} } = {}) {
+  const blank = emptyHome();
+  const fields = Object.keys(applied || {}).filter((key) => key !== 'address' && key !== 'listingUrl'
+    && !same(applied[key], blankOf(blank, key)) && same(form?.[key], applied[key]));
+  for (const fact of Object.values(usedFacts || {})) {
+    const value = form?.[fact?.field];
+    if (fact?.field && !fields.includes(fact.field) && value !== null && value !== undefined && value !== '' && String(value) === String(fact.value)) fields.push(fact.field);
+  }
+  const answers = Object.keys(confirmedAnswers || {}).filter((key) => form?.checks?.[key] !== undefined && same(form.checks[key], confirmedAnswers[key]));
+  return { fields, answers };
+}
+
+/** Those back to Unknown: fields (the map point as clearLookupFields does) and answers. */
+export function clearListingMaterial(form = {}, { fields = [], answers = [] } = {}) {
+  const next = clearLookupFields(form, fields);
+  if (answers.length) {
+    const checks = { ...(next.checks || {}) };
+    answers.forEach((key) => { delete checks[key]; });
+    next.checks = checks;
+  }
+  return next;
+}
+
+/**
+ * Before a save (or a paste): does the draft hold listing material or a link
+ * for another property than its address now names?
+ * - `material`: the lookup or pasted listing (`materialFor`, the address it
+ *   was for) describes another property; nothing of it may be saved as a
+ *   snapshot, evidence or map point here.
+ * - `held`: what of it is still filled in unchanged; `count` the details and
+ *   answers among them (the map point is never counted: it is just dropped).
+ * - `link`: the listing link FLH set is for another property.
+ */
+export function staleListingCheck(form = {}, { materialFor = '', link = null, applied = {}, usedFacts = {}, confirmedAnswers = {} } = {}) {
+  const material = boundElsewhere(form?.address, materialFor);
+  const held = material ? heldListingMaterial(form, { applied, usedFacts, confirmedAnswers }) : { fields: [], answers: [] };
+  const details = held.fields.filter((key) => !COORDINATES.has(key)).length;
+  return { material, held, details, answers: held.answers.length, count: details + held.answers.length, link: linkIsStale(form, link) };
+}

@@ -113,3 +113,62 @@ What does **not** count:
 - `scripts/qa/add-home-lookup-efficiency-e2e.mjs`: 16/16.
 
 Screenshots: `docs/add-home-cross-property-162-screenshots/`.
+
+## 6. Review follow-up: links and pasted listing material
+
+The independent review found two gaps that were still open after an address
+change.
+
+| Gap | What could happen before |
+|---|---|
+| **A stale listing link.** Find with a link for A, press *Enter manually* while it loads, then type B (or change the address after any link lookup) | B was saved with A's listing link. Nothing asked about it, and it could even send Save to A's saved home as a duplicate |
+| **Stale pasted material.** Paste A's listing text (and add its facts, or confirm answers from it), then change the address | The address check only looked at a provider lookup. A's pasted basics, added facts and confirmed answers were saved on B, and A's snapshot and evidence went with them. Where the provider lookup had been let go, the facts used from A's text rebuilt a snapshot on Save (`importResultWithHomeFacts(null, usedFacts)`). Where the paste and the provider disagreed (the text says 4 beds, A's record 5), the pasted value survived Remove, because only fields matching the provider's value were cleared |
+
+**The rule now:** listing material and links belong to the property they came from.
+
+- **Listing material** is everything a lookup or a paste produced: basics, shared facts added from pasted text, Match answers confirmed from it, evidence, the snapshot and the map point. Its property is the lookup's address or, for pasted text, the draft's address when it was pasted.
+- **A listing link FLH set** belongs to the property the link names.
+- Once the draft's address names another property (strict identity, so a respelling is the same property), nothing of that material or link is saved there unasked.
+
+| Situation | What happens |
+|---|---|
+| Material for A is still filled in, then Save | Save is held. The heading is **This isn't the address FLH looked up**, or **This isn't the address of the listing you pasted**. The notice counts the details and Match answers still filled in and names the link if there is one. **Remove details from A** puts each unchanged value back to Unknown, the answers included. **Keep them and save** saves those values as the buyer's own. In both cases A's snapshot, evidence, offered facts, map point and link are never saved |
+| Only A's link is stale | Save is held: **This isn't the address in the listing link**. "The listing link is for A, so it won't be saved with this home. To keep it, change the address back to A." Answer: **Save without the link** |
+| Pasting new text while A's material is still on the draft | The same question first. Then the new text is read for the new address |
+| A's lookup answers after the address changed | It is dropped (§3). Text pasted for A while it was loading is still A's material |
+
+**Kept as before:**
+- **The buyer's own values.** A value the buyer typed or changed is theirs, including 0 and No, and an answer they gave themselves.
+- **A link FLH read no address from.** It goes with the address the buyer gives it: the "Add the address and save it" fallback, and the apartment identity fallback.
+- **A link the buyer typed in the editor.** It is the buyer's.
+- **Bring them along** carries exactly what it carried before.
+- **Edit an existing home.** Nothing changes unless a lookup or a paste happens in that session.
+
+**Code:**
+- `lookupSession.js`: `boundElsewhere`, `linkIsStale`, `heldListingMaterial`, `clearListingMaterial` and `staleListingCheck`.
+- `HomeModal.jsx`:
+  - `pastedFor` and `linkFor` record the property for each source;
+  - `detachListing` replaces `detachLookup` and clears every source: lookup, pasted text, used facts, offered facts, confirmed answers, applied fields and the link;
+  - Save and paste are held through the same notice;
+  - `set('listingUrl')` marks a typed link as the buyer's;
+  - the duplicate-link check ignores a stale link.
+
+**Tests:**
+- `test/cross-property-isolation-162-review.test.js` (new), with 3 real-Postgres cases. It covers:
+  - stale links, including an abandoned link lookup;
+  - pasted material with Remove and with Keep;
+  - a snapshot that is never rebuilt;
+  - paste and provider disagreeing in both arrival orders;
+  - an address changed between the paste and a late answer;
+  - what stays unchanged.
+- Updated wiring assertions: `test/cross-property-isolation-162.test.js`, `test/add-home-simple-save.test.js` and `test/home-facts-redesign.test.js` (the duplicate-link check).
+
+**Browser** (`scripts/qa/add-home-cross-property-162-e2e.mjs`, desktop 1440 and iPhone 13, 18/18):
+- **Step 7:** a slow link lookup is abandoned and B typed. Save is held for the link, and B is saved without it.
+- **Step 8:** A's text is pasted and its facts added while A loads (the text disagrees with A's record), then B is typed. A's answer is dropped and Save is held. Desktop Remove saves nothing of A. iPhone Keep saves the values with no snapshot, point or link.
+- **Step 9:** a link FLH reads no address from, then the buyer's address. It is saved with the link and nothing is held.
+- Steps 7 and 8 fail on the code before this follow-up (no hold appears); step 9 passes on both.
+- Step 4 now deletes its row only after leaving My Homes. Before, the board could ask for the deleted id ("Invalid home batch") and break the next step. That failed on the code before this follow-up too.
+- **Fixture:** 51723, 51726 and 51729 are slow addresses.
+
+**Screenshots:** `desktop-1440-7-link-held.png`, `iphone-390-7-link-held.png`, `desktop-1440-8-paste-held.png` and `iphone-390-8-paste-held.png`.
