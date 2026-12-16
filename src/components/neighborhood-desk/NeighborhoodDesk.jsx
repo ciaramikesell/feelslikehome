@@ -8,20 +8,13 @@
 import { useId, useState } from 'react';
 import './neighborhood-desk.css';
 
-const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap';
-
 const cx = (...names) => names.filter(Boolean).join(' ');
 
-// The scoped root: tokens, background and the two typefaces. React hoists the
-// stylesheet link into <head> and loads it once, only where NdRoot renders.
+// The scoped root: tokens, background and the two typefaces. The typefaces
+// are self-hosted (src/app/fonts.js, Design Foundation); nothing is requested
+// from Google Fonts.
 export function NdRoot({ children, className }) {
-  return (
-    <>
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      <link rel="stylesheet" href={FONT_HREF} precedence="default" />
-      <div className={cx('nd', className)}>{children}</div>
-    </>
-  );
+  return <div className={cx('nd', className)}>{children}</div>;
 }
 
 export function Wordmark({ as: Tag = 'p' }) {

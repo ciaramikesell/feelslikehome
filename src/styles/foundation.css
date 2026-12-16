@@ -1,0 +1,116 @@
+/* Design Foundation: the one token source for FLH's new visual system.
+ *
+ * Every token is prefixed --flh- and sits in a namespace no existing
+ * stylesheet uses (--flh-color-*, --flh-font-*, --flh-text-*, --flh-space-*,
+ * --flh-radius-sm/md, --flh-border-*, --flh-motion-*, --flh-target-min,
+ * --flh-shadow-raised). test/design-foundation.test.js checks that, so defining
+ * them on :root cannot change any existing screen. The V9 (--nd-*) and Touring
+ * (--tx-*) tokens are aliases of these.
+ *
+ * Nothing here styles an element except inside .flh-foundation, the opt-in
+ * root for new UI. Older screens keep globals.css until each is migrated in its
+ * own PR (docs/design-foundation-migration.md).
+ */
+
+:root {
+  /* Core palette (approved V9). */
+  --flh-color-cream: #FAF5EA;
+  --flh-color-forest: #183F33;
+  --flh-color-powder: #D7E7F3;
+  --flh-color-honey: #F0C681;
+  --flh-color-tomato: #AD392C;
+
+  /* Ink. */
+  --flh-color-ink: #183F33;
+  --flh-color-ink-soft: #4F5E56;
+  --flh-color-ink-muted: #5C6861;
+  --flh-color-on-forest: #FFFDF8;
+
+  /* Surfaces and lines. */
+  --flh-color-paper: #FFFDF8;
+  --flh-color-surface: #F1ECE0;
+  --flh-color-surface-strong: #E8E2D3;
+  --flh-color-line: #DDD6C6;
+  --flh-color-line-strong: #B9B2A2;
+  --flh-color-control-border: #7E7766;
+
+  /* Palette support. */
+  --flh-color-forest-hover: #0F2E25;
+  --flh-color-forest-soft: #7E978C;
+  --flh-color-powder-line: #A9C6DC;
+  --flh-color-powder-soft: #E9F1F8;
+  --flh-color-sage: #DEE7DE;
+  --flh-color-oat: #ECE8DE;
+  --flh-color-honey-soft: #F7E7C8;
+
+  /* Buyer tiers (chip backgrounds; text stays ink). */
+  --flh-color-tier-must: var(--flh-color-sage);
+  --flh-color-tier-important: var(--flh-color-oat);
+  --flh-color-tier-nice: var(--flh-color-honey-soft);
+
+  /* Status. Unknown is its own neutral state, never the negative colour. */
+  --flh-color-positive: #1F5A44;
+  --flh-color-positive-soft: #DEE7DE;
+  --flh-color-negative: #A3352A;
+  --flh-color-negative-soft: #F6E1DC;
+  --flh-color-unknown: #5C6861;
+  --flh-color-unknown-soft: #ECE8DE;
+  --flh-color-warning: #7A5410;
+  --flh-color-warning-soft: #F7E7C8;
+  --flh-color-info-soft: #D7E7F3;
+  --flh-color-focus: #183F33;
+
+  /* Type. The next/font variables are set on <html> by src/app/layout.js. */
+  --flh-font-display: var(--flh-font-bricolage, 'Bricolage Grotesque'), var(--flh-font-figtree, 'Figtree'), system-ui, sans-serif;
+  --flh-font-body: var(--flh-font-figtree, 'Figtree'), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --flh-text-display: clamp(28px, 4.2vw + 12px, 44px);
+  --flh-text-title: clamp(21px, 1.6vw + 14px, 26px);
+  --flh-text-heading: 18px;
+  --flh-text-body: 16px;
+  --flh-text-body-compact: 15px;
+  --flh-text-small: 13px;
+  --flh-text-field: max(15px, var(--flh-field-font-floor, 0px));
+  --flh-leading-tight: 1.15;
+  --flh-leading-body: 1.45;
+
+  /* Space: a 4 px scale. */
+  --flh-space-1: 4px;
+  --flh-space-2: 8px;
+  --flh-space-3: 12px;
+  --flh-space-4: 16px;
+  --flh-space-5: 20px;
+  --flh-space-6: 24px;
+  --flh-space-8: 32px;
+  --flh-space-10: 40px;
+  --flh-space-12: 48px;
+
+  /* Shape. Restrained, square-ish corners. */
+  --flh-radius-sm: 4px;
+  --flh-radius-md: 6px;
+  --flh-border-width: 1px;
+  --flh-border-focus: 2px;
+  --flh-shadow-raised: 0 12px 32px -20px rgba(24, 63, 51, .35);
+
+  /* Targets and motion. */
+  --flh-target-min: 44px;
+  --flh-motion-fast: 120ms;
+  --flh-motion-base: 200ms;
+  --flh-motion-ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --flh-motion-fast: 0ms; --flh-motion-base: 0ms; }
+}
+
+/* The opt-in root for new UI. Base type and colour only. */
+.flh-foundation {
+  background: var(--flh-color-cream);
+  color: var(--flh-color-ink);
+  font-family: var(--flh-font-body);
+  font-size: var(--flh-text-body);
+  line-height: var(--flh-leading-body);
+  -webkit-font-smoothing: antialiased;
+}
+.flh-foundation *, .flh-foundation *::before, .flh-foundation *::after { box-sizing: border-box; }
+.flh-foundation :where(h1, h2, h3) { font-family: var(--flh-font-display); line-height: var(--flh-leading-tight); color: var(--flh-color-forest); margin: 0; }
+.flh-foundation :where(button, input, select, textarea, a, summary, [tabindex]):focus-visible { outline: var(--flh-border-focus) solid var(--flh-color-focus); outline-offset: 2px; }

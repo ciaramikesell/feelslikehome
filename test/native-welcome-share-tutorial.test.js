@@ -44,7 +44,7 @@ test('the flag never uses the user agent, viewport width or URL, and never throw
 
 test('the root layout inlines the flag script in <head>, before any body content', () => {
   assert.match(layout, /import \{ NATIVE_SHELL_FLAG_SCRIPT \} from '@\/lib\/platform'/);
-  assert.match(layout, /<html lang="en" suppressHydrationWarning>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?(\/\/.*\s*)*<head>[\s\S]*dangerouslySetInnerHTML=\{\{ __html: NATIVE_SHELL_FLAG_SCRIPT \}\}[\s\S]*<\/head>\s*<body>/);
+  assert.match(layout, /<html lang="en"(?: className=\{`[^`]*`\})? suppressHydrationWarning>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?(\/\/.*\s*)*<head>[\s\S]*dangerouslySetInnerHTML=\{\{ __html: NATIVE_SHELL_FLAG_SCRIPT \}\}[\s\S]*<\/head>\s*<body>/);
 });
 
 test('outside the shell every native helper resolves false', () => {
