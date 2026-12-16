@@ -3,7 +3,7 @@ import { normalizeSearchIntent } from './searchIntent.js';
 import { EVIDENCE_STRENGTH, findingsFromFields } from './importDomain.js';
 import { lotSizeAcres } from './lotSize.js';
 import { extractAddressFromListingUrl } from './listingUrl.js';
-import { findListingAddress, labeledListingFields, listingReadingText, normalizeListingText } from './listingExtraction.js';
+import { findListingAddress, labeledListingFields, labelledConceptOf, listingLinks, listingReadingText, normalizeListingText, sameListedAddress } from './listingExtraction.js';
 import { garageCapacityAnswer, garageCapacityReading, garagePreferenceOf, garageSpacesCount, homeFactContext, resolveCriterionAnswer } from './homeFactCriteria.js';
 
 export function parseNum(v) {
@@ -225,15 +225,67 @@ export function parseRentalSharedFacts(text) {
 
 // Extraction v2 (listingExtraction.js): the text is normalised first, and the
 // parts of a listing page that describe something else — price / sale / tax
-// history, other homes, payment calculators, portal estimates, agent details —
-// are set aside before any value is read, so "Sold 2019 $250,000" or a similar
-// home's "3 bd" never becomes this home's price or beds. Labelled facts
-// ("Bedrooms: 4", "Full bathrooms: 2", "Home type: Single Family") fill what
-// the inline readers miss; when the two disagree the field stays Unknown.
-export function parseListingText(text, searchType = null, { urlAddress = null } = {}) {
+// history, other homes (even when their cards carry their own "Facts and
+// features"), payment calculators, portal estimates, agent details — are set
+// aside before any value is read, so "Sold 2019 $250,000" or a similar home's
+// "3 bd" never becomes this home's price or beds. Labelled facts ("Bedrooms:
+// 4", "Full bathrooms: 2", "Home type: Single Family") are read by their own
+// reader; the inline readers below read the rest. Two different values for one
+// field, a range ("3–4 bedrooms") or alternatives ("3 or 4") leave the field
+// Unknown and are reported as conflicts; a hedged value ("approximately 4
+// bedrooms") is not read at all.
+
+// Words that make a stated number something other than the fact.
+const INLINE_HEDGE = /\b(?:approx(?:imately|\.)?|about|around|roughly|nearly|almost|up to|at least|over|under|more than|less than|estimated|est\.|possibl[ey]|potential(?:ly)?|could|may|might|room for|space for|plus|\+)\s*$/i;
+// A count of part of the home ("3 bedrooms upstairs and 1 on the main floor").
+const PARTIAL_AFTER = /^\s*(?:are\s+|is\s+)?(?:up(?:stairs)?|down(?:stairs)?|on\s+the\b|on\s+(?:each|every|one|this)\b|in\s+the\b|in\s+(?:the\s+)?(?:basement|lower|upper|main|guest|adu|casita)|per\s+(?:floor|level|unit)|each\b|plus\b|\+|upper\b|lower\b|main\b)/i;
+const PARTIAL_BEFORE = /\b(?:additional|extra|another|other|guest|upstairs|downstairs|basement|lower[ -]level|upper[ -]level|main[ -](?:floor|level)|en[ -]suite|each)\s*$/i;
+// Amounts that are not the price of the home.
+const NOT_PRICE = /\b(?:hoa|association|dues|condo fee|fees?|assessments?|tax(?:es)?|insurance|rent(?:al)?|deposit|per (?:month|year|mo|yr)|monthly|annual(?:ly)?|yearly|\/\s*(?:mo|yr|month|year)|utilities|earnest|credit|closing costs?|price (?:cut|reduced|drop)|reduced by|down payment|sold|zestimate|estimate)\b/i;
+
+// The clause a match sits in: the text from the previous clause break to the next.
+function clauseAt(t, index, length) {
+  const before = t.slice(0, index);
+  const start = Math.max(before.lastIndexOf('\n'), before.lastIndexOf('. '), before.lastIndexOf(';'), before.lastIndexOf('|')) + 1;
+  const after = t.slice(index + length);
+  const stops = ['\n', '. ', ';', '|'].map((s) => after.indexOf(s)).filter((i) => i >= 0);
+  return t.slice(start, index + length + (stops.length ? Math.min(...stops) : after.length));
+}
+
+// Every inline statement of one count ("4 bd", "4-bedroom", "3 or 4 bedrooms").
+// Ranges and alternatives are conflicts; hedged and partial counts are skipped.
+function inlineValues(t, unit) {
+  const N = '\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?';
+  const re = new RegExp(`(?<![\\d,.])(?:(${N})\\s*(?:or|to|–|—|-|/|&|and)\\s*)?(${N})[ \\t]*-?[ \\t]*(?:${unit})\\b`, 'gi');
+  const values = []; const ranges = []; const lines = [];
+  for (const m of t.matchAll(re)) {
+    const lineStart = t.lastIndexOf('\n', m.index) + 1;
+    const lineEnd = t.indexOf('\n', m.index);
+    const line = t.slice(lineStart, lineEnd < 0 ? t.length : lineEnd).trim();
+    // A labelled line ("Bedrooms: 4", "Garage spaces: 2 bedrooms") has its own reader.
+    if (OWN_READER.has(labelledConceptOf(line))) continue;
+    const before = t.slice(lineStart, m.index);
+    const after = t.slice(m.index + m[0].length);
+    if (INLINE_HEDGE.test(before) || PARTIAL_BEFORE.test(before) || PARTIAL_AFTER.test(after)) continue;
+    const num = (v) => Number(String(v).replace(/,/g, ''));
+    if (m[1] !== undefined && num(m[1]) !== num(m[2])) { ranges.push(line); continue; }
+    values.push(String(num(m[2]))); lines.push(line);
+  }
+  return { values, ranges, lines };
+}
+const OWN_READER = new Set(['beds', 'baths', 'fullBaths', 'halfBaths', 'sqft', 'garage', 'garageSpaces', 'parking', 'hoa', 'yearBuilt', 'lotSize', 'stories', 'daysOnMarket']);
+
+/**
+ * The listing fields pasted or shared text states, with what it contradicts.
+ * @returns {{ fields: Record<string,string>, conflicts: Record<string,string[]>,
+ *   address: { status: 'found'|'conflict'|'none', value: string|null, candidates: object[] } }}
+ */
+export function parseListingTextDetailed(text, searchType = null, { urlAddress = null } = {}) {
   const original = text || '';
   const t = listingReadingText(original);
   const out = {};
+  const conflicts = {};
+  const conflict = (field, lines = []) => { conflicts[field] = [...new Set([...(conflicts[field] || []), ...lines.filter(Boolean)])]; delete out[field]; };
   const isRental = normalizeSearchIntent(typeof searchType === 'object' ? searchType?.searchType : searchType) === 'rental';
 
   // Counts and their units must share a line ("4 bd"); a number on one line and
@@ -245,27 +297,66 @@ export function parseListingText(text, searchType = null, { urlAddress = null } 
       || t.match(/\brent\s*[:\-]\s*\$\s?([\d,]{3,7})\b/i);
     if (m) out.price = m[1].replace(/,/g, '');
   } else {
-    m = t.match(/(?:list price|price)\s*[:\-]?\s*\$?\s?([\d,]{4,10})/i);
-    if (!m) m = t.match(/\$\s?([\d,]{4,10})(?!\s*\/\s*mo)/);
+    // A labelled price ("List price: $425,000"), else the first amount that is
+    // a plausible home price and is not an HOA fee, a tax, a payment or a sale.
+    m = t.match(/(?:^|[^a-z])(?:list price|asking price|price)\s*[:\-]?\s*\$?\s?([\d,]{4,10})/im);
+    // "HOA fee price: $1,250" names another amount.
+    if (m && /\b(?:hoa|per|fee|dues)\b/i.test(t.slice(t.lastIndexOf('\n', m.index) + 1, m.index + 1))) m = null;
     if (m) out.price = m[1].replace(/,/g, '');
-    m = t.match(/\$\s?([\d,]{3,7})\s*\/\s*mo/i) || t.match(/(?:est\.?\s*(?:payment|monthly)|monthly payment)\s*[:\-]?\s*\$?\s?([\d,]{3,7})/i);
-    if (m) out.estMonthly = m[1].replace(/,/g, '');
+    else {
+      for (const a of t.matchAll(/\$\s?([\d,]{4,10})(?![\d,]*\s*\/\s*mo)/g)) {
+        const amount = Number(a[1].replace(/,/g, ''));
+        if (!(amount >= 10000)) continue;
+        if (NOT_PRICE.test(clauseAt(t, a.index, a[0].length))) continue;
+        out.price = String(amount); break;
+      }
+    }
+    for (const p of [...t.matchAll(/\$\s?([\d,]{3,7})\s*\/\s*mo/gi), ...t.matchAll(/(?:est\.?\s*(?:payment|monthly)|monthly payment)\s*[:\-]?\s*\$?\s?([\d,]{3,7})/gi)]) {
+      if (/\b(?:hoa|association|dues|rent|tax(?:es)?|insurance|fee)\b/i.test(clauseAt(t, p.index, p[0].length))) continue;
+      out.estMonthly = p[1].replace(/,/g, ''); break;
+    }
   }
 
-  m = t.match(/(\d+(?:\.\d+)?)[ \t]*(?:bed(?:room)?s?|bd|br)\b/i);
-  if (m) out.beds = m[1];
-
-  m = t.match(/(\d+(?:\.\d+)?)[ \t]*(?:bath(?:room)?s?|ba)\b/i);
-  if (m) out.baths = m[1];
-
-  m = t.match(/([\d,]{3,6})[ \t]*(?:sq\.?\s?ft|sqft|square feet|square foot)/i);
-  if (m) out.sqft = m[1].replace(/,/g, '');
-
+  // One field, many inline statements: one distinct value is the fact; two
+  // are a contradiction ("3 bd" in the header, "4 bedroom home" below).
+  const counted = (field, unit, { prefer = null, keep = (v) => v } = {}) => {
+    const { values, ranges, lines } = inlineValues(t, unit);
+    if (ranges.length) { conflict(field, ranges); return; }
+    const distinct = [...new Set(values.map(Number))];
+    if (!distinct.length) return;
+    if (distinct.length === 1) { out[field] = keep(values[0]); return; }
+    const chosen = prefer && prefer(distinct);
+    if (chosen !== null && chosen !== undefined) { out[field] = keep(String(chosen)); return; }
+    conflict(field, lines);
+  };
+  counted('beds', 'bed(?:room)?s?|bds?|br');
+  // "3 ba" in a header and "2.5 baths" below are one home counted two ways
+  // (portals round a half bath up); any other pair is a contradiction.
+  counted('baths', '(?:full\\s+|half\\s+)?bath(?:room)?s?|bas?', {
+    prefer: (d) => (d.length === 2 && Math.ceil(Math.min(...d)) === Math.max(...d) && !Number.isInteger(Math.min(...d)) ? Math.min(...d) : null),
+  });
+  // Full / half inline ("2 full baths") are parts, not totals.
+  if (/\b\d+\s*(?:full|half)\s+bath/i.test(t)) {
+    const parts = inlineValues(t, '(?:full|half)\\s+bath(?:room)?s?');
+    if (parts.values.length && out.baths !== undefined) {
+      const totals = inlineValues(t, 'bath(?:room)?s?|bas?').lines.filter((l) => !/\b(?:full|half)\s+bath/i.test(l));
+      if (!totals.length) delete out.baths;
+    }
+  }
+  {
+    const lot = /\blot\b|\bland\b|\bacre/i;
+    const sq = inlineValues(t, 'sq\\.?\\s?ft|sqft|square feet|square foot');
+    const keep = sq.lines.map((line, i) => [line, sq.values[i]]).filter(([line]) => !lot.test(line));
+    const distinct = [...new Set(keep.map(([, v]) => Number(String(v).replace(/,/g, ''))))];
+    if (sq.ranges.some((l) => !lot.test(l))) conflict('sqft', sq.ranges);
+    else if (distinct.length === 1) out.sqft = String(distinct[0]);
+    else if (distinct.length > 1) conflict('sqft', keep.map(([l]) => l));
+  }
   m = t.match(/([\d.,]+\s*acres?)\b/i) || t.match(/lot(?:\s*size)?\s*[:\-]?\s*([\d.,]+\s*(?:acres?|sq\.?\s?ft))/i);
   if (m) out.lotSize = m[1].trim();
 
-  m = t.match(/(\d+)\s*(?:-|\s)?car\s*garage/i) || t.match(/garage\s*[:\-]?\s*(\d+)/i);
-  if (m) out.garageSpaces = m[1];
+  m = t.match(/(\d+)\s*(?:-|\s)?car\s*garage/i) || t.match(/garage\s*[:\-]?\s*(\d+)(?!\s*(?:bed|bath|bd|ba|br)\w*)\b/i);
+  if (m && !NUMBER_ALTERNATIVES_INLINE.test(t.slice(Math.max(0, m.index - 6), m.index + m[0].length))) out.garageSpaces = m[1];
 
   m = t.match(/(?:built\s*(?:in)?|year built)\s*[:\-]?\s*((?:19|20)\d{2})/i);
   if (m) out.yearBuilt = m[1];
@@ -286,39 +377,93 @@ export function parseListingText(text, searchType = null, { urlAddress = null } 
   // A labelled value fills a field the inline readers left empty; a labelled
   // value that disagrees with the inline one leaves the field Unknown.
   const labeled = labeledListingFields(t);
+  for (const field of labeled.conflicts) conflict(field, labeled.conflictEvidence[field]);
   for (const [field, value] of Object.entries(labeled.fields)) {
+    if (conflicts[field]) continue;
     if (out[field] === undefined) { out[field] = value; continue; }
     if (field === 'baths' && Number(out.baths) !== Number(value)) {
-      // Portals often count a half bath as a whole one ("3 ba" for 2 full + 1
-      // half). Full and half counts stated separately are exact; a labelled
-      // total that only rounds the inline count up agrees with it.
-      if (labeled.bathsExact) out.baths = value;
-      else if (Math.ceil(Number(out.baths)) !== Number(value)) delete out.baths;
+      // Portals count a half bath as a whole one ("3 ba" for 2 full + 1 half).
+      // Full and half counts stated separately are exact, and the header must
+      // be that exact count or full + half; "8 ba" against 2 full + 1 half is
+      // a contradiction. A labelled total that only rounds the inline count
+      // up agrees with it.
+      const { full, half } = labeled.bathParts;
+      const inline = Number(out.baths);
+      if (labeled.bathsExact) {
+        if (inline === Number(value) || inline === (full || 0) + (half || 0)) out.baths = value;
+        else conflict('baths', [labeled.evidence.baths, ...inlineValues(t, 'bath(?:room)?s?|bas?').lines]);
+      } else if (Math.ceil(inline) !== Number(value)) conflict('baths', [labeled.evidence.baths, ...inlineValues(t, 'bath(?:room)?s?|bas?').lines]);
       continue;
     }
-    if (String(out[field]).toLowerCase() !== String(value).toLowerCase() && Number(out[field]) !== Number(value)) delete out[field];
+    if (String(out[field]).toLowerCase() !== String(value).toLowerCase() && Number(out[field]) !== Number(value)) {
+      conflict(field, [labeled.evidence[field]]);
+    }
   }
-  for (const field of labeled.conflicts) delete out[field];
 
   // A street address only: a street number, a name and a street suffix or a
-  // "City, ST 12345" tail. Stats lines ("4 bd 2.5 ba 2,140 sqft") never count,
-  // and two different addresses leave the address for the buyer.
-  const linkAddress = urlAddress || (normalizeListingText(original).match(/https?:\/\/\S+/g) || [])
-    .map((u) => extractAddressFromListingUrl(u.replace(/[),.]+$/, ''))?.address).find(Boolean) || null;
-  const address = findListingAddress(t, { urlAddress: linkAddress });
+  // "City, ST 12345" tail. Stats lines ("4 bd 2.5 ba 2,140 sqft") never count.
+  // Two different addresses, or a readable listing link that names another
+  // property, leave the address for the buyer and are reported.
+  const links = listingLinks(original);
+  const linkAddresses = [...new Set(links.map((u) => extractAddressFromListingUrl(u)?.address).filter(Boolean))];
+  const linkAddress = urlAddress || linkAddresses[0] || null;
+  let address = findListingAddress(original, { urlAddress: linkAddress });
+  if (address.status !== 'conflict' && linkAddresses.length > 1
+    && linkAddresses.some((a) => !sameListedAddress(a, linkAddresses[0]))) {
+    address = { status: 'conflict', value: null, candidates: [...address.candidates, ...linkAddresses.map((value) => ({ value, score: 0, source: 'link' }))] };
+  }
+  if (urlAddress && linkAddresses.some((a) => !sameListedAddress(a, urlAddress)) && address.status !== 'conflict') {
+    address = { status: 'conflict', value: null, candidates: [...address.candidates, ...linkAddresses.map((value) => ({ value, score: 0, source: 'link' }))] };
+  }
   if (address.status === 'found') out.address = address.value;
+  if (address.status === 'conflict') conflicts.address = address.candidates.map((c) => c.value);
 
-  // A link in the text can be the listing's own page. An image link never
-  // becomes the home's photo: listing photos belong to the listing site, and
-  // FLH never fetches, copies or hotlinks them. A photo is only ever one the
-  // buyer uploads or deliberately enters. Image links are also never taken as
-  // the listing URL.
-  const urls = normalizeListingText(original).match(/https?:\/\/\S+/g) || [];
-  const isImage = (u) => /\.(jpg|jpeg|png|webp|avif|gif|heic)(\?|#|$)/i.test(u.replace(/[),.]+$/, ''));
-  const otherUrl = urls.find((u) => !isImage(u));
-  if (otherUrl) out.listingUrl = otherUrl.replace(/[),.]+$/, '');
+  // A link in this home's part of the text can be the listing's own page; a
+  // link in another home's card, a history table or an agent's block never
+  // is. An image link never becomes the home's photo: listing photos belong
+  // to the listing site, and FLH never fetches, copies or hotlinks them. A
+  // photo is only ever one the buyer uploads or deliberately enters. Image
+  // links are also never taken as the listing URL. When the text names more
+  // than one property, no link is taken.
+  const isImage = (u) => /\.(jpg|jpeg|png|webp|avif|gif|heic)(\?|#|$)/i.test(u);
+  const otherUrl = links.find((u) => !isImage(u));
+  if (otherUrl && address.status !== 'conflict') out.listingUrl = otherUrl;
 
-  return out;
+  return { fields: out, conflicts, address };
+}
+const NUMBER_ALTERNATIVES_INLINE = /\d\s*(?:or|to|–|—|\/)\s*\d+\s*(?:-|\s)?car/i;
+
+export function parseListingText(text, searchType = null, options = {}) {
+  return parseListingTextDetailed(text, searchType, options).fields;
+}
+
+/**
+ * Which property pasted or shared text is about, before anything is read from
+ * it into a draft: 'found' (one address), 'link' (only a readable listing link
+ * names it), 'conflict' (the text, or its text and its link, name more than
+ * one property) or 'none'.
+ */
+export function listingTextIdentity(text) {
+  const { address } = parseListingTextDetailed(text);
+  if (address.status === 'found') return { status: 'found', address: address.value };
+  if (address.status === 'conflict') return { status: 'conflict', address: null, candidates: address.candidates.map((c) => c.value) };
+  const link = listingLinks(text).map((u) => extractAddressFromListingUrl(u)?.address).find(Boolean);
+  if (link) return { status: 'link', address: link };
+  return { status: 'none', address: null };
+}
+
+/**
+ * Whether pasted text may fill the draft for draftAddress: 'fits' when the
+ * draft has no property yet, the text names none, or both are the same
+ * property; 'other' when the text is about another home; 'conflict' when the
+ * text names more than one.
+ */
+export function pastedTextFits(draftAddress, identity) {
+  if (!identity || identity.status === 'none') return 'fits';
+  if (identity.status === 'conflict') return 'conflict';
+  const draft = String(draftAddress || '').trim();
+  if (!draft) return 'fits';
+  return sameListedAddress(draft, identity.address) ? 'fits' : 'other';
 }
 
 // Rental facts stored on the shared home (one answer per property, visible to

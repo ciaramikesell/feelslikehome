@@ -54,10 +54,11 @@ const outDir = resolve(outArg);
 mkdirSync(outDir, { recursive: true });
 const IGNORED_CONSOLE = /Download the React DevTools|favicon|maps\.googleapis|Google Maps|places|Failed to load resource/i;
 // [label, device, A, B, A-with-photo, B2, slow A, B3, A4, failing B, slow A5, B5, [apartment A, its new address, A', its new address],
-//  [slow link A7, B7, slow pasted A8, B8, step 8's answer, unread-link address 9], [pasted A10, B10, pasted A11, B11]]
+//  [slow link A7, B7, slow pasted A8, B8, step 8's answer, unread-link address 9], [pasted A10, B10, pasted A11, B11],
+//  [#224 review: draft A12, other home's text 12 (never saved), pasted A13, the other home its link names 13 (never saved)]]
 const VIEWPORTS = [
-  ['desktop-1440', { viewport: { width: 1440, height: 900 } }, 51613, 51701, 51614, 51703, 51711, 51722, 51616, 51721, 51713, 51705, [51630, 51631, 51632, 51633], [51719, 51702, 51726, 51706, 'remove', 51710], [51615, 51718, 51619, 51714]],
-  ['iphone-390', devices['iPhone 13'], 51618, 51707, 51620, 51709, 51715, 51724, 51622, 51721, 51717, 51725, [51634, 51635, 51636, 51637], [51723, 51704, 51729, 51708, 'keep', 51712], [51617, 51720, 51621, 51716]],
+  ['desktop-1440', { viewport: { width: 1440, height: 900 } }, 51613, 51701, 51614, 51703, 51711, 51722, 51616, 51721, 51713, 51705, [51630, 51631, 51632, 51633], [51719, 51702, 51726, 51706, 'remove', 51710], [51615, 51718, 51619, 51714], [51623, 51798, 51700, 51799]],
+  ['iphone-390', devices['iPhone 13'], 51618, 51707, 51620, 51709, 51715, 51724, 51622, 51721, 51717, 51725, [51634, 51635, 51636, 51637], [51723, 51704, 51729, 51708, 'keep', 51712], [51617, 51720, 51621, 51716], [51624, 51797, 51727, 51796]],
 ];
 const zillow = (number) => `https://www.zillow.com/homedetails/${number}-Sass-Rd-New-Baltimore-MI-48047/${number}0_zpid/`;
 // A's listing text: it says 4 beds where A's record says 5.
@@ -165,7 +166,7 @@ async function run() {
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
   psql(CLEANUP);
   // QA_ONLY=iphone-390 runs one viewport.
-  for (const [label, device, A, B, AP, B2, SLOW, B3, A4, FAIL, SLOW5, B5, [APT, APT_B, APT2, APT2_B], [LINK_A, LINK_B, PASTE_A, PASTE_B, ANSWER, UNREAD], [TEXT_A10, TEXT_B10, TEXT_A11, FIND_B11]] of VIEWPORTS.filter(([name]) => !process.env.QA_ONLY || name === process.env.QA_ONLY)) {
+  for (const [label, device, A, B, AP, B2, SLOW, B3, A4, FAIL, SLOW5, B5, [APT, APT_B, APT2, APT2_B], [LINK_A, LINK_B, PASTE_A, PASTE_B, ANSWER, UNREAD], [TEXT_A10, TEXT_B10, TEXT_A11, FIND_B11], [DRAFT12, OTHER12, TEXT_A13, LINK13]] of VIEWPORTS.filter(([name]) => !process.env.QA_ONLY || name === process.env.QA_ONLY)) {
     const owner = await signedIn(browser, 'owner', device);
     const open = () => [owner];
 
@@ -500,6 +501,55 @@ async function run() {
       assert(!/wet bar/i.test(JSON.stringify(row.listing_import)), 'no evidence from A’s text');
       if (switchAnswer === 'Bring them along') assert(row.photo_url && row.photo_url.includes('/storage/'), `the buyer’s photo came along: ${row.photo_url}`);
       assert(rowsAt(TEXT_A11).length === 0, 'A not saved');
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+    }, open);
+
+    await step(`[${label}] 12. A’s text pasted, then another home’s text pasted into A’s draft: refused and named; Save → A’s own facts only`, async () => {
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await pasteFirst(owner, linkedText(DRAFT12));
+      assert(await owner.locator('#found-home-address').inputValue() === addr(DRAFT12), 'A’s address');
+      const box = owner.locator('#flh-listing-paste-text');
+      await box.fill(`${addr(OTHER12)}\n${zillow(OTHER12)}\n3 bd 1 ba 1,240 sqft. In-ground pool. Built in 1993.`);
+      await owner.locator('.flh-listing-paste').getByRole('button', { name: /Fill in details/ }).click();
+      const status = owner.locator('.flh-listing-paste-status');
+      await status.waitFor({ timeout: 10000 });
+      const copy = await status.innerText();
+      assert(copy.includes(`These listing details are for ${addr(OTHER12)}, not ${addr(DRAFT12)}. Nothing was filled in.`), `refused: ${copy}`);
+      assert(await owner.locator('#found-home-address').inputValue() === addr(DRAFT12), 'the draft keeps A’s address');
+      assert(await box.inputValue() !== '', 'the text stays for the buyer to fix');
+      await shot(owner, `${label}-12-other-home-text-refused`);
+      await save(owner);
+      const [row] = rowsAt(DRAFT12);
+      assert(row && row.beds === '4' && row.baths === '2' && row.sqft === '' && row.year_built === '', `A’s own facts: ${JSON.stringify([row?.beds, row?.baths, row?.sqft, row?.year_built])}`);
+      assert(row.listing_url === zillow(DRAFT12), `A’s own link: ${row.listing_url}`);
+      const snapshot = JSON.stringify(row.listing_import || {});
+      assert(!/pool|1,240|1240|1993/i.test(snapshot) && !snapshot.includes(String(OTHER12)), 'no evidence from the other home’s text');
+      assert(rowsAt(OTHER12).length === 0, 'the other home not saved');
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+    }, open);
+
+    await step(`[${label}] 13. text whose address and listing link name two homes: refused, nothing filled; without the link it fills`, async () => {
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await owner.locator('.hh-manual-fallback summary').click();
+      const box = owner.locator('.hh-manual-fallback textarea');
+      await box.fill(`${addr(TEXT_A13)}\n${zillow(LINK13)}\n${TEXT_A}`);
+      await owner.getByRole('button', { name: /Fill in details/ }).click();
+      const message = owner.locator('.hh-manual-fallback .hh-edit-context');
+      await message.waitFor({ timeout: 10000 });
+      const copy = await message.innerText();
+      assert(copy.includes('This text names more than one property, so nothing was filled in.'), `refused: ${copy}`);
+      assert(await owner.locator('.flh-found-address').count() === 0, 'no draft was made from it');
+      await shot(owner, `${label}-13-two-homes-refused`);
+      await box.fill(`${addr(TEXT_A13)}\n${TEXT_A}`);
+      await owner.getByRole('button', { name: /Fill in details/ }).click();
+      await waitAddressCard(owner);
+      assert(await owner.locator('#found-home-address').inputValue() === addr(TEXT_A13), 'the text’s own address');
+      await save(owner);
+      const [row] = rowsAt(TEXT_A13);
+      assert(row && row.beds === '4' && !row.listing_url, `A13 without the other home’s link: ${JSON.stringify([row?.beds, row?.listing_url])}`);
+      assert(rowsAt(LINK13).length === 0, 'the linked home not saved');
       await owner.getByRole('button', { name: 'Back to My Homes' }).click();
     }, open);
 

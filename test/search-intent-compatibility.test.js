@@ -169,9 +169,10 @@ test('current Match result is search-type independent for the same selected fact
 test('current listing parser behavior remains search-intent agnostic', () => {
   const text = '123 Main St\n$2,200/mo\n3 beds 2 baths\n1,250 sqft\nBuilt in 1998\nhttps://example.com/listing';
   const expected = {
-    // Current parser also captures a truncated purchase price from rent text.
-    // This known Rental behavior is characterized, not fixed, in Pass A.
-    price: '220', estMonthly: '2200', beds: '3', baths: '2', sqft: '1250', yearBuilt: '1998',
+    // A monthly amount is never read as a purchase price: the earlier parser
+    // took a truncated '220' from "$2,200/mo" (characterized in Pass A), and
+    // Extraction v2's price reader skips monthly, rent, HOA and tax amounts.
+    estMonthly: '2200', beds: '3', baths: '2', sqft: '1250', yearBuilt: '1998',
     address: '123 Main St', listingUrl: 'https://example.com/listing',
   };
   for (const _searchType of legacyTypes) assert.deepEqual(parseListingText(text), expected);

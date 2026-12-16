@@ -128,7 +128,8 @@ const GARAGE_COUNT_PATTERNS = [
   // "2-car garage", "two car attached garage", "oversized 2.5 car detached garage"
   new RegExp(`\\b(\\d(?:\\.5)?|one|two|three|four|five|single|double|triple)[ -]car (?:(?:attached|detached|tandem|oversized|heated|insulated|finished|side[ -]entry|rear[ -]entry|tuck[ -]under|built[ -]in) ){0,3}garage\\b`, 'gi'),
   // "Garage spaces: 2", "Garage capacity - 3", "2 garage spaces"
-  /\bgarage (?:spaces?|capacity|stalls?)\s*[:\-–]\s*(\d{1,2})\b(?!\s*(?:x|ft|'|"|feet|by))/gi,
+  // The count stands alone or with a parking word; "2 bedrooms" or "2 or 3" is not a garage size.
+  /\bgarage (?:spaces?|capacity|stalls?)\s*[:\-–]\s*(\d{1,2})(?:[ -]?(?:car|cars|spaces?|stalls?))?\s*(?=$|\n|[.;,)])/gi,
   /\b(\d{1,2}) garage (?:spaces?|stalls?)\b/gi,
   // "Garage: 2" / "Garage: 2 car" — a labelled line, never "garage 24x30"
   /(?:^|\n)\s*garage\s*[:\-–]\s*(\d{1,2})\s*(?:car|cars|spaces?|stalls?)?\s*(?=$|\n|[.;,])/gi,

@@ -26,6 +26,7 @@
 //     is applied (only empty fields) and what is offered for confirmation.
 
 import { STREET_SUFFIXES } from './listingUrl.js';
+import { rentCastAddressMatch } from './rentcast.js';
 
 export const EXTRACTION_VERSION = 2;
 
@@ -166,10 +167,18 @@ function pairLines(items) {
   return out;
 }
 
+// Inside another home's block (similar or nearby homes) a card's own
+// sub-headings ("Facts and features", "Details", "Description") still describe
+// that other home, so they never end the block. Only a heading of another kind
+// (history, schools, agent…) does. Facts after a similar-homes block are left
+// Unknown rather than risk reading another home's.
+const STICKY_INSIDE = { other_homes: new Set(['facts', 'description']) };
+
 export function segmentListingText(text) {
   let kind = 'header';
   return pairLines(normalizedLines(text)).map(({ line }) => {
     const heading = headingKind(line);
+    if (heading && STICKY_INSIDE[kind]?.has(heading)) return { line, kind, heading: true };
     if (heading) { kind = heading; return { line, kind, heading: true }; }
     if (ESTIMATE_LINE.test(line)) return { line, kind: 'estimate', heading: false };
     if (HISTORY_LINE.test(line)) return { line, kind: 'history', heading: false };
@@ -188,11 +197,31 @@ export function listingReadingText(text) {
  * FLH knows, only the value is prose: the label word ("Fireplace: Hardwood
  * floors") is never a mention of the feature. The labelled-facts reader alone
  * decides what a labelled value means. */
+// Labels whose values the labelled readers interpret in full (negation,
+// sharing, alternatives, hedges): their values are not read again as prose,
+// where "Not fully fenced" or "Shared, in building basement" would read as a
+// fenced yard or a basement.
+const LABEL_ONLY = new Set(['fireplace', 'pool', 'basement', 'cooling', 'heating', 'laundry', 'garage', 'garageSpaces', 'parking', 'fencing', 'patio', 'primaryBedroom', 'hoa', 'beds', 'baths', 'fullBaths', 'halfBaths', 'sqft', 'yearBuilt', 'lotSize', 'stories', 'daysOnMarket', 'status', 'address']);
 export function proseReadingText(text) {
   return listingReadingText(text).split('\n').map((line) => {
     const m = line.match(LABELLED_LINE);
-    return m && LABEL_INDEX.has(labelKey(m[1])) ? m[2].trim() : line;
-  }).join('\n');
+    const concept = m && LABEL_INDEX.get(labelKey(m[1]));
+    if (!concept) return line;
+    return LABEL_ONLY.has(concept) ? '' : m[2].trim();
+  }).filter(Boolean).join('\n');
+}
+
+/** The labelled concept a "Label: Value" line states, or null. */
+export function labelledConceptOf(line) {
+  const m = String(line || '').match(LABELLED_LINE);
+  return m ? LABEL_INDEX.get(labelKey(m[1])) || null : null;
+}
+
+/** Links in the lines that describe this home: never one from another home's
+ * card, a history table or an agent's or brokerage's block. */
+export function listingLinks(text) {
+  return segmentListingText(text).filter((item) => !SET_ASIDE.has(item.kind))
+    .flatMap((item) => item.line.match(/https?:\/\/\S+/g) || []).map((url) => url.replace(/[),.]+$/, ''));
 }
 
 /** Which kinds of material were set aside, with line counts only (no content). */
@@ -225,9 +254,18 @@ function hasSuffix(rest) {
   return words.slice(1).some((word) => SUFFIXES.has(word.toLowerCase().replace(/\.$/, '')));
 }
 
-function addressKey(value) {
-  const m = String(value).toLowerCase().match(/^(\d{1,6}[a-z]?(?:-\d{1,5})?)\s+((?:[nsew]\.?|north|south|east|west)\s+)?([a-z0-9]+)/);
-  return m ? `${m[1]} ${m[3]}` : String(value).toLowerCase();
+/**
+ * Whether two addresses stated in or with a listing can be the same property:
+ * the same house number and street, and every other part that both state
+ * (street suffix, direction, unit, city, state, ZIP) agreeing once normalised
+ * (Street = St, North = N). A part only one of them states is tolerated, so
+ * "12 Main St" and "12 Main Street, Springfield, IL 62701" are one property,
+ * while two units, directions, suffixes, cities or ZIPs never are. This is
+ * #211's tolerant comparison (rentCastAddressMatch); its strict key
+ * (propertyAddressKey) stays the rule for recognising a saved home.
+ */
+export function sameListedAddress(a, b) {
+  return rentCastAddressMatch(String(a || ''), String(b || '')) === 'match';
 }
 
 function streetPart(value) {
@@ -272,19 +310,19 @@ export function findListingAddress(text, { urlAddress = null } = {}) {
     }
     found.push({ value, score });
   });
-  // One entry per address; the fullest wording wins.
-  const byKey = new Map();
+  // One entry per property: wordings that can be the same property (every
+  // part both state agrees) are one, and the fullest wording stands for it.
+  const groups = [];
   for (const item of found) {
-    const key = addressKey(item.value);
-    const existing = byKey.get(key);
-    if (!existing || item.score > existing.score || (item.score === existing.score && item.value.length > existing.value.length)) byKey.set(key, item);
+    const group = groups.find((members) => members.every((member) => sameListedAddress(member.value, item.value)));
+    if (group) group.push(item); else groups.push([item]);
   }
-  const candidates = [...byKey.values()].sort((a, b) => b.score - a.score);
+  const candidates = groups.map((members) => members.reduce((best, item) => (item.score > best.score
+    || (item.score === best.score && item.value.length > best.value.length) ? item : best))).sort((a, b) => b.score - a.score);
   if (!candidates.length) return { status: 'none', value: null, candidates };
-  if (urlAddress) {
-    const agreeing = candidates.find((item) => addressKey(item.value) === addressKey(urlAddress));
-    if (agreeing && candidates.length === 1) return { status: 'found', value: agreeing.value, candidates };
-    if (agreeing) return { status: 'conflict', value: null, candidates };
+  // A readable listing link names a property too: the text must agree with it.
+  if (urlAddress && !candidates.some((item) => sameListedAddress(item.value, urlAddress))) {
+    return { status: 'conflict', value: null, candidates: [...candidates, { value: urlAddress, score: 0, source: 'link' }] };
   }
   if (candidates.length > 1) return { status: 'conflict', value: null, candidates };
   return { status: 'found', value: candidates[0].value, candidates };
@@ -341,6 +379,13 @@ const YES_VALUE = /^(?:yes|y|true)$/i;
 // working. Any of it in the value leaves the label Unknown.
 const UNCERTAIN_VALUE = /\b(?:possible|possibly|potential(?:ly)?|could|may|might|option(?:al)?|planned|proposed|future|room for|space for|ready for|tbd|to be determined|unknown|see (?:remarks|description|agent)|call|verify|buyer to verify|unverified|approx(?:imately)?|est(?:imated)?|reportedly|per (?:seller|owner)|as[ -]is|decorative|non[ -]?functional|inoperable|not working|non[ -]?working|former(?:ly)?|previously|removed|filled[ -]in|stubbed|rough(?:ed)?[ -]in|plumbed for|hook[ -]?ups? only|converted|conversion|virtual(?:ly)? staged)\b|\?/i;
 const SHARED_VALUE = /\b(?:community|association|shared|common|clubhouse|hoa|complex|building|neighborhood|subdivision|resident)\b/i;
+// "Not fully fenced", "not completely finished": partly, which says neither Yes nor No.
+const PARTIAL_VALUE = /\b(?:not|isn'?t)\s+(?:fully|completely|entirely|all)\b|\bnot (?:functional|operational|in use)\b/i;
+// A value that is itself a negation ("Not central", "No central air", "Without basement").
+const NEGATED_PART = /^(?:no|not|non|none|without|never)\b/i;
+// Two values offered as alternatives: "3 or 4", "3–4", "3 to 4", "Main or upper".
+const NUMBER_ALTERNATIVES = /\d(?:[\d,.]*)\s*(?:or|to|–|—|-|\/|&|and)\s*\d/i;
+const WORD_ALTERNATIVES = /\b(?:or|and\/or|either)\b/i;
 
 function splitValues(value) {
   return value.split(/\s*(?:,|;|\s\/\s|\s\|\s)\s*/).map((part) => part.trim()).filter(Boolean);
@@ -375,10 +420,16 @@ export function readLabeledFacts(text) {
     if (!concept) continue;
     const value = m[2].trim();
     if (!value) continue;
+    const values = splitValues(value);
+    const partial = PARTIAL_VALUE.test(value);
     out.push({
-      concept, label: m[1].trim(), value, values: splitValues(value),
-      negative: NEGATIVE_VALUE.test(value.replace(/[.\s]+$/, '')),
-      uncertain: UNCERTAIN_VALUE.test(value),
+      concept, label: m[1].trim(), value, values,
+      // The parts that state something, and the parts that deny it ("Window units, no central").
+      positive: values.filter((part) => !NEGATED_PART.test(part)),
+      negated: values.filter((part) => NEGATED_PART.test(part)),
+      negative: !partial && (NEGATIVE_VALUE.test(value.replace(/[.\s]+$/, '')) || values.every((part) => NEGATED_PART.test(part))),
+      uncertain: partial || UNCERTAIN_VALUE.test(value),
+      alternatives: NUMBER_ALTERNATIVES.test(value) || WORD_ALTERNATIVES.test(value),
       shared: SHARED_VALUE.test(value),
       line: item.line.length > 200 ? `${item.line.slice(0, 197)}…` : item.line,
     });
@@ -402,36 +453,58 @@ function propertyTypeOf(value) {
   return found ? found[1] : null;
 }
 
+// What a count label's value may look like: the number alone, or with its own
+// unit. "2-car garage" under "Bedrooms" (an OCR'd table read out of order) is
+// another fact, never a bedroom count.
+const COUNT_VALUE = {
+  beds: /^(\d{1,2})\s*(?:bed(?:room)?s?|bds?|br)?$/i,
+  baths: /^(\d{1,2}(?:\.\d{1,2})?)\s*(?:total\s+)?(?:bath(?:room)?s?|bas?)?$/i,
+  fullBaths: /^(\d{1,2})\s*(?:full\s+)?(?:bath(?:room)?s?|bas?)?$/i,
+  halfBaths: /^(\d{1,2})\s*(?:half\s+|partial\s+)?(?:bath(?:room)?s?|bas?)?$/i,
+};
+const countValue = (concept, value) => {
+  const m = String(value).replace(/[.\s]+$/, '').trim().match(COUNT_VALUE[concept]);
+  return m ? Number(m[1]) : null;
+};
+
 /**
  * Listing fields stated on labelled lines: the same fields pasted text already
  * fills (beds, baths, sqft, year built, lot size, property type, days on market).
- * Hedged or uncertain values are left out. When a label appears twice with two
- * values, that field is left out.
- * @returns {{ fields: Record<string, string>, evidence: Record<string, string>, conflicts: string[], bathsExact: boolean }}
+ * Hedged or uncertain values are left out. A value that offers alternatives
+ * ("3 or 4", "3–4"), a label stated twice with two values, and bathroom
+ * totals that disagree with full and half counts are conflicts: the field is
+ * left out and named in `conflicts`, with the lines in `conflictEvidence`.
+ * @returns {{ fields: Record<string, string>, evidence: Record<string, string>, conflicts: string[],
+ *   conflictEvidence: Record<string, string[]>, bathsExact: boolean, bathParts: { full: number|null, half: number|null } }}
  */
 export function labeledListingFields(text) {
   const facts = readLabeledFacts(text);
   const seen = new Map();
-  const conflicts = new Set();
+  const conflicts = new Map();
+  const conflict = (field, ...lines) => conflicts.set(field, [...new Set([...(conflicts.get(field) || []), ...lines.filter(Boolean)])]);
   const put = (field, value, line) => {
     if (value === null || value === undefined || value === '') return;
     const v = String(value);
-    if (seen.has(field) && seen.get(field).value !== v) { conflicts.add(field); return; }
+    if (seen.has(field) && Number(seen.get(field).value) !== Number(v) && seen.get(field).value !== v) { conflict(field, seen.get(field).line, line); return; }
     if (!seen.has(field)) seen.set(field, { value: v, line });
   };
-  let full = null; let half = null; let fullLine = ''; let halfLine = '';
+  const fulls = new Map(); const halves = new Map();
+  const NUMERIC = new Set(['beds', 'baths', 'fullBaths', 'halfBaths', 'sqft', 'yearBuilt', 'lotSize', 'daysOnMarket']);
+  const FIELD = { baths: 'baths', fullBaths: 'baths', halfBaths: 'baths' };
   for (const fact of facts) {
     if (fact.uncertain) continue;
+    // "3 or 4", "1,800–2,000 sqft": two values offered, neither is the fact.
+    if (NUMERIC.has(fact.concept) && NUMBER_ALTERNATIVES.test(fact.value)) { conflict(FIELD[fact.concept] || fact.concept, fact.line); continue; }
     if (fact.negative) {
-      if (fact.concept === 'halfBaths') { half = 0; halfLine = fact.line; }
+      if (fact.concept === 'halfBaths') halves.set(0, fact.line);
       continue;
     }
     const n = firstNumber(fact.value);
     switch (fact.concept) {
-      case 'beds': if (n !== null && n > 0 && n < 50 && Number.isInteger(n)) put('beds', n, fact.line); break;
-      case 'baths': if (n !== null && n > 0 && n < 50) put('bathsTotal', n, fact.line); break;
-      case 'fullBaths': if (n !== null && n >= 0 && n < 50) { full = n; fullLine = fact.line; } break;
-      case 'halfBaths': if (n !== null && n >= 0 && n < 50) { half = n; halfLine = fact.line; } break;
+      case 'beds': { const c = countValue('beds', fact.value); if (c !== null && c > 0 && c < 50) put('beds', c, fact.line); break; }
+      case 'baths': { const c = countValue('baths', fact.value); if (c !== null && c > 0 && c < 50) put('bathsTotal', c, fact.line); break; }
+      case 'fullBaths': { const c = countValue('fullBaths', fact.value); if (c !== null && c < 50) fulls.set(c, fact.line); break; }
+      case 'halfBaths': { const c = countValue('halfBaths', fact.value); if (c !== null && c < 50) halves.set(c, fact.line); break; }
       case 'sqft': if (n !== null && n >= 100 && n < 100000 && /\b(?:sq\.?\s?ft|sqft|square|sf)\b|^\s*[\d,]+\s*$/i.test(fact.value)) put('sqft', Math.round(n), fact.line); break;
       case 'yearBuilt': if (n !== null && n >= 1700 && n <= 2100 && Number.isInteger(n)) put('yearBuilt', n, fact.line); break;
       case 'lotSize': {
@@ -444,18 +517,23 @@ export function labeledListingFields(text) {
       default: break;
     }
   }
+  // Full or half counts stated twice, differently: the bathroom count is unknowable.
+  if (fulls.size > 1) conflict('baths', ...fulls.values());
+  if (halves.size > 1) conflict('baths', ...halves.values());
+  const full = fulls.size === 1 ? [...fulls.keys()][0] : null;
+  const half = halves.size === 1 ? [...halves.keys()][0] : null;
+  const fullLine = full !== null ? fulls.get(full) : ''; const halfLine = half !== null ? halves.get(half) : '';
   // Full and half bathrooms stated separately give the exact count (2 full + 1
-  // half = 2.5), which is FLH's convention. A total that portals count as
-  // "3" for the same home agrees with it.
-  if (full !== null && full > 0) {
-    const exact = full + (half || 0) * 0.5;
-    put('baths', exact, half !== null ? `${fullLine} · ${halfLine}` : fullLine);
-  }
+  // half = 2.5), which is FLH's convention. A total that portals count as "3"
+  // for the same home (full + half) agrees with it; any other total conflicts.
+  const exactKnown = !conflicts.has('baths') && full !== null && full > 0;
+  if (exactKnown) put('baths', full + (half || 0) * 0.5, half !== null ? `${fullLine} · ${halfLine}` : fullLine);
   const total = seen.get('bathsTotal');
+  if (conflicts.has('bathsTotal')) { conflict('baths', ...conflicts.get('bathsTotal')); conflicts.delete('bathsTotal'); }
   if (total) {
     const baths = seen.get('baths');
     if (!baths) seen.set('baths', total);
-    else if (Number(total.value) !== Number(baths.value) && Number(total.value) !== full + (half || 0)) conflicts.add('baths');
+    else if (Number(total.value) !== Number(baths.value) && Number(total.value) !== full + (half || 0)) conflict('baths', total.line, baths.line);
     seen.delete('bathsTotal');
   }
   const fields = {}; const evidence = {};
@@ -464,7 +542,10 @@ export function labeledListingFields(text) {
     fields[field] = value; evidence[field] = line;
   }
   // bathsExact: the count came from full and half bathrooms stated separately.
-  return { fields, evidence, conflicts: [...conflicts], bathsExact: full !== null && full > 0 && fields.baths !== undefined };
+  return {
+    fields, evidence, conflicts: [...conflicts.keys()], conflictEvidence: Object.fromEntries(conflicts),
+    bathsExact: exactKnown && fields.baths !== undefined, bathParts: { full, half },
+  };
 }
 
 /* ---------------- Facts list → feature evidence (listingTextAnswers) ---------------- */
@@ -474,17 +555,37 @@ export function labeledListingFields(text) {
 
 const has = (values, pattern) => values.some((value) => pattern.test(value));
 
+// Main and upper (or a main-level and a lower-level spot) offered as
+// alternatives: "Main or upper" says neither.
+const MAIN_LEVEL = /\b(?:main|first|1st|entry|ground)\b/i;
+const UPPER_LEVEL = /\b(?:upper|second|2nd|upstairs)\b/i;
+function levelOf(value) {
+  const main = MAIN_LEVEL.test(value); const upper = UPPER_LEVEL.test(value);
+  if (main === upper || WORD_ALTERNATIVES.test(value)) return null;
+  return main ? 'main' : 'upper';
+}
+// A fireplace count: the number alone or with its own noun ("2", "2 fireplaces").
+const FIREPLACE_COUNT = /^(\d{1,2}|one|two|three|four|five)(?:\s+(?:fireplaces?|wood[ -]burning|gas))?$/i;
+// "Central" about air, not "central heat" or "central vacuum".
+const CENTRAL_AIR = /\bcentral(?!\s+(?:heat(?:ing)?|vac(?:uum)?|boiler|furnace))\b/i;
+
 function featureReadings(fact) {
   const out = [];
   const yes = (concept) => out.push({ concept, answer: 'yes' });
   const no = (concept) => out.push({ concept, answer: 'no' });
-  const { values, value } = fact;
+  const { value } = fact;
+  // Only the parts that state something count as a Yes ("Window units, no central").
+  const values = fact.positive;
+  // A denied part ("no central") is a No only when nothing else says Yes.
+  const denies = (pattern) => fact.negated.some((part) => pattern.test(part));
   if (fact.uncertain) return out;
   switch (fact.concept) {
     case 'fireplace': {
+      if (fact.shared) break; // "In clubhouse": not this home's.
       if (fact.negative) { no('fireplace'); break; }
       if (/\boutdoor\b/i.test(value) && !/\b(?:living|family|great|den|bedroom|gas|wood|insert|electric|indoor)\b/i.test(value)) break;
-      if (YES_VALUE.test(value) || (countOf(value) || 0) >= 1 || has(values, /\b(?:gas|wood|electric|insert|living room|family room|great room|den|masonry|stone|brick)\b/i)) yes('fireplace');
+      const count = FIREPLACE_COUNT.test(value.replace(/[.\s]+$/, '').trim()) ? countOf(value) : null;
+      if (YES_VALUE.test(value) || (count || 0) >= 1 || has(values, /\b(?:gas|wood|electric|insert|living room|family room|great room|den|masonry|stone|brick)\b/i)) yes('fireplace');
       break;
     }
     case 'pool': {
@@ -495,6 +596,7 @@ function featureReadings(fact) {
       break;
     }
     case 'basement': {
+      if (fact.shared) break; // storage in a building's basement
       if (fact.negative) { no('basement'); break; }
       if (has(values, /^crawl ?space$|^slab$/i) && values.length === 1) break;
       const finished = has(values, /(?<!(?:un|partially |partly ))finished\b/i) && !has(values, /\b(?:un|partially |partly )finished\b/i);
@@ -506,15 +608,18 @@ function featureReadings(fact) {
       break;
     }
     case 'cooling': {
+      if (fact.shared) break;
       if (fact.negative) { no('centralAir'); break; }
-      if (has(values, /\bcentral\b/i)) yes('centralAir');
-      else if (values.every((v) => /\bwindow\b/i.test(v))) no('centralAir');
+      if (has(values, CENTRAL_AIR)) yes('centralAir');
+      else if (denies(CENTRAL_AIR) || (values.length && values.every((v) => /\bwindow\b/i.test(v)))) no('centralAir');
       break;
     }
     case 'laundry': {
+      if (fact.shared) break; // a shared or building laundry is not this home's location
       const main = has(values, /\b(?:main|first|1st|entry|ground)[ -]?(?:floor|level)\b/i);
       const upper = has(values, /\b(?:second|2nd|upper)[ -]?(?:floor|level)\b|\bupstairs\b/i);
       const lower = has(values, /\b(?:basement|lower[ -]level)\b/i);
+      if (WORD_ALTERNATIVES.test(value) && (main + upper + lower) > 1) break;
       if (main && !upper && !lower) yes('firstFloorLaundry');
       if (!main && (upper || lower)) no('firstFloorLaundry');
       if (upper && !main && !lower && has(values, /\b(?:second|2nd)[ -]?(?:floor|level)\b/i)) yes('secondFloorLaundry');
@@ -522,6 +627,8 @@ function featureReadings(fact) {
     }
     case 'garage': case 'parking': {
       if (fact.concept === 'garage' && fact.negative) { no('attachedGarage'); break; }
+      if (fact.shared) break; // a community or shared garage
+      if (WORD_ALTERNATIVES.test(value) && has(values, /\battached\b/i) && has(values, /\bdetached\b/i)) break;
       if (has(values, /\battached\b/i) && !has(values, /\bdetached\b/i)) yes('attachedGarage');
       if (fact.concept === 'garage' && /attached garage/i.test(fact.label) && YES_VALUE.test(value)) yes('attachedGarage');
       if (has(values, /\bdriveway\b/i)) yes('driveway');
@@ -533,6 +640,7 @@ function featureReadings(fact) {
       if (fact.shared || has(values, /\b(?:invisible|electric|underground|wireless|partial(?:ly)?|front)\b/i)) break;
       if (has(values, /\bprivacy\b/i)) yes('privacyFence');
       if (YES_VALUE.test(value) || has(values, /\b(?:full|fully|back ?yard|rear|yard|privacy|wood|vinyl|chain[ -]?link|wrought iron|aluminum|metal|fenced)\b/i)) yes('fencedYard');
+      else if (denies(/\bfenc/i)) no('fencedYard');
       break;
     }
     case 'patio': {
@@ -552,8 +660,9 @@ function featureReadings(fact) {
       break;
     }
     case 'primaryBedroom': {
-      if (/\b(?:main|first|1st|entry|ground)\b/i.test(value)) yes('firstFloorPrimary');
-      else if (/\b(?:upper|second|2nd|upstairs)\b/i.test(value)) no('firstFloorPrimary');
+      const level = levelOf(value);
+      if (level === 'main') yes('firstFloorPrimary');
+      else if (level === 'upper') no('firstFloorPrimary');
       break;
     }
     default: break;
@@ -602,9 +711,11 @@ export function labeledHomeFactCandidates(text) {
   const add = (field, value, evidence) => out.push({ field, value, evidence });
   for (const fact of readLabeledFacts(text)) {
     if (fact.uncertain) continue;
-    const { values, line } = fact;
+    const { line } = fact;
+    const values = fact.positive;
     switch (fact.concept) {
       case 'basement': {
+        if (fact.shared) break;
         if (fact.negative) { add('basementCondition', 'none', line); break; }
         if (has(values, /\b(?:partially|partly) finished\b|^partial(?:ly finished)?$/i)) add('basementCondition', 'partially_finished', line);
         else if (has(values, /\bunfinished\b/i)) add('basementCondition', 'unfinished', line);
@@ -613,6 +724,7 @@ export function labeledHomeFactCandidates(text) {
         break;
       }
       case 'laundry': {
+        if (fact.shared) break;
         const spots = new Set();
         if (has(values, /\b(?:main|first|1st|entry|ground)[ -]?(?:floor|level)\b/i)) spots.add('first_floor');
         if (has(values, /\b(?:second|2nd)[ -]?(?:floor|level)\b/i)) spots.add('second_floor');
@@ -623,24 +735,28 @@ export function labeledHomeFactCandidates(text) {
       case 'garage': case 'parking': {
         if (fact.concept === 'garage' && fact.negative) { add('garageSpaces', '0', line); break; }
         if (fact.concept === 'garage' && /^has garage$/i.test(fact.label) && fact.negative) break;
+        if (fact.shared) break;
         const attached = has(values, /\battached\b/i); const detached = has(values, /\bdetached\b/i);
         if (attached && !detached) add('garageType', 'attached', line);
         if (detached && !attached) add('garageType', 'detached', line);
         if (fact.concept === 'garage') {
           const count = countOf(fact.value);
-          if (count && count > 0 && count <= 10 && /\b(?:car|cars|spaces?|stalls?)\b|^\s*\d+\s*$/i.test(fact.value)) add('garageSpaces', String(count), line);
+          if (!fact.alternatives && count && count > 0 && count <= 10 && /\b(?:car|cars|spaces?|stalls?)\b|^\s*\d+\s*$/i.test(fact.value)) add('garageSpaces', String(count), line);
         }
         break;
       }
       case 'garageSpaces': {
         if (fact.negative) { add('garageSpaces', '0', line); break; }
+        // The count alone or with a parking word: "2", "2 car", "Two spaces"; never "2 bedrooms" or "2 or 3".
+        if (fact.alternatives || !/^(?:\d{1,2}|one|two|three|four|five|single|double|triple)(?:[ -](?:car|cars))?(?:\s+(?:car|cars|spaces?|stalls?|garage))?$/i.test(fact.value.replace(/[.\s]+$/, '').trim())) break;
         const count = countOf(fact.value);
         if (count !== null && count > 0 && count <= 10 && Number.isInteger(count)) add('garageSpaces', String(count), line);
         break;
       }
       case 'primaryBedroom': {
-        if (/\b(?:main|first|1st|entry|ground)\b/i.test(fact.value)) add('primaryBedroomLocation', 'Main Floor', line);
-        else if (/\b(?:upper|second|2nd|upstairs)\b/i.test(fact.value)) add('primaryBedroomLocation', 'Upstairs', line);
+        const level = levelOf(fact.value);
+        if (level === 'main') add('primaryBedroomLocation', 'Main Floor', line);
+        else if (level === 'upper') add('primaryBedroomLocation', 'Upstairs', line);
         break;
       }
       default: break;

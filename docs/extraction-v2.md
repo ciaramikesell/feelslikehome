@@ -55,6 +55,30 @@ Trade-off: a one-word bullet item that is only a label (`• Deck`, `• Firepla
 - No new path writes a buyer answer or a Home Fact. Labelled facts reach the buyer through the existing suggestion flows (`suggestListingAnswers`, `suggestHomeFacts`), which require the buyer's "Use" or "Confirm" and fill only empty fields.
 - `hasHoa` is reported by the engine but not yet offered in the UI; that is package 5.
 
+## Independent review corrections
+
+**Property identity.** Two wordings are one property only when #211's tolerant comparison (`rentCastAddressMatch`, wrapped as `sameListedAddress`) matches them. Street/St, North/N and a shorter wording ("12 Main St" against "12 Main Street, Springfield, IL 62701") are one property. Two units, directions, street suffixes, cities or ZIP codes are two. A readable listing link must agree with the text's address, or the address is a conflict and no link is taken. A similar-homes card stays set aside even when it carries its own "Facts and features" heading. Links come only from this home's lines (`listingLinks`), never from another home's card, a history table or an agent's block.
+
+**Add Home.** Before reading pasted text, `runAutofill` runs #211's stale-material guard and then checks the text's property (`listingTextIdentity`, `pastedTextFits`). Text about another home, or text naming two homes (two addresses, or an address its own link contradicts), fills and binds nothing. The text stays in the box with a message naming the property.
+
+**Numbers.** The parser and the evidence contract now share one reading (`parseListingTextDetailed`), so a contradicted field is Unknown in both and named once in `conflicts`, with its lines:
+- A count label must hold a count, so "Bedrooms" followed by "2-car garage" is not 2 bedrooms.
+- Alternatives and ranges ("3 or 4", "3–4") are conflicts, never one of the values.
+- Repeated full, half or total bathroom counts that disagree are a single `baths` conflict.
+- A header must equal the exact full + half count, or full + half counted as whole baths: "3 ba" for 2 full and 1 half stays 2.5, while "8 ba" is a conflict.
+- Inline counts that disagree ("3 bd" and "4 bedroom home") are a conflict. A count of part of the home ("3 bedrooms upstairs") is not.
+- Hedged values ("approximately 4 bedrooms", "approx. 2,100 sqft") are not read.
+- HOA, tax, rent and monthly amounts are never the purchase price.
+
+**Labelled values.** These are read as follows:
+- Negated ("Cooling: Not central"), partial ("Not fully fenced") and alternative ("Main or upper") values give no Yes.
+- An explicit "no central" is a No.
+- Shared amenities ("Laundry: Shared, in building basement", "Fireplace: In clubhouse") are not the home's.
+- A labelled count must be a count of that feature, so "Garage spaces: 2 bedrooms" says nothing.
+- A bare label next to another fact ("Fireplace" / "2-car garage") is not a Yes.
+
+**Scope.** Nothing new is applied to Match. Feature and Home Facts findings remain suggestions that the buyer confirms. Two-column OCR stays deferred to package 7. Real-device transcripts are still required before any automatic application of extracted facts.
+
 ## Tests
 
 `test/listing-extraction-v2.test.js` (19 tests) and `test/listing-extraction-multiline.test.js` (8 tests, including the 34-case acceptance checklist) cover:
@@ -65,6 +89,8 @@ Trade-off: a one-word bullet item that is only a label (`• Deck`, `• Firepla
 - negation, absence, uncertainty, historical wording and conflicts;
 - status, provenance and Match use;
 - extraction leaving Match unchanged.
+
+`test/listing-extraction-review.test.js` (31 tests) covers the review cases through the parser, the evidence contract, the feature and Home Facts readers and Add Home's import resolution (`parseListingTextFindings` → `resolveImport` → `mergeImportFields`), plus a check that `runAutofill` refuses before reading. In the browser, `scripts/qa/add-home-cross-property-162-e2e.mjs` steps 12–13 cover another home's text pasted into a draft, and text whose address and link disagree.
 
 ## Known limitations
 

@@ -17,11 +17,11 @@
 //
 // Unknown is not a mismatch: anything the text does not state is simply absent.
 
-import { parseListingText } from './matching.js';
+import { parseListingTextDetailed } from './matching.js';
 import { classifyListingText } from './listingTextAnswers.js';
 import { homeFactDisagreements, readHomeFactsFromText } from './listingTextHomeFacts.js';
 import {
-  EXTRACTION_VERSION, findListingAddress, labeledListingFields, listingReadingText, mentionsPortalEstimate,
+  EXTRACTION_VERSION, labeledListingFields, listingReadingText, mentionsPortalEstimate,
   readLabeledFacts, readListingStatus, setAsideSummary, subjectiveClaims,
 } from './listingExtraction.js';
 
@@ -63,11 +63,19 @@ export function extractListingEvidence(text, { capturedAt = null, searchType = n
   if (!raw.trim()) return empty;
 
   const reading = listingReadingText(raw);
-  const address = findListingAddress(raw, { urlAddress });
-  const fields = parseListingText(raw, searchType, { urlAddress });
+  // One reading for import and for this contract: the same fields, the same
+  // address and the same conflicts (matching.js parseListingTextDetailed).
+  const detailed = parseListingTextDetailed(raw, searchType, { urlAddress });
+  const { fields, address } = detailed;
   const labeled = labeledListingFields(reading);
   const facts = [];
-  const conflicts = [];
+  // One entry per concept; every reader that found a contradiction adds its lines.
+  const conflictMap = new Map();
+  const addConflict = (concept, evidence = []) => {
+    const lines = (Array.isArray(evidence) ? evidence : [evidence]).filter(Boolean);
+    conflictMap.set(concept, [...new Set([...(conflictMap.get(concept) || []), ...lines])]);
+  };
+  for (const [concept, lines] of Object.entries(detailed.conflicts)) addConflict(concept, lines);
 
   for (const [concept, value] of Object.entries(fields)) {
     if (concept === 'listingUrl') continue;
@@ -77,30 +85,31 @@ export function extractListingEvidence(text, { capturedAt = null, searchType = n
     });
   }
   for (const item of classifyListingText(raw)) {
-    if (item.answer === 'conflict') { conflicts.push({ concept: item.concept, evidence: item.evidence, ...provenance }); continue; }
+    if (item.answer === 'conflict') { addConflict(item.concept, item.evidence); continue; }
     facts.push({ concept: item.concept, value: item.answer, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.AFTER_CONFIRMATION, evidence: item.evidence[0], ...provenance });
   }
   for (const item of readHomeFactsFromText(raw)) {
     facts.push({ concept: item.field, value: item.value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.AFTER_CONFIRMATION, evidence: item.evidence, ...provenance });
   }
   for (const item of homeFactDisagreements(raw, {})) {
-    if (item.kind === 'unclear') conflicts.push({ concept: item.field, evidence: [], ...provenance });
+    if (item.kind === 'unclear') addConflict(item.field, []);
   }
   const hoa = hasHoaReading(raw);
-  if (hoa?.conflict) conflicts.push({ concept: 'hasHoa', evidence: hoa.evidence, ...provenance });
+  if (hoa?.conflict) addConflict('hasHoa', hoa.evidence);
   else if (hoa) facts.push({ concept: 'hasHoa', value: hoa.value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.AFTER_CONFIRMATION, evidence: hoa.evidence, ...provenance });
-  for (const field of labeled.conflicts) conflicts.push({ concept: field, evidence: [], ...provenance });
-  if (address.status === 'conflict') conflicts.push({ concept: 'address', evidence: address.candidates.map((c) => c.value), ...provenance });
 
   const status = readListingStatus(raw, { capturedAt });
-  if (status?.value === 'conflict') conflicts.push({ concept: 'listingStatus', evidence: status.evidence, ...provenance });
+  if (status?.value === 'conflict') addConflict('listingStatus', status.evidence);
+  const conflicts = [...conflictMap].map(([concept, evidence]) => ({ concept, evidence, ...provenance }));
+  // A contradicted concept is never also reported as a fact.
+  const contradicted = new Set(conflictMap.keys());
 
   return {
     version: EXTRACTION_VERSION,
     ...provenance,
     address,
     status: status && status.value !== 'conflict' ? status : null,
-    facts,
+    facts: facts.filter((fact) => !contradicted.has(fact.concept)),
     claims: subjectiveClaims(raw).map((claim) => ({ ...claim, matchUse: MATCH_USE.NEVER, ...provenance })),
     conflicts,
     // Counts only: which kinds of material were set aside, never their content.

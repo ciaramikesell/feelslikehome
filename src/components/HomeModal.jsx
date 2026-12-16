@@ -12,7 +12,7 @@ import {
   isArchivedStatus, isRentalType, TOUR_RATING_KEY, criterionDisplayLabel, TIER_ORDER, foldLegacyCheckAliases,
   LAYOUT_DISPLAY_LABELS, CONDITION_DISPLAY_LABELS, isYesNoCriterion,
 } from '@/lib/constants';
-import { visibleOrderedItems, parseListingTextFindings, selectedSubjectiveCriteria, computeMatch, SHARED_BOOLEAN_FACT_FIELDS, sharedFactAnswer, sharedFactValue } from '@/lib/matching';
+import { visibleOrderedItems, parseListingTextFindings, listingTextIdentity, pastedTextFits, selectedSubjectiveCriteria, computeMatch, SHARED_BOOLEAN_FACT_FIELDS, sharedFactAnswer, sharedFactValue } from '@/lib/matching';
 import { extractAddressFromListingUrl, extractApartmentIdentityFromListingUrl, isLikelyListingUrl, findHomeByListingUrl } from '@/lib/listingUrl';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import NoteListFields from '@/components/NoteListFields';
@@ -1229,6 +1229,18 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     if (stale.material) {
       if (stale.count > 0) setStaleHold({ paste: true });
       else { detachListing({ keepText: true }); setQueuedSave({ paste: true }); }
+      return;
+    }
+    // #224 review: text about another property, or naming more than one (two
+    // addresses, or an address its own listing link contradicts), never fills
+    // or binds this draft. Nothing is read; the text stays for the buyer to fix.
+    const identity = listingTextIdentity(pasteText);
+    const draftFor = String(form.address || '').trim() || pastedForRef.current || String(providerResult?.searchedAddress || '').trim();
+    const fit = pastedTextFits(draftFor, identity);
+    if (fit !== 'fits') {
+      setParseMsg(fit === 'other'
+        ? `These listing details are for ${identity.address}, not ${draftFor}. Nothing was filled in. Paste the listing for this home, or change the address first.`
+        : 'This text names more than one property, so nothing was filled in. Paste only the listing for this home.');
       return;
     }
     // Garage spaces come from the stricter Home Facts reader, as a suggestion.
