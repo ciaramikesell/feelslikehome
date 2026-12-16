@@ -128,6 +128,15 @@ unsaved draft** (`findSwitchPlan` in `src/lib/lookupSession.js`):
 | A different property, and the draft holds the buyer's own content | **One question first.** Nothing is cleared and no request is made until the buyer answers |
 | A link FLH can't read an address from (with a property in the draft) | Treated as a different property: fresh draft, or the question |
 
+> **Issue #162 changed this question.** When the draft holds something the
+> buyer entered themselves (not only pasted listing text), it now reads
+> "Switch to a different home?" and offers **Bring them along** (the buyer's
+> own values come to the new draft and are named there), **Start fresh** and
+> **Keep**. Nothing a lookup or pasted listing supplied for the previous
+> property ever carries over. See `docs/add-home-cross-property-162.md`.
+> Below is the question as phase 4 built it; it still appears unchanged when
+> the only content is pasted listing text.
+
 **The question.** It is the smallest UX change that avoids silently keeping
 or silently discarding the buyer's work: one inline card above the found
 home, with focus moved to it.
@@ -165,8 +174,10 @@ home, with focus moved to it.
 
 - The buyer is told: "Started fresh. Nothing from 51684 Sass Rd carries over
   to this one."
-- A Find is ignored while a lookup is in flight, so an earlier answer can never
-  land on a later draft.
+- A Find is ignored while a lookup is in flight. Issue #162 closed the paths
+  around that (Enter manually during a lookup, an address typed meanwhile,
+  closing and reopening Add Home): each lookup now carries a generation, and an
+  answer lands only on the draft it was asked for.
 - **Saved homes are never modified.** Duplicates are checked before the plan,
   so opening an existing home never touches the draft.
 - **If B's lookup fails,** the address card holds the fresh draft with B's

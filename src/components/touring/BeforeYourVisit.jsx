@@ -27,17 +27,11 @@ import { broadcastTourRecord, useTourRecordState } from '@/lib/tourRecordSync';
 import { reflectHref } from '@/lib/touringLifecycle';
 import './touring.css';
 
-const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap';
 const PHONE_NOTE = 'Put your phone away and enjoy the visit. You can tell us what you thought afterward.';
 
 export function TouringRoot({ children }) {
-  return (
-    <>
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      <link rel="stylesheet" href={FONT_HREF} precedence="default" />
-      <div className="tx tx-page">{children}</div>
-    </>
-  );
+  // Typefaces are self-hosted (src/app/fonts.js, Design Foundation).
+  return <div className="tx tx-page">{children}</div>;
 }
 
 export function BackLink() {

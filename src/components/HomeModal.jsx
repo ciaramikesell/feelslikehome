@@ -35,7 +35,7 @@ import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
 import { importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
-import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, draftBuyerContent, draftContentPhrase, findHomeByAddress, findSwitchPlan, freshDraft, lookupCacheKey } from '@/lib/lookupSession';
+import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, boundElsewhere, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, draftProperty, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, lookupCacheKey, removeCarriedValues, sameProperty as isSameProperty, staleListingCheck } from '@/lib/lookupSession';
 import { findInputLabel, foundDetailsLine, foundHomeEssentials, foundHomePriceLine, savedHomeSummary } from '@/lib/addHomeSave';
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES, PHOTO_BUCKET, storagePathFromPublicUrl } from '@/lib/homePhoto';
 
@@ -53,6 +53,9 @@ function LikeDislikeInput({ value, onChange }) {
 // A single compact fact input. Filled values look settled (solid border, dark
 // text); empty ones look like an understated invitation to add something (dashed
 // border, muted "Add ___" placeholder) — never alarming, never a blank form field.
+// Never shown to the buyer, so never counted as a detail to keep or remove.
+const COORDINATE_FIELDS = ['latitude', 'longitude'];
+
 function CoBuyerOnlyHelper() {
   return <span className="hh-shared-fact" title="This detail matters to your collaborator"><Users size={11} /> Shared</span>;
 }
@@ -341,7 +344,7 @@ function DuplicateHomeView({ home, priorities, userId, isCollaborative, vocabula
   </div>;
 }
 
-function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null }) {
+function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null }) {
   const [allCriteriaOpen, setAllCriteriaOpen] = useState(false);
   // Add Home on a phone is two steps — review what came through, then how it fits
   // you. Presentation only (see .hh-edit-steps in globals.css): desktop keeps the
@@ -503,6 +506,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
 
       {inspectorOpen && hasInspector && <div className="hh-workspace-inspector" data-step="review"><button type="button" className="hh-btn hh-btn-ghost hh-inspector-close" onClick={() => setInspectorOpen(false)} aria-label="Close listing details"><X size={16} /></button><WhatFlhFound panelRef={inspectorRef} result={inspectorResult} listingUrl={form.listingUrl} /></div>}</div>
       {saveErrorMsg && <div className="hh-edit-save-error" role="alert">{saveErrorMsg}</div>}
+      {notice}
       <footer className={`hh-edit-home-footer hh-edit-steps-footer ${adding ? `is-adding is-step-${step}` : ''}`}>
         {adding && step === 'match'
           ? <button type="button" className="hh-btn hh-btn-ghost flh-step-back" onClick={() => goToStep('review')}><ChevronLeft size={16} aria-hidden="true" /> Back</button>
@@ -665,7 +669,7 @@ function FoundHomePhoto({ src, photo }) {
 // recovery included) and needs nothing but an address: no paste, no Home
 // Facts review, no Match answers, no notes, no photo. When the lookup found
 // nothing, the same card asks only for the address.
-function ImportFoundCard({ form, set, importResult, lookupResult = null, importPhase, importErrorMsg, priorities, vocabulary, saving, saveErrorMsg, onAdd, factReview, deferredAnswers = [], paste, photo }) {
+function ImportFoundCard({ form, set, importResult, lookupResult = null, importPhase, importErrorMsg, priorities, vocabulary, saving, saveErrorMsg, onAdd, factReview, deferredAnswers = [], paste, photo, notice = null }) {
   const found = importPhase === 'success' && !!importResult;
   const { line1, line2 } = splitAddressLines(form.address);
   // "Came with it" counts what the lookup returned; pasted text is reviewed below.
@@ -708,6 +712,7 @@ function ImportFoundCard({ form, set, importResult, lookupResult = null, importP
     </div>}
     {photo.error && <p className="hh-edit-error" role="alert">{photo.error}</p>}
     {saveErrorMsg && <div className="hh-edit-save-error" role="alert">{saveErrorMsg}</div>}
+    {notice}
     <div className="flh-found-actions">
       <button type="button" className="hh-btn flh-found-add" onClick={onAdd} disabled={saving || !form.address.trim()}><Check size={17} aria-hidden="true" /> {saving ? 'Saving…' : 'Save Home'}</button>
       <p className="flh-found-status">Saves it to My Homes. Everything below is optional — now or later.</p>
@@ -727,20 +732,89 @@ function ImportFoundCard({ form, set, importResult, lookupResult = null, importP
 }
 
 // A Find for a different property while the draft holds the buyer's own
-// content: one plain question, before anything is cleared. Start fresh is
-// the safe default (nothing of one home is saved on another); Keep leaves the
-// draft exactly as it is.
-function SwitchPropertyConfirm({ pending, vocabulary, onStartFresh, onKeep }) {
+// content: one plain question, before anything is cleared. Nothing FLH found
+// for the previous property, and no listing text pasted for it, ever carries
+// over. What the buyer entered themselves (issue #162) can: "Bring them
+// along" keeps it, named on the new draft; Start fresh drops it; Keep leaves
+// the draft exactly as it is.
+function SwitchPropertyConfirm({ pending, vocabulary, onBringAlong, onStartFresh, onKeep }) {
   const headingRef = useRef(null);
   useEffect(() => { headingRef.current?.focus(); }, [pending]);
   const from = splitAddressLines(pending.from).line1 || pending.from;
   const to = isLikelyListingUrl(pending.to) ? 'That link' : (splitAddressLines(pending.to).line1 || pending.to);
-  return <section className="flh-switch-confirm" aria-labelledby="flh-switch-title">
+  const own = pending.content.filter((kind) => kind !== 'listing');
+  const pasted = pending.content.includes('listing');
+  if (!own.length) return <section className="flh-switch-confirm" aria-labelledby="flh-switch-title">
     <h2 id="flh-switch-title" ref={headingRef} tabIndex={-1}>Start fresh for a different {vocabulary.singularLower}?</h2>
     <p>{to} is a different {vocabulary.singularLower} from {from}. Your {draftContentPhrase(pending.content)} for {from} won’t carry over.</p>
     <div className="flh-switch-actions">
       <button type="button" className="hh-btn" onClick={onStartFresh}>Start fresh</button>
       <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep {from}</button>
+    </div>
+  </section>;
+  return <section className="flh-switch-confirm" aria-labelledby="flh-switch-title">
+    <h2 id="flh-switch-title" ref={headingRef} tabIndex={-1}>Switch to a different {vocabulary.singularLower}?</h2>
+    <p>{to} is a different {vocabulary.singularLower} from {from}. Nothing FLH found for {from} carries over{pasted ? ', and neither do the listing details you pasted' : ''}. Your {draftContentPhrase(own)} can come along, or you can start fresh.</p>
+    <div className="flh-switch-actions">
+      <button type="button" className="hh-btn" onClick={onBringAlong}>Bring them along</button>
+      <button type="button" className="hh-btn hh-btn-ghost" onClick={onStartFresh}>Start fresh</button>
+      <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep {from}</button>
+    </div>
+  </section>;
+}
+
+// After "Bring them along" (issue #162): every value the buyer brought from the
+// previous property, by name, until they save, change or remove it. Where this
+// home's own lookup says something else, both are shown; the buyer's value
+// stays (imports never overwrite a person's value).
+function CarriedNotice({ carried, form, photoStaged, lookupFields, vocabulary, onRemove }) {
+  const held = carriedStillHeld(form, carried.kept);
+  const photo = carried.photoStaged && photoStaged;
+  if (!held.length && !photo) return null;
+  const items = [
+    ...(photo ? [{ key: 'staged-photo', text: 'Photo' }] : []),
+    ...held.map((entry) => {
+      const value = carriedValueText(entry.field, entry.value);
+      const listing = lookupFields?.[entry.field];
+      const listingText = listing === null || listing === undefined || listing === '' ? '' : carriedValueText(entry.field, listing);
+      return { key: entry.field, text: `${carriedLabel(entry.field)}${value ? `: ${value}` : ''}`, note: listingText && listingText !== value ? `This ${vocabulary.singularLower}’s lookup says ${listingText}` : '' };
+    }),
+  ];
+  return <section className="flh-carried-note" role="status" aria-labelledby="flh-carried-title">
+    <h2 id="flh-carried-title">Kept from {carried.from}</h2>
+    <p>Nothing FLH found for {carried.from} carried over. You entered these there, so they may describe {carried.from}, not this {vocabulary.singularLower}. Check them before you save.</p>
+    <ul>{items.map((item) => <li key={item.key}>{item.text}{item.note && <small>{item.note}</small>}</li>)}</ul>
+    <button type="button" className="hh-btn hh-btn-ghost" onClick={onRemove}>Remove them</button>
+  </section>;
+}
+
+// Save held (issue #162): the address was changed after the lookup, so the
+// details that lookup filled may describe another property. They are removed,
+// or kept knowingly; either way that property's snapshot and map point are
+// never saved on this one.
+function StaleLookupNotice({ from, lookedUp = false, count = 0, answers = 0, link = '', vocabulary, onRemove, onKeep }) {
+  const headingRef = useRef(null);
+  const sectionRef = useRef(null);
+  // The whole notice, answers included, comes into view (the desktop editor
+  // scrolls as one page); focus goes to its heading.
+  useEffect(() => { headingRef.current?.focus({ preventScroll: true }); sectionRef.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
+  const short = (address) => splitAddressLines(address).line1 || address;
+  const name = short(from);
+  const home = vocabulary.singularLower;
+  const answerNote = answers > 0 ? ` (${answers === 1 ? '1 Match answer' : `${answers} Match answers`} among them)` : '';
+  const linkNote = link ? `The listing link is for ${short(link)}, so it won’t be saved with this ${home}.` : '';
+  // Only the link is left: it is not saved here, and nothing else is asked.
+  if (count === 0) return <section ref={sectionRef} className="flh-switch-confirm flh-stale-lookup" role="alert" aria-labelledby="flh-stale-title">
+    <h2 id="flh-stale-title" ref={headingRef} tabIndex={-1}>This isn’t the address in the listing link</h2>
+    <p>{linkNote} To keep it, change the address back to {short(link)}.</p>
+    <div className="flh-switch-actions"><button type="button" className="hh-btn" onClick={onKeep}>Save without the link</button></div>
+  </section>;
+  return <section ref={sectionRef} className="flh-switch-confirm flh-stale-lookup" role="alert" aria-labelledby="flh-stale-title">
+    <h2 id="flh-stale-title" ref={headingRef} tabIndex={-1}>{lookedUp ? 'This isn’t the address FLH looked up' : 'This isn’t the address of the listing you pasted'}</h2>
+    <p>{lookedUp ? `FLH looked up ${name}.` : `The listing details you pasted are for ${name}.`} {count === 1 ? '1 detail' : `${count} details`} {lookedUp ? 'it found there' : 'from them'} {count === 1 ? 'is' : 'are'} still filled in{answerNote} and may not describe this {home}.{linkNote ? ` ${linkNote}` : ''}</p>
+    <div className="flh-switch-actions">
+      <button type="button" className="hh-btn" onClick={onRemove}>Remove details from {name}</button>
+      <button type="button" className="hh-btn hh-btn-ghost" onClick={onKeep}>Keep them and save</button>
     </div>
   </section>;
 }
@@ -837,6 +911,34 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   const networkLookups = useRef(0);
   const lookupInFlight = useRef(false);
   const cooldownUntil = useRef(0);
+  // Issue #162: which lookup may still write to this draft. Every lookup takes
+  // the next number; abandoning one (Enter manually, a switch) moves it on, so
+  // a late answer for an earlier request is dropped instead of landing on a
+  // draft that has moved on. formRef is the draft as last rendered, so an
+  // answer can check it still names the property it was asked for.
+  const lookupSeq = useRef(0);
+  const mounted = useRef(true);
+  const formRef = useRef(form);
+  formRef.current = form;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // What the buyer chose to bring from the previous property ({ from, kept,
+  // photoStaged }), shown until they save, remove it or change it.
+  const [carried, setCarried] = useState(null);
+  // Save (or a paste) held because the draft's address is no longer the
+  // property its listing material or link is for: { quickSave } or { paste }.
+  const [staleHold, setStaleHold] = useState(false);
+  // Issue #162 review. The address the pasted listing text was read for (''
+  // when it was pasted before there was an address: it then goes with the
+  // address the buyer gives), and the listing link FLH put on the draft with
+  // the address it names ({ url, address }; address '' when FLH could read
+  // none, so the address the buyer then gives is the link's). A link the
+  // buyer types in the editor is theirs (set() forgets the record).
+  // pastedForRef is the same, set synchronously, for a lookup answer that
+  // lands in the same tick as a switch (a cached answer).
+  const [pastedFor, setPastedFor] = useState('');
+  const pastedForRef = useRef('');
+  const bindPasted = (address) => { pastedForRef.current = address; setPastedFor(address); };
+  const [linkFor, setLinkFor] = useState(null);
   const [duplicateReason, setDuplicateReason] = useState('listing');
   const [switchNote, setSwitchNote] = useState('');
   // A Find for another property while this draft holds the buyer's own notes,
@@ -941,15 +1043,30 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     set('photoUrl', '');
   };
 
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k, v) => { if (k === 'listingUrl') setLinkFor(null); setForm((f) => ({ ...f, [k]: v })); };
   // `quickSave` is Save Home on the found card: the photo there is optional, so
   // a failed upload saves the home without it (and says so) instead of
   // stopping, and a new home lands on the saved state instead of its overlay.
   const submit = async (options) => {
     const quickSave = options?.quickSave === true;
+    // Issue #162: the draft's address is no longer the property FLH looked up
+    // (it was edited after the lookup). That lookup is never saved here: its
+    // snapshot and map point describe another property. Details it filled that
+    // nobody changed are not saved silently either: the buyer removes them or
+    // keeps them knowingly (StaleLookupNotice). With none left, the lookup is
+    // just let go and the save runs again without it.
+    if (!savingRef.current && form.address.trim()) {
+      const stale = staleNow();
+      if (stale.material || stale.link) {
+        if (stale.count > 0 || stale.link) setStaleHold({ quickSave });
+        else { detachListing(); setQueuedSave({ quickSave }); }
+        return;
+      }
+    }
     if (!form.address.trim() || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    setStaleHold(false);
     setPhotoError('');
     setSaveErrorMsg('');
     try {
@@ -1021,6 +1138,63 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       setSaving(false);
     }
   };
+  // Issue #162 (and its review): the listing material on this draft (a lookup,
+  // pasted listing text, facts added and answers confirmed from it) is for the
+  // property it was read for; the link FLH set is for the property it names.
+  // Each source keeps its own property: a lookup's address never stands in for
+  // text pasted for another property, or the other way round.
+  const materialFor = draftProperty(form.address, [providerResult?.searchedAddress, pastedFor]);
+  const staleNow = () => staleListingCheck(form, { materialFor, link: linkFor, applied: importApplied.current, usedFacts, confirmedAnswers });
+  // Let go of listing material for a property the draft no longer names, so
+  // nothing saves it as a snapshot, evidence, offered fact or map point (and
+  // no snapshot can be rebuilt from facts used from its text). With
+  // `clearValues` ("Remove details from …") what it filled that nobody changed
+  // goes back to Unknown, answers confirmed from it included; otherwise
+  // ("Keep them") those stay as the buyer's own values. A stale link is never
+  // kept. `keepText` leaves the paste box alone (the buyer is pasting anew).
+  const detachListing = ({ clearValues = false, keepText = false } = {}) => {
+    const stale = staleNow();
+    if (stale.material) {
+      const material = { applied: importApplied.current, usedFacts, confirmedAnswers };
+      setForm((f) => {
+        const held = heldListingMaterial(f, material);
+        return clearListingMaterial(f, clearValues ? held : { fields: held.fields.filter((key) => COORDINATE_FIELDS.includes(key)), answers: [] });
+      });
+      importApplied.current = {};
+      setProviderResult(null); setImportResult(null); setLastLookupAddress(''); bindPasted('');
+      if (!keepText) { setPasteText(''); setParseMsg(''); }
+      setReviewedText(''); setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
+      setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
+      setImportPhase((phase) => (phase === 'success' || phase === 'text-success' ? 'empty' : phase));
+    }
+    if (stale.link) {
+      const url = stale.linkUrl;
+      setForm((f) => (f.listingUrl === url ? { ...f, listingUrl: '' } : f));
+      setLinkFor(null);
+    }
+    setStaleHold(false);
+  };
+  // "Keep them and save" (and a held paste, either way) runs once the detached
+  // state has rendered, through the one ordinary save or paste path.
+  const [queuedSave, setQueuedSave] = useState(null);
+  useEffect(() => {
+    if (!queuedSave) return;
+    setQueuedSave(null);
+    if (queuedSave.paste) runAutofill(); else submit(queuedSave);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedSave]);
+  const staleState = staleHold ? staleNow() : null;
+  const resolveStale = ({ clearValues = false } = {}) => {
+    const hold = staleHold || {};
+    detachListing({ clearValues, keepText: !!hold.paste });
+    // Remove before a save: the buyer checks what is left and saves again.
+    if (hold.paste) setQueuedSave({ paste: true });
+    else if (!clearValues) setQueuedSave({ quickSave: !!hold.quickSave });
+  };
+  const staleNotice = staleState && (staleState.count > 0 || staleState.link) ? <StaleLookupNotice
+    from={staleState.material ? materialFor : staleState.linkAddress} lookedUp={staleState.material && !!providerResult && materialFor === String(providerResult.searchedAddress || "").trim()}
+    count={staleState.count} answers={staleState.answers} link={staleState.link ? staleState.linkAddress : ''} vocabulary={vocabulary}
+    onRemove={() => resolveStale({ clearValues: true })} onKeep={() => resolveStale()} /> : null;
   const nsKey = (cat, label) => `${cat}:${label}`;
   const setRatingItem = (cat, label, v) => setForm((f) => ({ ...f, ratings: { ...f.ratings, [nsKey(cat, label)]: v } }));
   // Explicit three-state setter: true = Yes, 'no' = No, undefined = clear back
@@ -1048,6 +1222,15 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Match answer: those are suggestions this buyer confirms one by one. A
   // Realtor suggesting a home gets the Home Facts suggestions but no answers.
   const runAutofill = () => {
+    // Issue #162 review: the draft still holds listing material for another
+    // property than its address now names. It is let go first (asked, when
+    // some of it is still filled in), then this text is read for this address.
+    const stale = staleNow();
+    if (stale.material) {
+      if (stale.count > 0) setStaleHold({ paste: true });
+      else { detachListing({ keepText: true }); setQueuedSave({ paste: true }); }
+      return;
+    }
     // Garage spaces come from the stricter Home Facts reader, as a suggestion.
     const findings = parseListingTextFindings(pasteText, priorities.searchType).filter((finding) => finding.concept !== 'garageSpaces');
     // Re-read Home Facts as if the ones used from earlier text were still Unknown.
@@ -1056,7 +1239,14 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const canonicalAdditions = Object.keys(result.fieldPatch);
     const merged = mergeImportFields(facts.home, result.fieldPatch);
     // What this paste wrote (basics), so a lookup for another property can take it back.
-    importApplied.current = { ...importApplied.current, ...appliedImportFields(facts.home, merged) };
+    const pastedFields = appliedImportFields(facts.home, merged);
+    importApplied.current = { ...importApplied.current, ...pastedFields };
+    // The property this text is read for: the draft's, or (pasted before
+    // there was an address) whatever address it brings.
+    const readFor = pastedForRef.current || String(merged.address || '').trim();
+    // A listing URL in the text is a link for that same property (review #2:
+    // it was saved on another address after Remove).
+    if (String(pastedFields.listingUrl || '').trim()) setLinkFor({ url: pastedFields.listingUrl, address: readFor });
     // Answers confirmed from earlier text stay confirmed whatever this text says;
     // a contrary sentence is shown on the row as information only.
     const rerun = personalAnswers
@@ -1076,6 +1266,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setConfirmedAnswers(rerun.confirmed);
     setFactSuggestions(facts.suggestions);
     setReviewedText(pasteText);
+    bindPasted(readFor);
     setUsedFacts(facts.used);
     setFactDecisions(Object.fromEntries(Object.keys(facts.used).map((id) => [id, 'used'])));
     // The evidence itself is listing material and is kept on the import snapshot,
@@ -1187,23 +1378,67 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setImportErrorMsg(LOOKUP_FAILURE_NOTES[reason] || LOOKUP_FAILURE_NOTES.unavailable);
   };
   // A different property in the same Add Home (findSwitchPlan): a fresh draft.
-  // Nothing of the previous property's can be saved on the next one: not its
-  // provider details, the buyer's notes, photo, answers or edits, its pasted
-  // text and evidence, accepted facts, link, coordinates, or a partial-save id
-  // (that row stays the previous property's own home). The session cache,
-  // request count and cooldown are the session's and stay.
-  const startFresh = (fromAddress) => {
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    setPhotoFile(null); setPhotoPreviewUrl(null); setPhotoError(''); setShowPhotoUrlInput(false);
+  // Nothing the previous property's lookup or pasted listing supplied can be
+  // saved on the next one: not its provider details, pasted text and evidence,
+  // accepted facts, link, coordinates, snapshot, or a partial-save id (that row
+  // stays the previous property's own home). The session cache, request count
+  // and cooldown are the session's and stay.
+  //
+  // `keep` (issue #162, "Bring them along"): what the buyer typed or changed
+  // themselves (carryOverDraft) and a staged photo stay on the new draft, and
+  // the "Kept from …" notice names each one until it is saved or removed.
+  // Without it, nothing carries over.
+  const startFresh = (fromAddress, { keep = false } = {}) => {
+    // No earlier answer may land on the new draft.
+    lookupSeq.current += 1;
+    const carry = keep ? carryOverDraft(form, { applied: importApplied.current, usedFacts, confirmedAnswers, apartment: vocabulary.apartment }) : null;
+    const keepPhoto = keep && !!photoFile;
+    if (!keepPhoto) {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+      setPhotoFile(null); setPhotoPreviewUrl(null);
+    }
+    setPhotoError(''); setShowPhotoUrlInput(false);
     setPasteText(''); setParseMsg(''); setReviewedText('');
     setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
     setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
-    setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg('');
-    setLastLookupAddress(''); setEditDetailsOpen(false);
+    setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
+    setLastLookupAddress(''); setEditDetailsOpen(false); bindPasted(''); setLinkFor(null);
     importApplied.current = {};
-    setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
+    if (carry) setForm(carry.draft);
+    else setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
     const { line1 } = splitAddressLines(fromAddress);
-    setSwitchNote(`Started fresh. Nothing from ${line1 || fromAddress} carries over to this one.`);
+    const from = line1 || fromAddress;
+    if (carry && (carry.kept.length || keepPhoto)) {
+      setCarried({ from, kept: carry.kept, photoStaged: keepPhoto });
+      setSwitchNote('');
+    } else {
+      setCarried(null);
+      setSwitchNote(`Started fresh. Nothing from ${from} carries over to this one.`);
+    }
+  };
+  // "Remove them" on the Kept notice: each carried value still unchanged goes
+  // back to Unknown, and the current lookup may then fill it as usual.
+  const removeCarried = () => {
+    if (!carried) return;
+    const lookupFields = providerResult?.fields || {};
+    setForm((f) => {
+      const cleared = removeCarriedValues(f, carried.kept);
+      const merged = mergeImportFields(cleared, lookupFields);
+      importApplied.current = { ...importApplied.current, ...appliedImportFields(cleared, merged) };
+      return merged;
+    });
+    if (carried.photoStaged && photoFile) {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+      setPhotoFile(null); setPhotoPreviewUrl(null);
+    }
+    setCarried(null);
+  };
+  // "Enter manually" while a lookup is running: the buyer has moved on, so its
+  // answer, whenever it comes, must not land on this draft.
+  const abandonLookup = () => {
+    if (!lookupInFlight.current && importPhase !== 'loading') return;
+    lookupSeq.current += 1;
+    lookupInFlight.current = false;
   };
 
   const lookupAddress = async (rawAddress, opts = {}) => {
@@ -1215,12 +1450,24 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
 
     // A different property was already turned into a fresh draft by handleFind;
     // the same property (or the first one) keeps the draft as it is.
+    const seq = ++lookupSeq.current;
+    let awaited = false;
+    // Issue #162: an answer lands only while it is still this draft's lookup:
+    // Add Home is open, no later lookup or switch replaced it, and (once we
+    // have waited on the network) the draft still names this property.
+    const stillCurrent = () => mounted.current && seq === lookupSeq.current
+      && (!awaited || isSameProperty(formRef.current.address, address));
+    // A dropped answer never leaves the draft stuck on "Finding…".
+    const dropAnswer = () => { if (mounted.current && seq === lookupSeq.current) setImportPhase((phase) => (phase === 'loading' ? 'empty' : phase)); };
     setLastLookupAddress('');
     setImportPhase('loading');
     setProviderResult(null);
     setImportErrorMsg('');
     setUrlFallbackMsg('');
     setForm((f) => ({ ...f, address, ...(opts.listingUrl !== undefined ? { listingUrl: opts.listingUrl } : {}) }));
+    // The link is for the property it names; a link that named none is for
+    // the address the buyer gave it (the fallback lookup).
+    if (opts.listingUrl !== undefined) setLinkFor(opts.listingUrl ? { url: opts.listingUrl, address } : null);
 
     // Same property and kind already looked up in this session: reuse it, no request.
     const cacheKey = lookupCacheKey(address, lookupMode);
@@ -1232,6 +1479,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       // Set synchronously, before the first await: a second click in the same tick
       // (before React re-renders the Finding… state) makes no second request.
       lookupInFlight.current = true;
+      awaited = true;
       try {
         const res = await fetch('/api/import-listing', {
           method: 'POST',
@@ -1247,18 +1495,26 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
             const retryAfter = Number(res.headers.get('Retry-After'));
             cooldownUntil.current = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 10 * 60 * 1000) : BUSY_COOLDOWN_MS);
           }
-          lookupFailed(body.reason);
+          if (stillCurrent()) lookupFailed(body.reason); else dropAnswer();
           return;
         }
         data = body;
+        // Cached by its own property key, so it is right for that property even
+        // if this draft has moved on.
         lookupCache.current.set(cacheKey, data);
       } catch {
-        lookupFailed('unavailable');
+        if (stillCurrent()) lookupFailed('unavailable'); else dropAnswer();
         return;
       } finally {
-        lookupInFlight.current = false;
+        // An abandoned lookup no longer owns the flag (a newer one may).
+        if (seq === lookupSeq.current) lookupInFlight.current = false;
       }
     }
+    if (!stillCurrent()) { dropAnswer(); return; }
+    // Property identity before anything is combined: text pasted for another
+    // property never joins this answer or takes its address (handleFind lets
+    // such material go first; this holds whatever the path).
+    if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }
 
     setLastLookupAddress(address);
 
@@ -1270,10 +1526,14 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
 
     const lookup = { fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, partial: data.partial || null, searchedAddress: address };
     setProviderResult(lookup);
-    setImportResult(lookup);
+    // Listing text pasted for this same draft before the answer came stays
+    // beside it on the snapshot, exactly as a paste after a lookup does.
+    setImportResult((current) => (current?.source === 'raw-text' ? combineImportResults(lookup, current) : lookup));
     setEditDetailsOpen(false);
     setImportPhase('success');
     setForm((f) => {
+      // The last word on the draft as it really is now: never another property's.
+      if (awaited && !isSameProperty(f.address, address)) return f;
       const merged = mergeImportFields(f, data.fields || {});
       importApplied.current = { ...importApplied.current, ...appliedImportFields(f, merged) };
       return merged;
@@ -1283,7 +1543,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Single Find-a-home entry point: figures out whether the pasted text is a
   // listing URL or a plain address, and routes it accordingly. URL parsing is
   // string-only (see src/lib/listingUrl.js) — nothing here fetches the listing page.
-  const handleFind = (input = findInput, { confirmed = false } = {}) => {
+  const handleFind = (input = findInput, { confirmed = false, keep = false } = {}) => {
     const raw = String(input || '').trim();
     // Never while a lookup is in flight (Enter on top of a click): its answer
     // must land on the draft it was asked for.
@@ -1299,16 +1559,21 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const sameAddressHome = target ? findHomeByAddress(existingHomes, target) : null;
     if (sameAddressHome) { setDuplicateReason('address'); setDuplicateHome(sameAddressHome); return; }
 
-    // Another property than the one in this draft? (findSwitchPlan)
+    // Another property than the one in this draft? (findSwitchPlan) The
+    // draft's property is what its imported material describes (a lookup,
+    // pasted text, a link FLH set), not only what the address field says:
+    // text pasted for A, then the address typed as B, then Find B is a switch
+    // from A (review #2), never B's lookup merged onto A's material.
+    const current = draftProperty(form.address, [providerResult?.searchedAddress, pastedFor, linkFor?.url === form.listingUrl ? linkFor?.address : '']);
     const content = draftBuyerContent({ form, applied: importApplied.current, usedFacts, photoStaged: !!photoFile, pasteText });
-    const plan = findSwitchPlan(form.address, target, content);
+    const plan = findSwitchPlan(current, target, content);
     if (plan === 'confirm' && !confirmed) {
-      setPendingSwitch({ input: raw, from: form.address.trim(), to: target || raw, content });
+      setPendingSwitch({ input: raw, from: current, to: target || raw, content });
       return;
     }
     setPendingSwitch(null);
     if (plan === 'keep') setSwitchNote('');
-    else startFresh(form.address.trim());
+    else startFresh(current, { keep });
 
     if (looksLikeUrl) {
       if (result?.address) {
@@ -1322,6 +1587,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         setImportResult(null);
         setUrlFallbackMsg(identity ? '' : "We couldn't get much from that link, but you can still add the property.");
         setFallbackAddressInput(identity ? `${identity.propertyName}${identity.locality ? `, ${identity.locality}` : ''}` : '');
+        setLinkFor({ url: raw, address: '' });
         setForm((current) => ({
           ...current,
           listingUrl: raw,
@@ -1341,9 +1607,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       lookupAddress(raw, { listingUrl: '' });
     }
   };
-  // The confirm step's two answers. Keep: nothing changes and the search box
-  // shows this draft's own link or address again.
-  const confirmSwitch = () => { const input = pendingSwitch?.input; setPendingSwitch(null); if (input) handleFind(input, { confirmed: true }); };
+  // The confirm step's answers. Bring them along: the buyer's own entries come
+  // to the new draft (and are named there); Start fresh: nothing does. Keep:
+  // nothing changes and the search box shows this draft's own link or address again.
+  const confirmSwitch = ({ keep = false } = {}) => { const input = pendingSwitch?.input; setPendingSwitch(null); if (input) handleFind(input, { confirmed: true, keep }); };
   const keepCurrentProperty = () => { setPendingSwitch(null); setFindInput(form.listingUrl || form.address); };
 
   // Share-to-FLH preparation: when Add Home is opened pre-filled from a
@@ -1372,7 +1639,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Same exact-URL rule as Find and share intake, checked once more at the moment
   // of saving: a listing this search already holds is opened, never added twice.
   const addImportedHome = () => {
-    const existing = findHomeByListingUrl(existingHomes, form.listingUrl);
+    // A link for another property than the draft's address (issue #162) is not this home's.
+    const existing = linkIsStale(form, linkFor) ? null : findHomeByListingUrl(existingHomes, form.listingUrl);
     if (existing) { setDuplicateReason('listing'); setDuplicateHome(existing); return; }
     // The same property under another link, or typed by hand (strict address identity).
     const sameProperty = findHomeByAddress(existingHomes, form.address);
@@ -1388,7 +1656,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     showPhotoUrlInput={showPhotoUrlInput} setShowPhotoUrlInput={setShowPhotoUrlInput} setCheckItem={setCheckItem}
     saving={saving} submit={submit} saveErrorMsg={saveErrorMsg} onClose={onClose} dialogRef={dialogRef}
     titleRef={titleRef} importResult={importResult} presentation={presentation} matchPerspectives={matchPerspectives}
-    answerReview={answerReview} factReview={factReview}
+    answerReview={answerReview} factReview={factReview} notice={staleNotice}
   />;
 
   if (savedHome) return <SavedHomeView summary={savedHome} vocabulary={vocabulary} isCollaborative={isCollaborative} dialogRef={dialogRef}
@@ -1431,9 +1699,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         {importPhase === 'identity' && apartmentIdentity && <div className="hh-manual-address"><p>We found {apartmentIdentity.propertyName}. Add its street address to continue.</p><AddressAutocomplete value={fallbackAddressInput} onChange={setFallbackAddressInput} onSelect={setFallbackAddressInput} /><button type="button" className="hh-btn" onClick={handleFallbackAddressLookup}>Use address</button></div>}
         {urlFallbackMsg && <p className="hh-edit-error">{urlFallbackMsg}</p>}
       </section>}
-      {pendingSwitch && <SwitchPropertyConfirm pending={pendingSwitch} vocabulary={vocabulary} onStartFresh={confirmSwitch} onKeep={keepCurrentProperty} />}
+      {pendingSwitch && <SwitchPropertyConfirm pending={pendingSwitch} vocabulary={vocabulary} onBringAlong={() => confirmSwitch({ keep: true })} onStartFresh={() => confirmSwitch()} onKeep={keepCurrentProperty} />}
       {!pendingSwitch && switchNote && importPhase !== 'loading' && <p className="flh-switch-note" role="status">{switchNote}</p>}
-      {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} />}
+      {!pendingSwitch && carried && importPhase !== 'loading' && <CarriedNotice carried={carried} form={form} photoStaged={!!photoFile} lookupFields={providerResult?.fields} vocabulary={vocabulary} onRemove={removeCarried} />}
+      {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} notice={staleNotice} />}
       {isNativeApp() && !quickAdd && <aside className="flh-share-callout" aria-label="Add from the Share Sheet"><Share size={18} aria-hidden="true" /><div><strong>Share from a listing app</strong><p>Tap Share → Feels Like Home. Not listed? Copy the link and paste it above.</p></div></aside>}
       {!quickAdd && <details className="hh-details hh-manual-fallback">
         {nativeIntake
@@ -1441,7 +1710,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
           : <summary><span className="hh-accordion-icon"><ClipboardPaste size={24} /></span><span>No link? Paste the listing details<small>Copy the listing description or property features and paste them here. We’ll fill in what we can. School details work too.</small></span><ChevronDown className="hh-accordion-chevron" size={20} /></summary>}
         <textarea className="hh-textarea" value={pasteText} onChange={(event) => setPasteText(event.target.value)} placeholder="Paste listing details (optional)" />
         {parseMsg && <p className="hh-edit-context">{parseMsg}</p>}
-        <div className="hh-modal-actions"><button type="button" className="hh-btn hh-btn-ghost" onClick={() => setImportPhase('empty')}>Enter manually</button><button type="button" className="hh-btn" onClick={runAutofill} disabled={!pasteText.trim()}>Fill in details</button></div>
+        <div className="hh-modal-actions"><button type="button" className="hh-btn hh-btn-ghost" onClick={() => { abandonLookup(); setImportPhase('empty'); }}>Enter manually</button><button type="button" className="hh-btn" onClick={runAutofill} disabled={!pasteText.trim()}>Fill in details</button></div>
       </details>}
     </div>
   </div>;
