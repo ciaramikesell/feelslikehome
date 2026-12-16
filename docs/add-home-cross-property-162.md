@@ -172,3 +172,33 @@ change.
 - **Fixture:** 51723, 51726 and 51729 are slow addresses.
 
 **Screenshots:** `desktop-1440-7-link-held.png`, `iphone-390-7-link-held.png`, `desktop-1440-8-paste-held.png` and `iphone-390-8-paste-held.png`.
+
+## 7. Second review: property identity before anything is combined
+
+Independent testing at `55b112c` found two more ways in.
+
+| Journey | What could happen |
+|---|---|
+| **A URL inside pasted text.** Paste A's listing text that includes its link, change the address to B, then Remove details | The text reader fills `listingUrl`, but the paste never recorded it as A's link, and the held material left it out. A's URL was saved on B |
+| **Paste A, type B, Find B.** | The switch plan compared B (the address field) with B, so it kept the draft. B's lookup merged onto A's pasted facts. Then the lookup's address stood in for the whole draft, so A's material counted as B's |
+
+**The rule now: imported material is only ever combined with more material for the same property, whatever its source.**
+
+- **`draftProperty(address, sources)`.** The draft's property is what its imported material describes: the lookup's address, the address pasted text was read for, or the address of a link FLH set. The address field counts only when nothing else is bound to another property, and an emptied field never hides bound material. Each source keeps its own property: a lookup for B never makes text pasted for A into B's.
+- **Find.** The switch plan compares the target with `draftProperty`. Paste A, type B, Find B is therefore a switch from A: the usual question, with *Start fresh*, *Bring them along* or *Keep A*.
+- **A lookup answer.** It never lands while text pasted for another property is on the draft. This guard holds on every path and reads a ref that is set synchronously, so a cached answer in the same tick as a switch is judged correctly.
+- **Paste.** A new paste is held while the draft carries another property's material (§6).
+- **A URL in pasted text** is recorded as a link for the property the text was read for. The held material also counts a link it wrote itself, so Remove and Keep both drop it.
+
+**Kept as before:**
+- the buyer's own values, and *Bring them along* (iPhone step 11 brings the buyer's photo);
+- a link FLH read no address from goes with the buyer's address;
+- a link the buyer typed is theirs;
+- text pasted before there was an address goes with the address it brings, or the one the buyer gives.
+
+**Tests:**
+- `test/cross-property-isolation-162-review.test.js`, now 19 tests: both journeys, the identity helper, the wiring, and 2 more real-Postgres saves.
+- Browser steps 10 and 11, desktop and iPhone, 22/22 in all. Both steps fail on `55b112c`.
+- **Fixture:** 51714 and 51716 are "other" houses.
+
+**Screenshots:** `*-10-pasted-link-held.png` and `*-11-switch-from-pasted.png`.

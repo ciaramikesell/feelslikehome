@@ -265,7 +265,7 @@ test('HomeModal: the switch question, the Kept notice and the held save', () => 
   // Both answers let the material go (no snapshot, no map point); Keep saves through the one save path.
   assert.match(modal, /onRemove=\{\(\) => resolveStale\(\{ clearValues: true \}\)\} onKeep=\{\(\) => resolveStale\(\)\}/);
   assert.match(modal, /else if \(!clearValues\) setQueuedSave\(\{ quickSave: !!hold\.quickSave \}\);/);
-  assert.match(modal, /setProviderResult\(null\); setImportResult\(null\); setLastLookupAddress\(''\); setPastedFor\(''\);/);
+  assert.match(modal, /setProviderResult\(null\); setImportResult\(null\); setLastLookupAddress\(''\); bindPasted\(''\);/);
   assert.match(modal, /answerReview=\{answerReview\} factReview=\{factReview\} notice=\{staleNotice\}/);
   assert.match(modal, /photo=\{foundPhoto\} notice=\{staleNotice\} \/>/);
 });

@@ -258,6 +258,21 @@ export function boundElsewhere(address, boundTo) {
 }
 
 /**
+ * The property a draft's imported material really describes, whatever the
+ * address field says now: the first of `sources` (the lookup's address, the
+ * address pasted text was read for, the address a link names) that is not
+ * the draft's address, including when the address field is empty; otherwise
+ * the draft's address. Imported material is only ever combined with more
+ * material for this same property.
+ */
+export function draftProperty(address, sources = []) {
+  const current = String(address || '').trim();
+  const other = (sources || []).map((item) => String(item || '').trim())
+    .find((item) => item && !(current && sameProperty(current, item)));
+  return other || current;
+}
+
+/**
  * The listing link FLH put on the draft (`link`, { url, address }, recorded
  * when FLH set form.listingUrl), when the draft's address now names another
  * property. A link the buyer typed themselves (no record, or another URL) is
@@ -283,7 +298,9 @@ export function heldListingMaterial(form = {}, { applied = {}, usedFacts = {}, c
     if (fact?.field && !fields.includes(fact.field) && value !== null && value !== undefined && value !== '' && String(value) === String(fact.value)) fields.push(fact.field);
   }
   const answers = Object.keys(confirmedAnswers || {}).filter((key) => form?.checks?.[key] !== undefined && same(form.checks[key], confirmedAnswers[key]));
-  return { fields, answers };
+  // A link the material itself wrote (a URL in pasted text) is the material's.
+  const link = String(applied?.listingUrl || '').trim() && same(form?.listingUrl, applied.listingUrl) ? form.listingUrl : '';
+  return { fields, answers, link };
 }
 
 /** Those back to Unknown: fields (the map point as clearLookupFields does) and answers. */
@@ -309,7 +326,13 @@ export function clearListingMaterial(form = {}, { fields = [], answers = [] } = 
  */
 export function staleListingCheck(form = {}, { materialFor = '', link = null, applied = {}, usedFacts = {}, confirmedAnswers = {} } = {}) {
   const material = boundElsewhere(form?.address, materialFor);
-  const held = material ? heldListingMaterial(form, { applied, usedFacts, confirmedAnswers }) : { fields: [], answers: [] };
+  const held = material ? heldListingMaterial(form, { applied, usedFacts, confirmedAnswers }) : { fields: [], answers: [], link: '' };
   const details = held.fields.filter((key) => !COORDINATES.has(key)).length;
-  return { material, held, details, answers: held.answers.length, count: details + held.answers.length, link: linkIsStale(form, link) };
+  // A link FLH set for another property, or one the stale material wrote.
+  const recorded = linkIsStale(form, link);
+  const stale = recorded || !!held.link;
+  return {
+    material, held, details, answers: held.answers.length, count: details + held.answers.length,
+    link: stale, linkUrl: stale ? form.listingUrl : '', linkAddress: recorded ? link.address : stale ? materialFor : '',
+  };
 }

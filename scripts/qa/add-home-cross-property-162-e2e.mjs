@@ -36,6 +36,12 @@
 //      values as the buyer's, with no snapshot, evidence or map point.
 //   9. (review, intended carry-over) A link FLH reads no address from, then
 //      the buyer's address: saved with that link, nothing held.
+//  10. (review 2) A's listing text with its address and link pasted, the
+//      address changed to B: Save is held and names the link. Desktop
+//      Remove / iPhone Keep: B is saved without A's link either way.
+//  11. (review 2) A's text pasted, the address typed as B, then Find B: the
+//      switch question (A → B), never B's lookup merged onto A's material.
+//      Desktop Start fresh / iPhone Bring them along: B's row is only B.
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -48,14 +54,22 @@ const outDir = resolve(outArg);
 mkdirSync(outDir, { recursive: true });
 const IGNORED_CONSOLE = /Download the React DevTools|favicon|maps\.googleapis|Google Maps|places|Failed to load resource/i;
 // [label, device, A, B, A-with-photo, B2, slow A, B3, A4, failing B, slow A5, B5, [apartment A, its new address, A', its new address],
-//  [slow link A7, B7, slow pasted A8, B8, step 8's answer, unread-link address 9]]
+//  [slow link A7, B7, slow pasted A8, B8, step 8's answer, unread-link address 9], [pasted A10, B10, pasted A11, B11]]
 const VIEWPORTS = [
-  ['desktop-1440', { viewport: { width: 1440, height: 900 } }, 51613, 51701, 51614, 51703, 51711, 51722, 51616, 51721, 51713, 51705, [51630, 51631, 51632, 51633], [51719, 51702, 51726, 51706, 'remove', 51710]],
-  ['iphone-390', devices['iPhone 13'], 51618, 51707, 51620, 51709, 51715, 51724, 51622, 51721, 51717, 51725, [51634, 51635, 51636, 51637], [51723, 51704, 51729, 51708, 'keep', 51712]],
+  ['desktop-1440', { viewport: { width: 1440, height: 900 } }, 51613, 51701, 51614, 51703, 51711, 51722, 51616, 51721, 51713, 51705, [51630, 51631, 51632, 51633], [51719, 51702, 51726, 51706, 'remove', 51710], [51615, 51718, 51619, 51714]],
+  ['iphone-390', devices['iPhone 13'], 51618, 51707, 51620, 51709, 51715, 51724, 51622, 51721, 51717, 51725, [51634, 51635, 51636, 51637], [51723, 51704, 51729, 51708, 'keep', 51712], [51617, 51720, 51621, 51716]],
 ];
 const zillow = (number) => `https://www.zillow.com/homedetails/${number}-Sass-Rd-New-Baltimore-MI-48047/${number}0_zpid/`;
 // A's listing text: it says 4 beds where A's record says 5.
 const TEXT_A = '4 beds, 2 baths. Walkout basement with a wet bar. Laundry in the basement. HOA $120/month.';
+// The same text as a buyer copies it from a listing page: its address and link first.
+const linkedText = (number) => `${addr(number)}\n${zillow(number)}\n${TEXT_A}`;
+async function pasteFirst(page, text) {
+  await page.locator('.hh-manual-fallback summary').click();
+  await page.locator('.hh-manual-fallback textarea').fill(text);
+  await page.getByRole('button', { name: /Fill in details/ }).click();
+  await waitAddressCard(page);
+}
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const addr = (number) => `${number} Sass Rd, New Baltimore, MI 48047`;
 // What only A (the 51613-style house) has.
@@ -70,7 +84,7 @@ const q = (sql) => JSON.parse(psql(`select coalesce(json_agg(t), '[]'::json) fro
 const lit = (value) => `'${String(value).replace(/'/g, "''")}'`;
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const rowsAt = (number) => q(`select id, address, price, beds, baths, sqft, year_built, hoa_fee_monthly, property_tax_annual, heating, roof, exterior, garage_type,
-  latitude, longitude, coordinate_status, coordinate_source, listing_url, listing_import, photo_url, notes, basement_style
+  latitude, longitude, coordinate_status, coordinate_source, listing_url, listing_import, photo_url, notes, basement_style, laundry_location
   from public.homes where search_id = ${lit(info.search)} and address like ${lit(`${number} Sass%`)}`);
 const CLEANUP = `delete from public.homes where search_id = ${lit(info.search)} and address ~ '^(516(1[3-9]|2[0-4]|3[0-7])|517[0-2][0-9]) Sass'`;
 const OWNER_PRIORITIES = `public.search_member_priorities where search_id = ${lit(info.search)} and user_id = ${lit(info.users.owner.id)}`;
@@ -151,7 +165,7 @@ async function run() {
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
   psql(CLEANUP);
   // QA_ONLY=iphone-390 runs one viewport.
-  for (const [label, device, A, B, AP, B2, SLOW, B3, A4, FAIL, SLOW5, B5, [APT, APT_B, APT2, APT2_B], [LINK_A, LINK_B, PASTE_A, PASTE_B, ANSWER, UNREAD]] of VIEWPORTS.filter(([name]) => !process.env.QA_ONLY || name === process.env.QA_ONLY)) {
+  for (const [label, device, A, B, AP, B2, SLOW, B3, A4, FAIL, SLOW5, B5, [APT, APT_B, APT2, APT2_B], [LINK_A, LINK_B, PASTE_A, PASTE_B, ANSWER, UNREAD], [TEXT_A10, TEXT_B10, TEXT_A11, FIND_B11]] of VIEWPORTS.filter(([name]) => !process.env.QA_ONLY || name === process.env.QA_ONLY)) {
     const owner = await signedIn(browser, 'owner', device);
     const open = () => [owner];
 
@@ -420,6 +434,72 @@ async function run() {
       assert(await owner.locator('.flh-stale-lookup').count() === 0, 'nothing held');
       const [row] = rowsAt(UNREAD);
       assert(row && row.listing_url === link, `the link kept: ${row?.listing_url}`);
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+    }, open);
+
+    await step(`[${label}] 10. A’s text with its link pasted, address changed to B: held and named; ${ANSWER} saves B without A’s link`, async () => {
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await pasteFirst(owner, linkedText(TEXT_A10));
+      assert(await owner.locator('#found-home-address').inputValue() === addr(TEXT_A10), 'the text’s address');
+      await owner.locator('#found-home-address').fill(addr(TEXT_B10));
+      await owner.locator('#found-home-address').press('Escape').catch(() => {});
+      await owner.getByRole('button', { name: /^Save Home$/ }).click();
+      const notice = owner.locator('.flh-stale-lookup');
+      await notice.waitFor({ timeout: 10000 });
+      const copy = await notice.innerText();
+      assert(copy.includes(`The listing details you pasted are for ${TEXT_A10} Sass Rd.`) && copy.includes(`The listing link is for ${TEXT_A10} Sass Rd, so it won’t be saved with this home.`), `held: ${copy}`);
+      assert(rowsAt(TEXT_B10).length === 0, 'nothing saved while held');
+      await shot(owner, `${label}-10-pasted-link-held`);
+      if (ANSWER === 'remove') {
+        await owner.getByRole('button', { name: `Remove details from ${TEXT_A10} Sass Rd` }).click();
+        await notice.waitFor({ state: 'detached' });
+        await save(owner);
+      } else {
+        await owner.getByRole('button', { name: 'Keep them and save' }).click();
+        await owner.locator('.flh-saved').waitFor({ timeout: 60000 });
+      }
+      const [row] = rowsAt(TEXT_B10);
+      assert(row && !row.listing_url && row.listing_import === null, `${ANSWER}: no link or snapshot of A: ${JSON.stringify([row?.listing_url, !!row?.listing_import])}`);
+      assert(ANSWER === 'remove' ? row.beds === '' : row.beds === '4', `${ANSWER}: beds ${row.beds}`);
+      assert(rowsAt(TEXT_A10).length === 0, 'A not saved');
+      await owner.getByRole('button', { name: 'Back to My Homes' }).click();
+    }, open);
+
+    const switchAnswer = ANSWER === 'remove' ? 'Start fresh' : 'Bring them along';
+    await step(`[${label}] 11. A’s text pasted, address typed as B, Find B: asked to switch from A; ${switchAnswer} → B’s row is only B`, async () => {
+      await owner.goto(`${base}/homes`, { waitUntil: 'networkidle' });
+      await openAdd(owner);
+      await pasteFirst(owner, linkedText(TEXT_A11));
+      await owner.locator('#found-home-address').fill(addr(FIND_B11));
+      await owner.locator('#found-home-address').press('Escape').catch(() => {});
+      // iPhone: a photo of the buyer's own, so there is something to bring along.
+      if (switchAnswer === 'Bring them along') {
+        await owner.locator('.flh-found input[type=file]').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG });
+        await owner.locator('.flh-found img').first().waitFor();
+      }
+      const before = owner.lookups;
+      await search(owner, addr(FIND_B11));
+      const confirm = owner.locator('.flh-switch-confirm');
+      await confirm.waitFor({ timeout: 10000 });
+      const copy = await confirm.innerText();
+      const asked = switchAnswer === 'Bring them along'
+        ? /Switch to a different home\?/.test(copy) && copy.includes(`${FIND_B11} Sass Rd is a different home from ${TEXT_A11} Sass Rd. Nothing FLH found for ${TEXT_A11} Sass Rd carries over, and neither do the listing details you pasted. Your photo can come along`)
+        : /Start fresh for a different home\?/.test(copy) && copy.includes(`${FIND_B11} Sass Rd is a different home from ${TEXT_A11} Sass Rd. Your pasted listing details for ${TEXT_A11} Sass Rd won’t carry over.`);
+      assert(asked, `asked: ${copy}`);
+      assert(owner.lookups === before, 'no request before the answer');
+      await shot(owner, `${label}-11-switch-from-pasted`);
+      await owner.getByRole('button', { name: switchAnswer }).click();
+      await waitFound(owner, FIND_B11);
+      const card = await owner.locator('.flh-found').innerText();
+      assert(/219,000/.test(card) && /3 bd/i.test(card) && !/4 bd/i.test(card), `B’s own facts: ${card.slice(0, 200)}`);
+      await save(owner);
+      const [row] = rowsAt(FIND_B11);
+      rowIsOnlyB(row, 'B11');
+      assert(!row.listing_url && row.basement_style === null && row.laundry_location === null, `none of A’s text: ${JSON.stringify([row.listing_url, row.basement_style])}`);
+      assert(!/wet bar/i.test(JSON.stringify(row.listing_import)), 'no evidence from A’s text');
+      if (switchAnswer === 'Bring them along') assert(row.photo_url && row.photo_url.includes('/storage/'), `the buyer’s photo came along: ${row.photo_url}`);
+      assert(rowsAt(TEXT_A11).length === 0, 'A not saved');
       await owner.getByRole('button', { name: 'Back to My Homes' }).click();
     }, open);
 

@@ -34,7 +34,7 @@ for (const number of [51690, 51691, 51692, 51693, 51694, 51695]) SCENARIOS[numbe
 // heating, cooling, exterior, roof and garage, at another map point; 51711–51719
 // (odd), 51723, 51726 and 51729 answer like 51613 but only after 5 s, so a slow first lookup can be
 // overtaken; 51721 fails outright (503 on both lookups).
-for (const number of [51701, 51703, 51705, 51707, 51709, 51725, 51727]) SCENARIOS[number] = { other: true };
+for (const number of [51701, 51703, 51705, 51707, 51709, 51714, 51716, 51725, 51727]) SCENARIOS[number] = { other: true };
 for (const number of [51711, 51713, 51715, 51717, 51719, 51723, 51726, 51729]) SCENARIOS[number] = { delayMs: 5000 };
 SCENARIOS[51721] = { fail: 'both', status: 503 };
 const OTHER_PROPERTY = {

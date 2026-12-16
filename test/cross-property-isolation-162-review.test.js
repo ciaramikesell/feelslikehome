@@ -20,7 +20,7 @@ import { documentedProperty, documentedSaleListing } from './support/rentcastDoc
 register('./support/aliasHooks.mjs', import.meta.url);
 const { normalizeRentCastFields } = await import('../src/lib/rentcast.js');
 const {
-  appliedImportFields, boundElsewhere, carryOverDraft, clearListingMaterial, heldListingMaterial, linkIsStale,
+  appliedImportFields, boundElsewhere, carryOverDraft, draftProperty, findSwitchPlan, draftBuyerContent, freshDraft, clearListingMaterial, heldListingMaterial, linkIsStale,
   staleListingCheck, staleLookupFields,
 } = await import('../src/lib/lookupSession.js');
 const { mergeImportFields, resolveImport } = await import('../src/lib/importDomain.js');
@@ -74,10 +74,15 @@ function pasteLands(state, text) {
     confirmedAnswers[suggestion.key] = suggestion.answer;
   }
   const textResult = { ...result, fields: result.fieldPatch, source: 'raw-text', factSuggestions: facts.suggestions };
-  return { ...state, form, applied, usedFacts, confirmedAnswers, importResult: combineImportResults(state.provider, textResult), pastedFor: state.pastedFor || String(form.address || '').trim() };
+  // runAutofill: the text is read for the draft's property (or the address it
+  // brings), and a URL it wrote is a link for that same property.
+  const readFor = state.pastedFor || String(form.address || '').trim();
+  const link = applied.listingUrl && applied.listingUrl !== state.applied.listingUrl ? { url: applied.listingUrl, address: readFor } : state.link || null;
+  return { ...state, form, applied, usedFacts, confirmedAnswers, importResult: combineImportResults(state.provider, textResult), pastedFor: readFor, link };
 }
 const start = (address = A) => ({ form: { ...emptyHome(), address }, applied: {}, usedFacts: {}, confirmedAnswers: {}, provider: null, importResult: null, pastedFor: '' });
-const check = (state, link = null) => staleListingCheck(state.form, { materialFor: state.provider?.searchedAddress || state.pastedFor, link, applied: state.applied, usedFacts: state.usedFacts, confirmedAnswers: state.confirmedAnswers });
+// HomeModal's staleNow: each source keeps its own property (draftProperty).
+const check = (state, link = state.link || null) => staleListingCheck(state.form, { materialFor: draftProperty(state.form.address, [state.provider?.searchedAddress, state.pastedFor]), link, applied: state.applied, usedFacts: state.usedFacts, confirmedAnswers: state.confirmedAnswers });
 // detachListing, as pure data: Remove (clearValues) or Keep. Either way the
 // material is let go (no snapshot source, no used facts, no confirmed answers).
 function detach(state, link, { clearValues }) {
@@ -200,7 +205,7 @@ test('nothing changes for the same property, unbound pasted text, or the intende
   const edited = { ...pasted.form, listingUrl: URL_A, sqft: '1700', notes: 'Corner lot' };
   const { draft } = carryOverDraft(edited, { applied: pasted.applied, usedFacts: pasted.usedFacts, confirmedAnswers: pasted.confirmedAnswers });
   assert.deepEqual([draft.sqft, draft.notes, draft.listingUrl, draft.beds, draft.basementStyle, draft.checks?.['features:Fireplace']], ['1700', 'Corner lot', '', '', null, undefined]);
-  assert.deepEqual(heldListingMaterial({}, {}), { fields: [], answers: [] });
+  assert.deepEqual(heldListingMaterial({}, {}), { fields: [], answers: [], link: '' });
 });
 
 /* ---------------------------- HomeModal wiring ---------------------------- */
@@ -209,26 +214,27 @@ test('HomeModal: links are recorded with the property they name, and a typed lin
   assert.match(modal, /const set = \(k, v\) => \{ if \(k === 'listingUrl'\) setLinkFor\(null\); setForm\(\(f\) => \(\{ \.\.\.f, \[k\]: v \}\)\); \};/);
   assert.match(modal, /if \(opts\.listingUrl !== undefined\) setLinkFor\(opts\.listingUrl \? \{ url: opts\.listingUrl, address \} : null\);/);
   assert.match(modal, /setLinkFor\(\{ url: raw, address: '' \}\);\s*setForm\(\(current\) => \(\{\s*\.\.\.current,\s*listingUrl: raw,/);
-  assert.match(modal, /setPastedFor\(''\); setLinkFor\(null\);\s*importApplied\.current = \{\};/, 'a switch forgets both');
+  assert.match(modal, /bindPasted\(''\); setLinkFor\(null\);\s*importApplied\.current = \{\};/, 'a switch forgets both');
   assert.match(modal, /const existing = linkIsStale\(form, linkFor\) \? null : findHomeByListingUrl\(existingHomes, form\.listingUrl\);/);
   // The fallback (a link with no address): the buyer's address becomes the link's.
   assert.match(modal, /lookupAddress\(address, \{ listingUrl: form\.listingUrl \}\);/);
 });
 
 test('HomeModal: save and paste are held for another property’s material or link; letting go clears every source', () => {
-  assert.match(modal, /const materialFor = providerResult\?\.searchedAddress \|\| pastedFor;/);
+  assert.match(modal, /const materialFor = draftProperty\(form\.address, \[providerResult\?\.searchedAddress, pastedFor\]\);/);
   assert.match(modal, /const staleNow = \(\) => staleListingCheck\(form, \{ materialFor, link: linkFor, applied: importApplied\.current, usedFacts, confirmedAnswers \}\);/);
   const submit = modal.match(/const submit = async \(options\) => \{[\s\S]*?savingRef\.current = true;/)[0];
   assert.match(submit, /if \(!savingRef\.current && form\.address\.trim\(\)\) \{\s*const stale = staleNow\(\);\s*if \(stale\.material \|\| stale\.link\) \{\s*if \(stale\.count > 0 \|\| stale\.link\) setStaleHold\(\{ quickSave \}\);\s*else \{ detachListing\(\); setQueuedSave\(\{ quickSave \}\); \}\s*return;\s*\}\s*\}\s*if \(!form\.address\.trim\(\) \|\| savingRef\.current\) return;\s*savingRef\.current = true;/);
   const detachFn = modal.match(/const detachListing = [\s\S]*?\n {2}\};/)[0];
-  for (const needle of ['importApplied.current = {};', "setProviderResult(null); setImportResult(null); setLastLookupAddress(''); setPastedFor('');",
+  for (const needle of ['importApplied.current = {};', "setProviderResult(null); setImportResult(null); setLastLookupAddress(''); bindPasted('');",
     'setConfirmedAnswers({});', 'setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);', 'setAnswerSuggestions([]);',
     "setForm((f) => (f.listingUrl === url ? { ...f, listingUrl: '' } : f));", 'setLinkFor(null);', 'setStaleHold(false);']) assert.ok(detachFn.includes(needle), needle);
   // Keep never keeps the link; Remove clears answers too.
   assert.match(detachFn, /clearListingMaterial\(f, clearValues \? held : \{ fields: held\.fields\.filter\(\(key\) => COORDINATE_FIELDS\.includes\(key\)\), answers: \[\] \}\)/);
   const autofill = modal.match(/const runAutofill = \(\) => \{[\s\S]*?\/\/ Garage spaces/)[0];
   assert.match(autofill, /const stale = staleNow\(\);\s*if \(stale\.material\) \{\s*if \(stale\.count > 0\) setStaleHold\(\{ paste: true \}\);\s*else \{ detachListing\(\{ keepText: true \}\); setQueuedSave\(\{ paste: true \}\); \}\s*return;\s*\}/);
-  assert.match(modal, /setPastedFor\(\(current\) => current \|\| String\(next\.address \|\| ''\)\.trim\(\)\);/);
+  assert.match(modal, /const readFor = pastedForRef\.current \|\| String\(merged\.address \|\| ''\)\.trim\(\);/);
+  assert.match(modal, /bindPasted\(readFor\);/);
   assert.match(modal, /if \(queuedSave\.paste\) runAutofill\(\); else submit\(queuedSave\);/);
   const notice = modal.match(/function StaleLookupNotice[\s\S]*?\n\}/)[0];
   assert.match(notice, /The listing link is for \$\{short\(link\)\}, so it won’t be saved with this \$\{home\}\./);
@@ -295,4 +301,101 @@ dbTest('the same property keeps everything: paste and lookup saved on A with the
   assert.equal(home.listingUrl, URL_A);
   assert.ok(home.listingImport?.pastedFacts?.length, 'the pasted facts sit on A’s snapshot');
   assert.equal(fieldProvenance(home.yearBuilt, home.listingImport, 'yearBuilt'), 'listing');
+});
+
+/* ------------------ review 2: identity before any material is combined ------------------ */
+
+const TEXT_A_LINKED = `${A}\n${URL_A}\n${TEXT_A}`;
+
+test('journey 1: a listing URL in pasted text is A’s link; after the address changes, Remove and Keep both drop it', () => {
+  const pasted = pasteLands(start(A), TEXT_A_LINKED);
+  assert.equal(pasted.form.listingUrl, URL_A, 'the paste wrote the link');
+  assert.deepEqual(pasted.link, { url: URL_A, address: A }, 'runAutofill records it for the property the text was read for');
+  const moved = { ...pasted, form: { ...pasted.form, address: B } };
+  const stale = check(moved);
+  assert.deepEqual([stale.material, stale.link, stale.linkUrl], [true, true, URL_A]);
+  assert.equal(stale.held.link, URL_A, 'held as material even without the record');
+  assert.equal(staleListingCheck(moved.form, { materialFor: A, applied: moved.applied, usedFacts: moved.usedFacts, confirmedAnswers: moved.confirmedAnswers }).link, true, 'no record: still the material’s link');
+  for (const clearValues of [true, false]) assert.equal(detach(moved, null, { clearValues }).form.listingUrl, '', clearValues ? 'Remove' : 'Keep');
+  // Before review 2: heldListingMaterial excluded listingUrl and no link was recorded, so Remove kept A's URL.
+  const before = clearListingMaterial(moved.form, { fields: check(moved).held.fields, answers: check(moved).held.answers });
+  assert.equal(before.listingUrl, URL_A, 'clearing the fields alone keeps the URL (the gap)');
+});
+
+test('journey 1, kept as before: the same property keeps the pasted link; text pasted before any address goes with the buyer’s', () => {
+  const pasted = pasteLands(start(A), TEXT_A_LINKED);
+  assert.equal(check({ ...pasted, form: { ...pasted.form, address: '100 Example Lane, Testville, MI 48000' } }).link, false);
+  // A link the buyer typed over the pasted one is theirs.
+  assert.equal(check({ ...pasted, form: { ...pasted.form, address: B, listingUrl: 'https://example.com/mine' } }, null).link, false);
+  // Unreadable-link fallback: the link FLH could read no address from goes with the address the buyer gives.
+  assert.equal(linkIsStale({ address: B, listingUrl: 'https://example-realty.com/listing/1' }, { url: 'https://example-realty.com/listing/1', address: '' }), false);
+});
+
+test('journey 2: paste A, type B, Find B is a switch from A; B’s lookup never lands on A’s material', () => {
+  const pasted = pasteLands(start(A), TEXT_A);
+  const typedB = { ...pasted, form: { ...pasted.form, address: B, sqft: '1700' } };
+  const content = draftBuyerContent({ form: typedB.form, applied: typedB.applied, usedFacts: typedB.usedFacts, pasteText: TEXT_A });
+  // Before review 2: the plan compared B with B and merged B's lookup onto A's facts.
+  assert.equal(findSwitchPlan(typedB.form.address, B, content), 'keep', 'the gap');
+  // Now the draft's property is what its material describes.
+  const current = draftProperty(typedB.form.address, [typedB.provider?.searchedAddress, typedB.pastedFor]);
+  assert.equal(current, A);
+  assert.equal(findSwitchPlan(current, B, content), 'confirm', 'asked: Bring them along / Start fresh / Keep');
+  // Bring them along: the buyer's sqft only; then B's lookup on the fresh draft.
+  const { draft } = carryOverDraft(typedB.form, { applied: typedB.applied, usedFacts: typedB.usedFacts, confirmedAnswers: typedB.confirmedAnswers });
+  const lookupB = { fields: { address: B, beds: '3', baths: '1', yearBuilt: '1955' }, searchedAddress: B };
+  const landed = lookupLands({ ...start(B), form: { ...draft, address: B } }, lookupB);
+  assert.deepEqual([landed.form.beds, landed.form.baths, landed.form.sqft, landed.form.basementStyle, landed.form.hoaFeeMonthly, landed.form.checks?.['features:Fireplace']],
+    ['3', '1', '1700', null, null, undefined], 'B’s facts, the buyer’s sqft, none of A’s text');
+  assert.equal(snapshotSource(landed).pastedFacts, undefined, 'no pasted facts from A on B’s snapshot');
+  // Start fresh: nothing at all.
+  assert.deepEqual(freshDraft(typedB.form).sqft, emptyHome().sqft);
+});
+
+test('journey 2, identity: a lookup’s address never stands in for text pasted for another property', () => {
+  assert.equal(draftProperty(B, [B, A]), A, 'B’s lookup does not make A’s paste B’s');
+  assert.equal(draftProperty(B, [A, '']), A);
+  assert.equal(draftProperty(A, [A, '100 Example Lane, Testville, MI 48000']), A, 'the same property');
+  assert.equal(draftProperty('', [null, A]), A, 'an emptied address field still holds A’s material');
+  assert.equal(draftProperty(B, [null, '']), B, 'nothing bound: the address field');
+  // The stale check therefore holds A's paste even beside a lookup for B.
+  const mixed = { ...pasteLands(start(A), TEXT_A), provider: { searchedAddress: B, fields: {} } };
+  assert.equal(check({ ...mixed, form: { ...mixed.form, address: B } }).material, true);
+});
+
+test('HomeModal: identity is enforced before Find, a lookup answer and a paste combine anything', () => {
+  const find = modal.match(/const handleFind = [\s\S]*?\n {2}\};/)[0];
+  assert.match(find, /const current = draftProperty\(form\.address, \[providerResult\?\.searchedAddress, pastedFor, linkFor\?\.url === form\.listingUrl \? linkFor\?\.address : ''\]\);/);
+  assert.match(find, /const plan = findSwitchPlan\(current, target, content\);/);
+  assert.match(find, /setPendingSwitch\(\{ input: raw, from: current, to: target \|\| raw, content \}\);/);
+  assert.match(find, /else startFresh\(current, \{ keep \}\);/);
+  const lookup = modal.match(/const lookupAddress = async \(rawAddress, opts = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
+  const at = (needle) => lookup.indexOf(needle);
+  assert.ok(at('if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }') > at('if (!stillCurrent()) { dropAnswer(); return; }'));
+  assert.ok(at('if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }') < at('setProviderResult(lookup);'));
+  assert.match(modal, /const bindPasted = \(address\) => \{ pastedForRef\.current = address; setPastedFor\(address\); \};/);
+  assert.match(modal, /if \(String\(pastedFields\.listingUrl \|\| ''\)\.trim\(\)\) setLinkFor\(\{ url: pastedFields\.listingUrl, address: readFor \}\);/);
+  assert.match(modal, /const url = stale\.linkUrl;/);
+});
+
+dbTest('journey 1 saved: Remove after the address changed saves no pasted link of A', async () => {
+  const address = '240 Other Rd, Testville, MI 48000';
+  const pasted = pasteLands(start(A), TEXT_A_LINKED);
+  const saved = await persist(detach({ ...pasted, form: { ...pasted.form, address } }, null, { clearValues: true }));
+  const [row] = rowAt(address);
+  assert.equal(row.id, saved.id);
+  assert.deepEqual([!!row.listing_url, row.listing_import, row.beds], [false, null, '']);
+});
+
+dbTest('journey 2 saved: Bring them along then B’s lookup: B’s row holds B’s facts and the buyer’s value, none of A’s text', async () => {
+  const address = '250 Other Rd, Testville, MI 48000';
+  const pasted = pasteLands(start(A), TEXT_A_LINKED);
+  const typed = { ...pasted.form, address, sqft: '1700' };
+  const { draft } = carryOverDraft(typed, { applied: pasted.applied, usedFacts: pasted.usedFacts, confirmedAnswers: pasted.confirmedAnswers });
+  const landed = lookupLands({ ...start(address), form: { ...draft, address } }, { fields: { address, beds: '3', baths: '1' }, searchedAddress: address });
+  const saved = await persist(landed);
+  const home = await reopen(saved.id);
+  assert.deepEqual([home.beds, home.baths, home.sqft, home.basementStyle, home.hoaFeeMonthly, home.listingUrl || ''], ['3', '1', '1700', null, null, '']);
+  assert.ok(!JSON.stringify(home.listingImport).includes('wet bar'), 'no evidence from A’s text');
+  assert.equal(fieldProvenance(home.sqft, home.listingImport, 'sqft'), 'you');
 });

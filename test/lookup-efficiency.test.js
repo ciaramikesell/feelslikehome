@@ -214,9 +214,9 @@ test('Add Home: every Find decides isolation first; a different property is a fr
   // Duplicates first (nothing in the draft changes), then the plan, then any lookup or link handling.
   assert.ok(at('findHomeByListingUrl(existingHomes, raw)') < at('findSwitchPlan('));
   assert.ok(at('findHomeByAddress(existingHomes, target)') < at('findSwitchPlan('));
-  assert.ok(at("if (plan === 'confirm' && !confirmed)") < at('startFresh(form.address.trim(), { keep })'));
-  assert.ok(at('startFresh(form.address.trim(), { keep })') < at('if (looksLikeUrl) {'), 'an unreadable link is handled on the fresh draft too');
-  assert.ok(at('startFresh(form.address.trim(), { keep })') < at('lookupAddress(raw'));
+  assert.ok(at("if (plan === 'confirm' && !confirmed)") < at('startFresh(current, { keep })'));
+  assert.ok(at('startFresh(current, { keep })') < at('if (looksLikeUrl) {'), 'an unreadable link is handled on the fresh draft too');
+  assert.ok(at('startFresh(current, { keep })') < at('lookupAddress(raw'));
   assert.match(find, /draftBuyerContent\(\{ form, applied: importApplied\.current, usedFacts, photoStaged: !!photoFile, pasteText \}\)/);
   const fresh = modal.match(/const startFresh = \(fromAddress, \{ keep = false \} = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
   // Issue #162: no answer for an earlier request lands on the new draft, and

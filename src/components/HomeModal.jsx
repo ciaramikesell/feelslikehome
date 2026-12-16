@@ -35,7 +35,7 @@ import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
 import { importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
-import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, lookupCacheKey, removeCarriedValues, sameProperty as isSameProperty, staleListingCheck } from '@/lib/lookupSession';
+import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, boundElsewhere, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, draftProperty, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, lookupCacheKey, removeCarriedValues, sameProperty as isSameProperty, staleListingCheck } from '@/lib/lookupSession';
 import { findInputLabel, foundDetailsLine, foundHomeEssentials, foundHomePriceLine, savedHomeSummary } from '@/lib/addHomeSave';
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES, PHOTO_BUCKET, storagePathFromPublicUrl } from '@/lib/homePhoto';
 
@@ -933,7 +933,11 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // the address it names ({ url, address }; address '' when FLH could read
   // none, so the address the buyer then gives is the link's). A link the
   // buyer types in the editor is theirs (set() forgets the record).
+  // pastedForRef is the same, set synchronously, for a lookup answer that
+  // lands in the same tick as a switch (a cached answer).
   const [pastedFor, setPastedFor] = useState('');
+  const pastedForRef = useRef('');
+  const bindPasted = (address) => { pastedForRef.current = address; setPastedFor(address); };
   const [linkFor, setLinkFor] = useState(null);
   const [duplicateReason, setDuplicateReason] = useState('listing');
   const [switchNote, setSwitchNote] = useState('');
@@ -1137,7 +1141,9 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Issue #162 (and its review): the listing material on this draft (a lookup,
   // pasted listing text, facts added and answers confirmed from it) is for the
   // property it was read for; the link FLH set is for the property it names.
-  const materialFor = providerResult?.searchedAddress || pastedFor;
+  // Each source keeps its own property: a lookup's address never stands in for
+  // text pasted for another property, or the other way round.
+  const materialFor = draftProperty(form.address, [providerResult?.searchedAddress, pastedFor]);
   const staleNow = () => staleListingCheck(form, { materialFor, link: linkFor, applied: importApplied.current, usedFacts, confirmedAnswers });
   // Let go of listing material for a property the draft no longer names, so
   // nothing saves it as a snapshot, evidence, offered fact or map point (and
@@ -1155,14 +1161,14 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         return clearListingMaterial(f, clearValues ? held : { fields: held.fields.filter((key) => COORDINATE_FIELDS.includes(key)), answers: [] });
       });
       importApplied.current = {};
-      setProviderResult(null); setImportResult(null); setLastLookupAddress(''); setPastedFor('');
+      setProviderResult(null); setImportResult(null); setLastLookupAddress(''); bindPasted('');
       if (!keepText) { setPasteText(''); setParseMsg(''); }
       setReviewedText(''); setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
       setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
       setImportPhase((phase) => (phase === 'success' || phase === 'text-success' ? 'empty' : phase));
     }
     if (stale.link) {
-      const url = linkFor?.url;
+      const url = stale.linkUrl;
       setForm((f) => (f.listingUrl === url ? { ...f, listingUrl: '' } : f));
       setLinkFor(null);
     }
@@ -1186,8 +1192,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     else if (!clearValues) setQueuedSave({ quickSave: !!hold.quickSave });
   };
   const staleNotice = staleState && (staleState.count > 0 || staleState.link) ? <StaleLookupNotice
-    from={staleState.material ? materialFor : linkFor?.address} lookedUp={staleState.material && !!providerResult}
-    count={staleState.count} answers={staleState.answers} link={staleState.link ? linkFor?.address || '' : ''} vocabulary={vocabulary}
+    from={staleState.material ? materialFor : staleState.linkAddress} lookedUp={staleState.material && !!providerResult && materialFor === String(providerResult.searchedAddress || "").trim()}
+    count={staleState.count} answers={staleState.answers} link={staleState.link ? staleState.linkAddress : ''} vocabulary={vocabulary}
     onRemove={() => resolveStale({ clearValues: true })} onKeep={() => resolveStale()} /> : null;
   const nsKey = (cat, label) => `${cat}:${label}`;
   const setRatingItem = (cat, label, v) => setForm((f) => ({ ...f, ratings: { ...f.ratings, [nsKey(cat, label)]: v } }));
@@ -1233,7 +1239,14 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const canonicalAdditions = Object.keys(result.fieldPatch);
     const merged = mergeImportFields(facts.home, result.fieldPatch);
     // What this paste wrote (basics), so a lookup for another property can take it back.
-    importApplied.current = { ...importApplied.current, ...appliedImportFields(facts.home, merged) };
+    const pastedFields = appliedImportFields(facts.home, merged);
+    importApplied.current = { ...importApplied.current, ...pastedFields };
+    // The property this text is read for: the draft's, or (pasted before
+    // there was an address) whatever address it brings.
+    const readFor = pastedForRef.current || String(merged.address || '').trim();
+    // A listing URL in the text is a link for that same property (review #2:
+    // it was saved on another address after Remove).
+    if (String(pastedFields.listingUrl || '').trim()) setLinkFor({ url: pastedFields.listingUrl, address: readFor });
     // Answers confirmed from earlier text stay confirmed whatever this text says;
     // a contrary sentence is shown on the row as information only.
     const rerun = personalAnswers
@@ -1253,7 +1266,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setConfirmedAnswers(rerun.confirmed);
     setFactSuggestions(facts.suggestions);
     setReviewedText(pasteText);
-    setPastedFor((current) => current || String(next.address || '').trim());
+    bindPasted(readFor);
     setUsedFacts(facts.used);
     setFactDecisions(Object.fromEntries(Object.keys(facts.used).map((id) => [id, 'used'])));
     // The evidence itself is listing material and is kept on the import snapshot,
@@ -1389,7 +1402,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
     setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
     setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
-    setLastLookupAddress(''); setEditDetailsOpen(false); setPastedFor(''); setLinkFor(null);
+    setLastLookupAddress(''); setEditDetailsOpen(false); bindPasted(''); setLinkFor(null);
     importApplied.current = {};
     if (carry) setForm(carry.draft);
     else setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
@@ -1498,6 +1511,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       }
     }
     if (!stillCurrent()) { dropAnswer(); return; }
+    // Property identity before anything is combined: text pasted for another
+    // property never joins this answer or takes its address (handleFind lets
+    // such material go first; this holds whatever the path).
+    if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }
 
     setLastLookupAddress(address);
 
@@ -1542,16 +1559,21 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const sameAddressHome = target ? findHomeByAddress(existingHomes, target) : null;
     if (sameAddressHome) { setDuplicateReason('address'); setDuplicateHome(sameAddressHome); return; }
 
-    // Another property than the one in this draft? (findSwitchPlan)
+    // Another property than the one in this draft? (findSwitchPlan) The
+    // draft's property is what its imported material describes (a lookup,
+    // pasted text, a link FLH set), not only what the address field says:
+    // text pasted for A, then the address typed as B, then Find B is a switch
+    // from A (review #2), never B's lookup merged onto A's material.
+    const current = draftProperty(form.address, [providerResult?.searchedAddress, pastedFor, linkFor?.url === form.listingUrl ? linkFor?.address : '']);
     const content = draftBuyerContent({ form, applied: importApplied.current, usedFacts, photoStaged: !!photoFile, pasteText });
-    const plan = findSwitchPlan(form.address, target, content);
+    const plan = findSwitchPlan(current, target, content);
     if (plan === 'confirm' && !confirmed) {
-      setPendingSwitch({ input: raw, from: form.address.trim(), to: target || raw, content });
+      setPendingSwitch({ input: raw, from: current, to: target || raw, content });
       return;
     }
     setPendingSwitch(null);
     if (plan === 'keep') setSwitchNote('');
-    else startFresh(form.address.trim(), { keep });
+    else startFresh(current, { keep });
 
     if (looksLikeUrl) {
       if (result?.address) {
