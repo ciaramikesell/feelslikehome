@@ -236,6 +236,9 @@ export function parseListingText(text, searchType = null, { urlAddress = null } 
   const out = {};
   const isRental = normalizeSearchIntent(typeof searchType === 'object' ? searchType?.searchType : searchType) === 'rental';
 
+  // Counts and their units must share a line ("4 bd"); a number on one line and
+  // a label on the next ("4" / "Bathrooms: 2") is not a count. Units on their
+  // own line are joined first (listingExtraction.js).
   let m;
   if (isRental) {
     m = t.match(/\$\s?([\d,]{3,7})\s*(?:\/\s*(?:mo(?:nth)?|month)|per\s+month)\b/i)
@@ -249,13 +252,13 @@ export function parseListingText(text, searchType = null, { urlAddress = null } 
     if (m) out.estMonthly = m[1].replace(/,/g, '');
   }
 
-  m = t.match(/(\d+(?:\.\d+)?)\s*(?:bed(?:room)?s?|bd|br)\b/i);
+  m = t.match(/(\d+(?:\.\d+)?)[ \t]*(?:bed(?:room)?s?|bd|br)\b/i);
   if (m) out.beds = m[1];
 
-  m = t.match(/(\d+(?:\.\d+)?)\s*(?:bath(?:room)?s?|ba)\b/i);
+  m = t.match(/(\d+(?:\.\d+)?)[ \t]*(?:bath(?:room)?s?|ba)\b/i);
   if (m) out.baths = m[1];
 
-  m = t.match(/([\d,]{3,6})\s*(?:sq\.?\s?ft|sqft|square feet|square foot)/i);
+  m = t.match(/([\d,]{3,6})[ \t]*(?:sq\.?\s?ft|sqft|square feet|square foot)/i);
   if (m) out.sqft = m[1].replace(/,/g, '');
 
   m = t.match(/([\d.,]+\s*acres?)\b/i) || t.match(/lot(?:\s*size)?\s*[:\-]?\s*([\d.,]+\s*(?:acres?|sq\.?\s?ft))/i);

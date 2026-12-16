@@ -82,9 +82,93 @@ function headingKind(line) {
 const ESTIMATE_LINE = /\b(?:zestimate|rent zestimate|redfin estimate|realtor\.com estimate|estimated (?:home )?value|home value estimate|value estimate)\b/i;
 const HISTORY_LINE = /^(?:last sold|sold for|sold price|previously (?:sold|listed)|last (?:sale|listed)|tax(?:es)? assessed|assessed value|tax assessment|annual tax amount|property taxes? \(?(?:19|20)\d{2})\b/i;
 
+// The same normalisation as normalizeListingText, keeping which lines were
+// bullet items (a bulleted line is a list entry, never a label or its value).
+function normalizedLines(text) {
+  const out = [];
+  const base = String(text || '')
+    .replace(/\r\n?/g, '\n').replace(ZERO_WIDTH, '').replace(ODD_SPACES, ' ')
+    .replace(/[\uFF1A\uFE13]/g, ':').replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, '"');
+  for (const raw of base.split('\n')) {
+    const parts = raw.split(/\s*[•▪●◦·]\s*/);
+    parts.forEach((part, index) => {
+      const line = part.replace(/[ \t]+/g, ' ').trim();
+      if (line) out.push({ line, bulleted: parts.length > 1 && (index > 0 || /^\s*[•▪●◦·]/.test(raw)) });
+    });
+  }
+  return out;
+}
+
+/* ------------------------------ Multiline pairing ------------------------------ */
+// Screenshot OCR returns a facts table in reading order, so a label and its
+// value often land on separate lines ("Fireplace" / "None"). Before anything
+// is read:
+//   - a known label alone on its line, followed by one value-like line, is
+//     read as "Label: Value" (so "Fireplace" / "None" is a stated No);
+//   - a known label alone with no clear value is dropped: a bare feature
+//     label never states that the home has the feature;
+//   - two or more bare labels in a row (a two-column table read as all labels,
+//     then all values) are never paired: which value belongs to which label is
+//     unknowable from the text, so all of them stay Unknown;
+//   - a lone number followed by a stats unit ("4" / "bd") or by a street line
+//     ("1234" / "Example Ln") is joined.
+// A bare label that is also a section heading ("Basement", "Appliances") is
+// kept as a heading when it has no value line after it.
+
+const STAT_UNIT = /^(?:bds?|beds?|bedrooms?|br|bas?|baths?|bathrooms?|sq\.?\s?ft\.?|sqft|square (?:feet|foot)|acres?)$/i;
+const SENTENCE = /[.!?]\s+\S|[.!?]$/;
+
+function bareLabel(item) {
+  if (!item || item.bulleted) return false;
+  const text = item.line.replace(/\s*:\s*$/, '');
+  if (/:/.test(text)) return false;
+  return LABEL_INDEX.has(labelKey(text));
+}
+
+function valueLike(item) {
+  if (!item || item.bulleted) return false;
+  const { line } = item;
+  if (line.length > 48 || /:/.test(line)) return false;
+  // A stats line ("3 ba", "2,140 sqft") is its own fact, never another label's value.
+  if (/\b(?:bds?|bas?|baths?|beds?|sq\.?\s?ft|sqft)\b/i.test(line) && !STAT_UNIT.test(line)) return false;
+  if (bareLabel(item) || headingKind(line)) return false;
+  // A sentence ("Fully fenced backyard.") is prose, not a table value.
+  if (SENTENCE.test(line) && line.split(/\s+/).length >= 3) return false;
+  if (scoreAddress(line)) return false;
+  return true;
+}
+
+function pairLines(items) {
+  const out = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const next = items[i + 1];
+    // "4" / "bd", "2,140" / "sqft"
+    if (/^\$?\d[\d,]*(?:\.\d+)?$/.test(item.line) && next && STAT_UNIT.test(next.line)) {
+      out.push({ line: `${item.line} ${next.line}`, bulleted: item.bulleted }); i += 1; continue;
+    }
+    // "1234" / "Example Ln"
+    if (/^\d{1,6}[A-Za-z]?$/.test(item.line) && next && scoreAddress(`${item.line} ${next.line}`)) {
+      out.push({ line: `${item.line} ${next.line}`, bulleted: item.bulleted }); i += 1; continue;
+    }
+    if (item.bulleted && bareLabel({ ...item, bulleted: false })) continue; // "• Deck": a bare label, never a fact
+    if (!bareLabel(item)) { out.push(item); continue; }
+    const previousBare = bareLabel(items[i - 1]) && !(out.length && out[out.length - 1].paired);
+    const inRun = previousBare || bareLabel(next);
+    if (!item.bulleted && !inRun && valueLike(next)) {
+      out.push({ line: `${item.line.replace(/\s*:\s*$/, '')}: ${next.line}`, bulleted: false, paired: true });
+      i += 1;
+      continue;
+    }
+    // Unpaired: a heading stays a heading; anything else is dropped.
+    if (headingKind(item.line)) out.push(item);
+  }
+  return out;
+}
+
 export function segmentListingText(text) {
   let kind = 'header';
-  return normalizeListingText(text).split('\n').filter(Boolean).map((line) => {
+  return pairLines(normalizedLines(text)).map(({ line }) => {
     const heading = headingKind(line);
     if (heading) { kind = heading; return { line, kind, heading: true }; }
     if (ESTIMATE_LINE.test(line)) return { line, kind: 'estimate', heading: false };
@@ -98,6 +182,17 @@ export function segmentListingText(text) {
  * the text has no headings at all this is the normalised text itself. */
 export function listingReadingText(text) {
   return segmentListingText(text).filter((item) => !item.heading && !SET_ASIDE.has(item.kind)).map((item) => item.line).join('\n');
+}
+
+/** The reading text for prose readers. In a "Label: Value" line whose label
+ * FLH knows, only the value is prose: the label word ("Fireplace: Hardwood
+ * floors") is never a mention of the feature. The labelled-facts reader alone
+ * decides what a labelled value means. */
+export function proseReadingText(text) {
+  return listingReadingText(text).split('\n').map((line) => {
+    const m = line.match(LABELLED_LINE);
+    return m && LABEL_INDEX.has(labelKey(m[1])) ? m[2].trim() : line;
+  }).join('\n');
 }
 
 /** Which kinds of material were set aside, with line counts only (no content). */

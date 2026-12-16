@@ -26,7 +26,7 @@
 import { foldLegacyCheckAliases, getItemlistCategories, isExperientialCriterion } from './constants.js';
 import { SHARED_BOOLEAN_FACT_FIELDS, visibleOrderedItems } from './matching.js';
 import { countyRecordContext } from './listingContext.js';
-import { labeledFeatureEvidence, listingReadingText, mergeFeatureEvidence } from './listingExtraction.js';
+import { labeledFeatureEvidence, listingReadingText, mergeFeatureEvidence, proseReadingText } from './listingExtraction.js';
 
 const FLOOR1 = '(?:first|1st|main|ground|entry)[ -]?(?:floor|level)';
 const UPPER = '(?:second|2nd|upper)[ -]?(?:floor|level)';
@@ -268,7 +268,7 @@ export function classifyListingText(text) {
   // details are set aside first; portal "Label: Value" lines are read by label
   // meaning and merged (a Yes and a No for one concept is a conflict).
   const reading = listingReadingText(text);
-  const scopes = sentenceScopes(reading);
+  const scopes = sentenceScopes(proseReadingText(text));
   const prose = Object.entries(LISTING_TEXT_CONCEPTS).map(([concept, rule]) => {
     const found = readRuleInScopes(scopes, rule);
     return found ? { concept, ...found } : null;
