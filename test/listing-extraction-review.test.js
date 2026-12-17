@@ -7,7 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { findListingAddress, labeledListingFields, listingLinks, sameListedAddress, segmentListingText } from '../src/lib/listingExtraction.js';
+import { findListingAddress, fullerListedAddress, labeledListingFields, listingLinks, sameListedAddress, segmentListingText } from '../src/lib/listingExtraction.js';
+import { boundElsewhere, draftProperty, findSwitchPlan, linkIsStale, staleListingCheck } from '../src/lib/lookupSession.js';
 import { extractListingEvidence } from '../src/lib/extractListing.js';
 import {
   listingTextIdentity, parseListingText, parseListingTextDetailed, parseListingTextFindings, pastedTextFits,
@@ -266,4 +267,122 @@ test('acceptance stays suggestion-only: no feature is applied to the home by imp
   for (const item of contract(text).evidence.facts.filter((f) => ['centralAir', 'fencedYard'].includes(f.concept))) {
     assert.equal(item.matchUse, 'after_confirmation');
   }
+});
+
+/* ------------- Second review: identity through Add Home, labelled price ------------- */
+
+const SASS = (n) => `https://www.zillow.com/homedetails/${n}-Sass-Rd-New-Baltimore-MI-48047/${n}0_zpid/`;
+const sass = (n) => `${n} Sass Rd, New Baltimore, MI 48047`;
+
+// The bindings runAutofill makes for pasted text (HomeModal.jsx), for a draft
+// whose address is `draft` (empty when nothing was entered yet).
+function pasteBindings(text, draft = '') {
+  const identity = listingTextIdentity(text);
+  assert.equal(pastedTextFits(draft, identity), 'fits');
+  const textFor = ['found', 'link'].includes(identity.status) ? identity.address : '';
+  const readFor = (textFor && fullerListedAddress(draft, textFor)) || '';
+  const fields = parseListingText(text);
+  return { pastedFor: readFor, link: fields.listingUrl ? { url: fields.listingUrl, address: readFor } : null, address: readFor || draft, fields };
+}
+
+test('identity 2: a pasted link that names the property binds the pasted material and the link, with no address in the text', () => {
+  const text = `${SASS(51730)}\n4 beds, 2 baths. Walkout basement.`;
+  assert.deepEqual(listingTextIdentity(text), { status: 'link', address: sass(51730) });
+  const draft = pasteBindings(text);
+  assert.equal(draft.pastedFor, sass(51730));
+  assert.deepEqual(draft.link, { url: SASS(51730), address: sass(51730) });
+  assert.equal(draft.address, sass(51730), 'the empty draft address takes the link\'s identity');
+
+  // Typing another address: #211's Save guard holds the material and the link.
+  const form = { ...emptyHome(), address: sass(51731), beds: '4', baths: '2', listingUrl: SASS(51730) };
+  const materialFor = draftProperty(form.address, [draft.pastedFor]);
+  assert.equal(materialFor, sass(51730));
+  const check = staleListingCheck(form, { materialFor, link: draft.link, applied: { beds: '4', baths: '2', listingUrl: SASS(51730) } });
+  assert.equal(check.material, true);
+  assert.equal(check.link, true);
+  assert.equal(check.linkAddress, sass(51730));
+  assert.ok(linkIsStale(form, draft.link));
+  // Finding another address: the switch is asked about (or a fresh draft), never kept.
+  const current = draftProperty('', [draft.pastedFor, draft.link.address]);
+  assert.equal(current, sass(51730));
+  assert.notEqual(findSwitchPlan(current, sass(51738), ['photo']), 'keep');
+  assert.equal(findSwitchPlan(current, sass(51730), ['photo']), 'keep', 'the same property is kept');
+});
+
+test('identity 2: a partial text address with a fuller link address keeps and validates the fuller identity', () => {
+  const text = `51734 Sass Rd\n${SASS(51734)}\n4 beds, 2 baths.`;
+  assert.deepEqual(listingTextIdentity(text), { status: 'found', address: sass(51734) });
+  assert.equal(parseListingText(text).address, sass(51734), 'the import fills the fuller address');
+  const draft = pasteBindings(text);
+  assert.equal(draft.pastedFor, sass(51734));
+  // Another city or ZIP for the same street number is another property.
+  for (const other of ['51734 Sass Rd, Chesterfield, MI 48051', '51734 Sass Rd, New Baltimore, MI 48051']) {
+    assert.equal(pastedTextFits(other, listingTextIdentity(text)), 'other', other);
+    assert.ok(boundElsewhere(other, draft.pastedFor), other);
+  }
+  // A draft with the short form is the same property and is completed.
+  assert.equal(pasteBindings(text, '51734 Sass Rd').address, sass(51734));
+  // A unit only the text states and a locality only the link states are kept together.
+  const unit = `1200 Lake Shore Dr Unit 4\nhttps://www.zillow.com/homedetails/1200-Lake-Shore-Dr-Chicago-IL-60610/1_zpid/\n2 bd`;
+  assert.equal(listingTextIdentity(unit).address, '1200 Lake Shore Dr Unit 4, Chicago, IL 60610');
+  assert.equal(pastedTextFits('1200 Lake Shore Dr Unit 5, Chicago, IL 60610', listingTextIdentity(unit)), 'other');
+  assert.equal(fullerListedAddress('12 Main St', '14 Main St, Springfield, IL 62701'), null);
+});
+
+test('identity 2: ordinary addressless pastes bind nothing and fill no address', () => {
+  const text = '4 beds, 2 baths. Walkout basement with a wet bar.';
+  assert.deepEqual(listingTextIdentity(text), { status: 'none', address: null });
+  const draft = pasteBindings(text);
+  assert.equal(draft.pastedFor, '');
+  assert.equal(draft.link, null);
+  assert.equal(draft.address, '');
+  assert.equal(pasteBindings(text, '12 Main St').address, '12 Main St', 'the buyer\'s address is left as typed');
+  // An unreadable link names no property, so it is bound to none.
+  assert.equal(listingTextIdentity('https://example-realty.com/listing/77\n3 bd').status, 'none');
+});
+
+test('identity 2: runAutofill binds the text\'s identity, fuller form, to the pasted material and the link', () => {
+  const source = readFileSync(new URL('../src/components/HomeModal.jsx', import.meta.url), 'utf8');
+  const body = source.slice(source.indexOf('const runAutofill = () => {'), source.indexOf('const confirmAnswer ='));
+  assert.match(body, /const textFor = identity\.status === 'found' \|\| identity\.status === 'link' \? identity\.address : '';/);
+  assert.match(body, /const readFor = \(textFor && fullerListedAddress\(draftFor, textFor\)\) \|\| pastedForRef\.current/);
+  assert.match(body, /setLinkFor\(\{ url: pastedFields\.listingUrl, address: readFor \}\)/);
+  assert.match(body, /bindPasted\(readFor\)/);
+  assert.match(body, /const next = \{ \.\.\.merged, \.\.\.identityAddress, checks: rerun\.checks \};/);
+});
+
+test('price: a labelled amount passes the same context check as any other amount', () => {
+  for (const text of ['Price: $2,500/mo', 'Price: $2,500 per month\n3 bd', 'List price: $24,000 per year', 'Price: $1,250 annually (HOA)',
+    'HOA price: $1,250', 'Rent price: $2,400', 'Asking price: $45,000 per year in fees', 'Original list price: $475,000']) {
+    assert.equal(parseListingText(text).price, undefined, text);
+    assert.equal(contract(text).fact('price'), undefined, text);
+    assert.equal(importInto(text).price, '', text);
+  }
+  assert.equal(parseListingText('Price: $25,000/yr\n$425,000').price, '425000');
+  assert.equal(parseListingText('Original list price: $475,000\nList price: $450,000').price, '450000');
+  assert.equal(parseListingText('List price: $425,000').price, '425000');
+  assert.equal(parseListingText('Price: $399,900\n3 bd 2 ba').price, '399900');
+});
+
+test('price: different stated purchase prices, or alternatives, stay Unknown with conflict evidence', () => {
+  for (const [text, lines] of [
+    ['List price: $425,000\nPrice: $450,000', ['List price: $425,000', 'Price: $450,000']],
+    ['$425,000\nList price: $450,000', ['List price: $450,000', '$425,000']],
+    ['Price: $400,000 or $425,000', ['Price: $400,000 or $425,000']],
+    ['Price: $400,000 - $425,000', ['Price: $400,000 - $425,000']],
+    ['$400,000 – $425,000\n3 bd', ['$400,000 – $425,000']],
+  ]) {
+    const { evidence, conflicts, fact } = contract(text);
+    assert.equal(fact('price'), undefined, text);
+    assert.ok(conflicts.includes('price'), text);
+    assert.deepEqual(evidence.conflicts.find((c) => c.concept === 'price').evidence, lines, text);
+    assert.equal(importInto(text).price, '', text);
+  }
+});
+
+test('price: rental searches keep the monthly rent, never a fee stated per month', () => {
+  for (const [text, rent] of [['$2,400/mo\n2 bd 1 ba', '2400'], ['Rent: $2,400\nPet fee $50/mo', '2400'], ['HOA $120/month\n$2,400/mo', '2400'], ['Parking $150/mo\nRent: $2,400', '2400']]) {
+    assert.equal(parseListingText(text, 'rental').price, rent, text);
+  }
+  assert.equal(parseListingText('Pet fee $50/mo', 'rental').price, undefined);
 });

@@ -3,7 +3,7 @@ import { normalizeSearchIntent } from './searchIntent.js';
 import { EVIDENCE_STRENGTH, findingsFromFields } from './importDomain.js';
 import { lotSizeAcres } from './lotSize.js';
 import { extractAddressFromListingUrl } from './listingUrl.js';
-import { findListingAddress, labeledListingFields, labelledConceptOf, listingLinks, listingReadingText, normalizeListingText, sameListedAddress } from './listingExtraction.js';
+import { findListingAddress, fullerListedAddress, labeledListingFields, labelledConceptOf, listingLinks, listingReadingText, normalizeListingText, sameListedAddress } from './listingExtraction.js';
 import { garageCapacityAnswer, garageCapacityReading, garagePreferenceOf, garageSpacesCount, homeFactContext, resolveCriterionAnswer } from './homeFactCriteria.js';
 
 export function parseNum(v) {
@@ -243,6 +243,33 @@ const PARTIAL_BEFORE = /\b(?:additional|extra|another|other|guest|upstairs|downs
 // Amounts that are not the price of the home.
 const NOT_PRICE = /\b(?:hoa|association|dues|condo fee|fees?|assessments?|tax(?:es)?|insurance|rent(?:al)?|deposit|per (?:month|year|mo|yr)|monthly|annual(?:ly)?|yearly|\/\s*(?:mo|yr|month|year)|utilities|earnest|credit|closing costs?|price (?:cut|reduced|drop)|reduced by|down payment|sold|zestimate|estimate)\b/i;
 
+// A price label and the amount it states.
+const PRICE_LABEL = /(?:^|[^a-z])((?:list(?:ing)?|asking|sale|sales|purchase|offered at)?\s*price|offered at)\s*[:\-]?\s*\$?\s?(\d[\d,]{3,9})/gim;
+// Words before an amount, on its line, that make it something other than the
+// purchase price now ("HOA fee", "Annual tax", "Original list price").
+const NOT_PRICE_BEFORE = /\b(?:hoa|association|dues|condo fee|fees?|assessments?|tax(?:es)?|insurance|rent(?:al)?|deposit|monthly|annual(?:ly)?|yearly|utilities|earnest|credit|closing|down payment|payment|sold|zestimate|estimate[ds]?|original|previous(?:ly)?|prior|was|last|reduced|cut|drop(?:ped)?|per)\b[^$\d]{0,40}$/i;
+// Words right after an amount that make it a rate, not a price ("/mo", "per year", "annually").
+const NOT_PRICE_AFTER = /^\s*(?:\/\s*(?:mo|month|yr|year|wk|week|sq|sf|ft)|per\s+(?:mo|month|yr|year|week|sq|square)|a\s+(?:month|year)|monthly|annually|yearly|in\s+(?:hoa|fees|taxes)|(?:hoa|fees?|dues|rent|deposit|tax(?:es)?)\b)/i;
+// A second amount offered beside the first ("$400,000 or $425,000", "$400,000 – $425,000").
+const PRICE_ALTERNATIVE = /^\s*(?:or|to|–|—|-|\/)\s*\$?\s?\d[\d,]{3,}/i;
+// A rent stated per month that is a fee, deposit or charge, not the rent.
+const NOT_RENT_BEFORE = /\b(?:hoa|association|dues|fees?|deposit|tax(?:es)?|insurance|utilities|pet|parking|storage|application|admin(?:istration)?)\b[^$\d]{0,40}$/i;
+
+const lineBefore = (t, index) => t.slice(t.lastIndexOf('\n', index - 1) + 1, index);
+const lineAt = (t, index) => { const end = t.indexOf('\n', index); return t.slice(t.lastIndexOf('\n', index - 1) + 1, end < 0 ? t.length : end).trim(); };
+
+// The purchase price an amount at `index` states, or null: at least $10,000,
+// with nothing before it on its line, after it, or in its clause that makes it
+// a fee, a tax, a rent, a payment, a rate or a past price.
+function purchaseAmountAt(t, index, raw) {
+  const amount = Number(String(raw).replace(/,/g, ''));
+  if (!(amount >= 10000)) return null;
+  if (NOT_PRICE_BEFORE.test(lineBefore(t, index).replace(/\$\s*$/, ''))) return null;
+  if (NOT_PRICE_AFTER.test(t.slice(index + raw.length))) return null;
+  if (NOT_PRICE.test(clauseAt(t, index, raw.length))) return null;
+  return amount;
+}
+
 // The clause a match sits in: the text from the previous clause break to the next.
 function clauseAt(t, index, length) {
   const before = t.slice(0, index);
@@ -293,23 +320,42 @@ export function parseListingTextDetailed(text, searchType = null, { urlAddress =
   // own line are joined first (listingExtraction.js).
   let m;
   if (isRental) {
-    m = t.match(/\$\s?([\d,]{3,7})\s*(?:\/\s*(?:mo(?:nth)?|month)|per\s+month)\b/i)
-      || t.match(/\brent\s*[:\-]\s*\$\s?([\d,]{3,7})\b/i);
-    if (m) out.price = m[1].replace(/,/g, '');
+    // The monthly rent: "$2,400/mo", "Rent: $2,400". A fee, deposit or HOA
+    // amount stated per month is never the rent.
+    const rents = [...t.matchAll(/\$\s?([\d,]{3,7})\s*(?:\/\s*(?:mo(?:nth)?|month)|per\s+month)\b/gi), ...t.matchAll(/\brent\s*[:\-]\s*\$\s?([\d,]{3,7})\b/gi)]
+      .filter((r) => !NOT_RENT_BEFORE.test(lineBefore(t, r.index)));
+    if (rents.length) out.price = rents.sort((x, y) => x.index - y.index)[0][1].replace(/,/g, '');
   } else {
-    // A labelled price ("List price: $425,000"), else the first amount that is
-    // a plausible home price and is not an HOA fee, a tax, a payment or a sale.
-    m = t.match(/(?:^|[^a-z])(?:list price|asking price|price)\s*[:\-]?\s*\$?\s?([\d,]{4,10})/im);
-    // "HOA fee price: $1,250" names another amount.
-    if (m && /\b(?:hoa|per|fee|dues)\b/i.test(t.slice(t.lastIndexOf('\n', m.index) + 1, m.index + 1))) m = null;
-    if (m) out.price = m[1].replace(/,/g, '');
-    else {
-      for (const a of t.matchAll(/\$\s?([\d,]{4,10})(?![\d,]*\s*\/\s*mo)/g)) {
-        const amount = Number(a[1].replace(/,/g, ''));
-        if (!(amount >= 10000)) continue;
-        if (NOT_PRICE.test(clauseAt(t, a.index, a[0].length))) continue;
-        out.price = String(amount); break;
-      }
+    // The purchase price. Every candidate, labelled ("List price: $425,000")
+    // or not, passes the same amount-context check (purchaseAmountAt): a
+    // monthly or annual amount, an HOA fee, a tax, a payment, a rent, a past
+    // or reduced price is never the price. Two different stated prices, or a
+    // price given as alternatives ("$400,000 or $425,000"), stay Unknown.
+    const labelled = [];
+    const used = [];
+    for (const l of t.matchAll(PRICE_LABEL)) {
+      const at = l.index + l[0].length - l[2].length;
+      used.push([l.index, l.index + l[0].length]);
+      const amount = purchaseAmountAt(t, at, l[2]);
+      if (amount === null) continue;
+      if (PRICE_ALTERNATIVE.test(t.slice(at + l[2].length))) { conflict('price', [lineAt(t, at)]); continue; }
+      labelled.push({ amount, line: lineAt(t, at) });
+    }
+    let unlabelled = null;
+    for (const x of t.matchAll(/\$\s?([\d,]{4,10})/g)) {
+      const at = x.index + x[0].length - x[1].length;
+      if (used.some(([from, to]) => at >= from && at < to)) continue;
+      const amount = purchaseAmountAt(t, at, x[1]);
+      if (amount === null) continue;
+      if (PRICE_ALTERNATIVE.test(t.slice(at + x[1].length))) { conflict('price', [lineAt(t, at)]); break; }
+      unlabelled = { amount, line: lineAt(t, at) };
+      break;
+    }
+    if (!conflicts.price) {
+      const stated = [...labelled, ...(unlabelled ? [unlabelled] : [])];
+      const distinct = [...new Set(stated.map((item) => item.amount))];
+      if (distinct.length === 1) out.price = String(distinct[0]);
+      else if (distinct.length > 1) conflict('price', stated.map((item) => item.line));
     }
     for (const p of [...t.matchAll(/\$\s?([\d,]{3,7})\s*\/\s*mo/gi), ...t.matchAll(/(?:est\.?\s*(?:payment|monthly)|monthly payment)\s*[:\-]?\s*\$?\s?([\d,]{3,7})/gi)]) {
       if (/\b(?:hoa|association|dues|rent|tax(?:es)?|insurance|fee)\b/i.test(clauseAt(t, p.index, p[0].length))) continue;
@@ -414,6 +460,13 @@ export function parseListingTextDetailed(text, searchType = null, { urlAddress =
   }
   if (urlAddress && linkAddresses.some((a) => !sameListedAddress(a, urlAddress)) && address.status !== 'conflict') {
     address = { status: 'conflict', value: null, candidates: [...address.candidates, ...linkAddresses.map((value) => ({ value, score: 0, source: 'link' }))] };
+  }
+  // A partial address in the text and a fuller one in its own listing link
+  // ("12 Main St" and ".../12-Main-St-Springfield-IL-62701") are one
+  // property: the fuller identity is kept, so its locality and unit are not lost.
+  if (address.status === 'found' && linkAddress) {
+    const fuller = fullerListedAddress(address.value, linkAddress);
+    if (fuller) address = { ...address, value: fuller };
   }
   if (address.status === 'found') out.address = address.value;
   if (address.status === 'conflict') conflicts.address = address.candidates.map((c) => c.value);

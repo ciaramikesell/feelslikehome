@@ -268,6 +268,44 @@ export function sameListedAddress(a, b) {
   return rentCastAddressMatch(String(a || ''), String(b || '')) === 'match';
 }
 
+// What an address states beyond its street: a unit, a city, a state, a ZIP.
+const UNIT_PART = /(?:\b(?:unit|apt|apartment|suite|ste|bldg|building|lot|space|spc)\b\.?\s*[A-Za-z0-9-]+|#\s*[A-Za-z0-9-]+)/i;
+function addressParts(value) {
+  const text = String(value || '');
+  const tail = text.includes(',') ? text.slice(text.indexOf(',') + 1) : '';
+  return {
+    unit: UNIT_PART.test(text), zip: /\b\d{5}(?:-\d{4})?\b/.test(tail), state: new RegExp(`\\b${STATE}\\b`).test(tail),
+    city: /[A-Za-z]{2,}/.test(tail.replace(new RegExp(`\\b${STATE}\\b`), '').replace(UNIT_PART, '')),
+  };
+}
+const PARTS = ['unit', 'city', 'state', 'zip'];
+
+/**
+ * One property stated two ways (the text's address and its listing link's,
+ * say): the wording that keeps everything either states. When one states all
+ * the other does (and more), it is that one; when each states something the
+ * other lacks (a unit in the text, a city and ZIP in the link), the text's
+ * street and unit are joined to the other's locality. Returns null when the
+ * two are not the same property, and '' when neither is given.
+ */
+export function fullerListedAddress(a, b) {
+  const [x, y] = [String(a || '').trim(), String(b || '').trim()];
+  if (!x || !y) return x || y;
+  if (!sameListedAddress(x, y)) return null;
+  const [px, py] = [addressParts(x), addressParts(y)];
+  const covers = (p, q) => PARTS.every((key) => p[key] || !q[key]);
+  if (covers(px, py)) return x;
+  if (covers(py, px)) return y;
+  // Each has something: the street (and unit) of the one with a unit, the
+  // locality of the one with a ZIP or city.
+  const [withUnit, withPlace] = px.unit ? [x, y] : [y, x];
+  const street = streetPart(withUnit);
+  const unit = UNIT_PART.test(street) ? '' : (withUnit.match(UNIT_PART)?.[0] || '');
+  const place = withPlace.slice(withPlace.indexOf(',') + 1).replace(UNIT_PART, '').trim();
+  const joined = `${street}${unit ? ` ${unit}` : ''}, ${place}`.replace(/\s+/g, ' ');
+  return sameListedAddress(joined, x) && sameListedAddress(joined, y) ? joined : (PARTS.filter((k) => py[k]).length > PARTS.filter((k) => px[k]).length ? y : x);
+}
+
 function streetPart(value) {
   return String(value).split(',')[0].trim();
 }
