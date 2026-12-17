@@ -233,7 +233,7 @@ test('HomeModal: save and paste are held for another property’s material or li
   assert.match(detachFn, /clearListingMaterial\(f, clearValues \? held : \{ fields: held\.fields\.filter\(\(key\) => COORDINATE_FIELDS\.includes\(key\)\), answers: \[\] \}\)/);
   const autofill = modal.match(/const runAutofill = \(\) => \{[\s\S]*?\/\/ Garage spaces/)[0];
   assert.match(autofill, /const stale = staleNow\(\);\s*if \(stale\.material\) \{\s*if \(stale\.count > 0\) setStaleHold\(\{ paste: true \}\);\s*else \{ detachListing\(\{ keepText: true \}\); setQueuedSave\(\{ paste: true \}\); \}\s*return;\s*\}/);
-  assert.match(modal, /const readFor = pastedForRef\.current \|\| String\(merged\.address \|\| ''\)\.trim\(\);/);
+  assert.match(modal, /const readFor = \(textFor && fullerListedAddress\(draftFor, textFor\)\) \|\| pastedForRef\.current \|\| String\(merged\.address \|\| ''\)\.trim\(\);/);
   assert.match(modal, /bindPasted\(readFor\);/);
   assert.match(modal, /if \(queuedSave\.paste\) runAutofill\(\); else submit\(queuedSave\);/);
   const notice = modal.match(/function StaleLookupNotice[\s\S]*?\n\}/)[0];

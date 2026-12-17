@@ -26,6 +26,7 @@
 import { foldLegacyCheckAliases, getItemlistCategories, isExperientialCriterion } from './constants.js';
 import { SHARED_BOOLEAN_FACT_FIELDS, visibleOrderedItems } from './matching.js';
 import { countyRecordContext } from './listingContext.js';
+import { labeledFeatureEvidence, listingReadingText, mergeFeatureEvidence, proseReadingText } from './listingExtraction.js';
 
 const FLOOR1 = '(?:first|1st|main|ground|entry)[ -]?(?:floor|level)';
 const UPPER = '(?:second|2nd|upper)[ -]?(?:floor|level)';
@@ -167,7 +168,7 @@ export function criterionConcept(categoryKey, label) {
 
 // Wording that makes a statement hypothetical, optional, uncertain, partial,
 // past, or not functional. Any of it near a mention leaves that mention Unknown.
-const HEDGE = /\b(?:could|would|might|may (?:be|have|need|include|require|not)|can be|can accommodate|possible|possibly|possibility|potential(?:ly)?|option(?:al|s)?|opportunity|room for|space for|ready for|plans? (?:for|to)|planned|proposed|future|imagine|envision|dream|bring your|make it your own|if desired|with approval|subject to|allowed|permitted|buyer to verify|verify|unverified|reportedly|believed|appears?|seems?|as[ -]is|decorative|non[ -]?functional|inoperable|non[ -]?working|sealed|faux|cosmetic|partial(?:ly)?|partly|semi[ -]|rough(?:ed)?[ -]in|stubbed|plumbed for|pre[ -]?wired for|hook[ -]?ups?|convert(?:ed|ible)?|conversion|former(?:ly)?|previously|used to|removed|virtual(?:ly)? staged|rendering|flex)\b|\b(?:fireplace|pool|fence|deck|patio|basement|office|laundry|bath(?:room)?)[ -]ready\b/i;
+const HEDGE = /\b(?:could|would|might|may (?:be|have|need|include|require|not)|can be|can accommodate|possible|possibly|possibility|potential(?:ly)?|option(?:al|s)?|opportunity|room for|space for|ready for|plans? (?:for|to)|planned|proposed|future|imagine|envision|dream|bring your|make it your own|if desired|with approval|subject to|allowed|permitted|buyer to verify|verify|unverified|reportedly|believed|appears?|seems?|as[ -]is|decorative|non[ -]?functional|inoperable|non[ -]?working|sealed|faux|cosmetic|partial(?:ly)?|partly|semi[ -]|rough(?:ed)?[ -]in|stubbed|plumbed for|pre[ -]?wired for|hook[ -]?ups?|convert(?:ed|ible)?|conversion|former(?:ly)?|previously|used to|removed|originally|once (?:had|was|were|housed)|filled[ -]in|torn out|demolished|was (?:converted|enclosed)|virtual(?:ly)? staged|rendering|flex)\b|\b(?:fireplace|pool|fence|deck|patio|basement|office|laundry|bath(?:room)?)[ -]ready\b/i;
 // Community or shared wording: the amenity may not be the home's own. Amenity
 // words reach across the whole sentence ("Amenities: clubhouse, heated pool");
 // proximity words only within their own clause ("Quiet neighborhood, fenced
@@ -179,7 +180,7 @@ const NEGATION = /\b(?:no|not|never|without|lacks?|lacking|none|nor|neither)\b|n
 // have a finished basement", "without a fenced yard". Only connecting words may
 // sit between them, so "no carpet in the basement" is not "no basement".
 const FILLER = "(?:a|an|any|the|have|has|had|include|includes|included|feature|features|offer|offers|come|comes|with|there|is|are|been|real|actual|working|functional|dedicated|separate|private|true|its|own|primary|master|owner'?s?)";
-const TIGHT_NEGATION = new RegExp(`(?:\\bno|\\bnot|n't|\\bwithout|\\blacks?|\\blacking|\\bnever|\\bnor)(?:\\s+${FILLER})*\\s+$`, 'i');
+const TIGHT_NEGATION = new RegExp(`(?:\\bno longer(?:\\s+(?:has|have|had|includes?|features?|offers?))?|\\bno|\\bnot|n't|\\bwithout|\\blacks?|\\blacking|\\bnever|\\bnor)(?:\\s+${FILLER})*\\s+$`, 'i');
 // "Fireplace: none", "Pool - no", "Fireplaces: 0".
 const TRAILING_NEGATION = /^\s*(?:[:\-–—]\s*)?(?:none|no|n\/a|not included|not available|0)\b/i;
 // Contrast words end the reach of a negation or hedge ("No HOA, but a private pool").
@@ -204,8 +205,12 @@ function clauseBefore(scope, start) {
 
 function clauseAfter(scope, end) {
   const rest = scope.slice(end);
-  const cut = rest.search(CLAUSE_BREAK);
-  return cut < 0 ? rest : rest.slice(0, cut);
+  // A labelled value belongs to its label ("Fireplace: Decorative",
+  // "Basement features: Buyer to verify"), so the colon does not end the clause.
+  const label = rest.match(/^(?:\s+(?:features?|type|description|details))?\s*:\s*/i);
+  const tail = label ? rest.slice(label[0].length) : rest;
+  const cut = tail.search(CLAUSE_BREAK);
+  return (label ? label[0] : '') + (cut < 0 ? tail : tail.slice(0, cut));
 }
 
 function matches(pattern, scope) {
@@ -259,11 +264,18 @@ function excerpt(scope) {
  * @returns {{ concept: string, answer: 'yes'|'no'|'conflict', evidence: string[] }[]}
  */
 export function classifyListingText(text) {
-  const scopes = sentenceScopes(text);
-  return Object.entries(LISTING_TEXT_CONCEPTS).map(([concept, rule]) => {
+  // Extraction v2: history, other homes, calculators, estimates and agent
+  // details are set aside first; portal "Label: Value" lines are read by label
+  // meaning and merged (a Yes and a No for one concept is a conflict).
+  const reading = listingReadingText(text);
+  const scopes = sentenceScopes(proseReadingText(text));
+  const prose = Object.entries(LISTING_TEXT_CONCEPTS).map(([concept, rule]) => {
     const found = readRuleInScopes(scopes, rule);
     return found ? { concept, ...found } : null;
   }).filter(Boolean);
+  const labeled = labeledFeatureEvidence(reading).filter((item) => LISTING_TEXT_CONCEPTS[item.concept]);
+  const order = Object.keys(LISTING_TEXT_CONCEPTS);
+  return mergeFeatureEvidence(prose, labeled).sort((a, b) => order.indexOf(a.concept) - order.indexOf(b.concept));
 }
 
 function readRuleInScopes(scopes, rule) {
