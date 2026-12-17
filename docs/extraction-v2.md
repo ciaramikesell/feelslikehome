@@ -82,6 +82,11 @@ Trade-off: a one-word bullet item that is only a label (`• Deck`, `• Firepla
 - **Partial and fuller addresses.** A partial text address with a fuller, compatible one in its link keeps the fuller identity (`fullerListedAddress`: locality from the link, unit from the text), and later addresses are checked against it. Addressless pastes bind nothing, as before.
 - **Purchase price.** Every amount, labelled or not, passes one check (`purchaseAmountAt`): rates (`/mo`, `per year`, `annually`), fees, taxes, rents, payments and past or reduced prices are never the price. Different stated prices, or alternatives, stay Unknown with their lines as conflict evidence. In a rental search, the monthly rent is kept, and a fee or deposit stated per month never becomes the rent.
 
+**Final review.**
+- **Every price candidate:** every plausible amount is now a candidate, so a second, different purchase price anywhere in this home's text is a conflict, not a silent first pick. The checks after an amount stay on its own line.
+- **Rents:** a rent stated per year, week, day or square foot is never the monthly rent, and two different monthly rents are a conflict.
+- **Fuller address:** `fullerListedAddress` takes the street, unit, city, state and ZIP each from whichever wording states them. "12 Main St Unit 4, Springfield, IL" and "12 Main St, IL 62701" give "12 Main St Unit 4, Springfield, IL 62701".
+
 **Scope.** Nothing new is applied to Match. Feature and Home Facts findings remain suggestions that the buyer confirms. Two-column OCR stays deferred to package 7. Real-device transcripts are still required before any automatic application of extracted facts.
 
 ## Tests
@@ -95,7 +100,7 @@ Trade-off: a one-word bullet item that is only a label (`• Deck`, `• Firepla
 - status, provenance and Match use;
 - extraction leaving Match unchanged.
 
-`test/listing-extraction-review.test.js` (38 tests) covers the review cases through the parser, the evidence contract, the feature and Home Facts readers and Add Home's import resolution (`parseListingTextFindings` → `resolveImport` → `mergeImportFields`), plus a check that `runAutofill` refuses before reading. In the browser, `scripts/qa/add-home-cross-property-162-e2e.mjs` steps 12–16 cover another home's text pasted into a draft, text whose address and link disagree, link-only text followed by another typed or found address, and a partial text address with a fuller link.
+`test/listing-extraction-review.test.js` (41 tests) covers the review cases through the parser, the evidence contract, the feature and Home Facts readers and Add Home's import resolution (`parseListingTextFindings` → `resolveImport` → `mergeImportFields`), plus a check that `runAutofill` refuses before reading. In the browser, `scripts/qa/add-home-cross-property-162-e2e.mjs` steps 12–16 cover another home's text pasted into a draft, text whose address and link disagree, link-only text followed by another typed or found address, and a partial text address with a fuller link.
 
 ## Known limitations
 

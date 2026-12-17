@@ -249,9 +249,11 @@ const PRICE_LABEL = /(?:^|[^a-z])((?:list(?:ing)?|asking|sale|sales|purchase|off
 // purchase price now ("HOA fee", "Annual tax", "Original list price").
 const NOT_PRICE_BEFORE = /\b(?:hoa|association|dues|condo fee|fees?|assessments?|tax(?:es)?|insurance|rent(?:al)?|deposit|monthly|annual(?:ly)?|yearly|utilities|earnest|credit|closing|down payment|payment|sold|zestimate|estimate[ds]?|original|previous(?:ly)?|prior|was|last|reduced|cut|drop(?:ped)?|per)\b[^$\d]{0,40}$/i;
 // Words right after an amount that make it a rate, not a price ("/mo", "per year", "annually").
-const NOT_PRICE_AFTER = /^\s*(?:\/\s*(?:mo|month|yr|year|wk|week|sq|sf|ft)|per\s+(?:mo|month|yr|year|week|sq|square)|a\s+(?:month|year)|monthly|annually|yearly|in\s+(?:hoa|fees|taxes)|(?:hoa|fees?|dues|rent|deposit|tax(?:es)?)\b)/i;
+const NOT_PRICE_AFTER = /^[ \t]*(?:\/\s*(?:mo|month|yr|year|wk|week|sq|sf|ft)|per\s+(?:mo|month|yr|year|week|sq|square)|a\s+(?:month|year)|monthly|annually|yearly|in\s+(?:hoa|fees|taxes)|(?:hoa|fees?|dues|rent|deposit|tax(?:es)?)\b)/i;
 // A second amount offered beside the first ("$400,000 or $425,000", "$400,000 – $425,000").
-const PRICE_ALTERNATIVE = /^\s*(?:or|to|–|—|-|\/)\s*\$?\s?\d[\d,]{3,}/i;
+const PRICE_ALTERNATIVE = /^[ \t]*(?:or|to|–|—|-|\/)[ \t]*\$?[ \t]?\d[\d,]{3,}/i;
+// Words right after a rent that make it something other than a monthly rent.
+const NOT_MONTHLY_AFTER = /^[ \t]*(?:\/\s*(?:yr|year|wk|week|day|night|sq|sf|ft)|per\s+(?:year|yr|annum|week|wk|day|night|sq|square)|a\s+(?:year|week|day|night)|annual(?:ly)?|yearly|weekly|nightly|daily)\b/i;
 // A rent stated per month that is a fee, deposit or charge, not the rent.
 const NOT_RENT_BEFORE = /\b(?:hoa|association|dues|fees?|deposit|tax(?:es)?|insurance|utilities|pet|parking|storage|application|admin(?:istration)?)\b[^$\d]{0,40}$/i;
 
@@ -322,9 +324,13 @@ export function parseListingTextDetailed(text, searchType = null, { urlAddress =
   if (isRental) {
     // The monthly rent: "$2,400/mo", "Rent: $2,400". A fee, deposit or HOA
     // amount stated per month is never the rent.
+    // An annual, weekly or per-square-foot rent ("Rent: $28,800 per year") is
+    // never the monthly rent; two different monthly rents stay Unknown.
     const rents = [...t.matchAll(/\$\s?([\d,]{3,7})\s*(?:\/\s*(?:mo(?:nth)?|month)|per\s+month)\b/gi), ...t.matchAll(/\brent\s*[:\-]\s*\$\s?([\d,]{3,7})\b/gi)]
-      .filter((r) => !NOT_RENT_BEFORE.test(lineBefore(t, r.index)));
-    if (rents.length) out.price = rents.sort((x, y) => x.index - y.index)[0][1].replace(/,/g, '');
+      .filter((r) => !NOT_RENT_BEFORE.test(lineBefore(t, r.index)) && !NOT_MONTHLY_AFTER.test(t.slice(r.index + r[0].length)));
+    const monthly = [...new Set(rents.map((r) => Number(r[1].replace(/,/g, ''))))];
+    if (monthly.length === 1) out.price = String(monthly[0]);
+    else if (monthly.length > 1) conflict('price', rents.map((r) => lineAt(t, r.index)));
   } else {
     // The purchase price. Every candidate, labelled ("List price: $425,000")
     // or not, passes the same amount-context check (purchaseAmountAt): a
@@ -341,18 +347,19 @@ export function parseListingTextDetailed(text, searchType = null, { urlAddress =
       if (PRICE_ALTERNATIVE.test(t.slice(at + l[2].length))) { conflict('price', [lineAt(t, at)]); continue; }
       labelled.push({ amount, line: lineAt(t, at) });
     }
-    let unlabelled = null;
+    // Every plausible unlabelled amount is a candidate, not only the first:
+    // "$425,000" in the header and "$450,000" further down are two prices.
+    const unlabelled = [];
     for (const x of t.matchAll(/\$\s?([\d,]{4,10})/g)) {
       const at = x.index + x[0].length - x[1].length;
       if (used.some(([from, to]) => at >= from && at < to)) continue;
       const amount = purchaseAmountAt(t, at, x[1]);
       if (amount === null) continue;
-      if (PRICE_ALTERNATIVE.test(t.slice(at + x[1].length))) { conflict('price', [lineAt(t, at)]); break; }
-      unlabelled = { amount, line: lineAt(t, at) };
-      break;
+      if (PRICE_ALTERNATIVE.test(t.slice(at + x[1].length))) { conflict('price', [lineAt(t, at)]); continue; }
+      unlabelled.push({ amount, line: lineAt(t, at) });
     }
     if (!conflicts.price) {
-      const stated = [...labelled, ...(unlabelled ? [unlabelled] : [])];
+      const stated = [...labelled, ...unlabelled];
       const distinct = [...new Set(stated.map((item) => item.amount))];
       if (distinct.length === 1) out.price = String(distinct[0]);
       else if (distinct.length > 1) conflict('price', stated.map((item) => item.line));

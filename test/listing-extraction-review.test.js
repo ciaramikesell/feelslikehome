@@ -386,3 +386,63 @@ test('price: rental searches keep the monthly rent, never a fee stated per month
   }
   assert.equal(parseListingText('Pet fee $50/mo', 'rental').price, undefined);
 });
+
+/* --------------- Final review: every price candidate, complementary address parts --------------- */
+
+test('price: every plausible amount is a candidate, so a second purchase price further down is a conflict', () => {
+  for (const [text, lines] of [
+    ['$425,000\n3 bd 2 ba\nGreat value at $450,000', ['$425,000', 'Great value at $450,000']],
+    ['$425,000 | 3 bd\nOffered at $399,000 to a quick buyer.\nList price: $425,000', ['Offered at $399,000 to a quick buyer.', 'List price: $425,000', '$425,000 | 3 bd']],
+  ]) {
+    const { evidence, conflicts, fact } = contract(text);
+    assert.equal(fact('price'), undefined, text);
+    assert.ok(conflicts.includes('price'), text);
+    assert.deepEqual(evidence.conflicts.find((c) => c.concept === 'price').evidence, lines, text);
+    assert.equal(importInto(text).price, '', text);
+  }
+  // The same price stated twice, and amounts that are not the price, are not a conflict.
+  assert.equal(parseListingText('$425,000\n3 bd\nPriced at $425,000!').price, '425000');
+  assert.equal(parseListingText('$425,000\nTaxes $8,400\nSeller credit $15,000\nHOA $1,250 annually').price, '425000');
+  assert.equal(parseListingText('$425,000\nTaxes\n$8,400').price, '425000', 'a word on the next line never rejects the amount');
+  assert.equal(contract('$425,000\nZestimate $440,000').fact('price'), '425000');
+});
+
+test('price: an annual, weekly or per-square-foot rent is never the monthly rent, and two monthly rents conflict', () => {
+  for (const text of ['Rent: $28,800 per year', '$28,800/yr\n2 bd', 'Rent: $600 per week', 'Rent: $28,800 annually']) {
+    assert.equal(parseListingText(text, 'rental').price, undefined, text);
+  }
+  assert.equal(parseListingText('Rent: $28,800 annually\n$2,400/mo', 'rental').price, '2400');
+  assert.equal(parseListingText('$2,400/mo\nRent: $2,400', 'rental').price, '2400', 'the same rent twice');
+  const text = '$2,400/mo\n2 bd\nAlso $2,600/mo for the top floor';
+  const detailed = parseListingTextDetailed(text, 'rental');
+  assert.equal(detailed.fields.price, undefined);
+  assert.deepEqual(detailed.conflicts.price, ['$2,400/mo', 'Also $2,600/mo for the top floor']);
+  const evidence = extractListingEvidence(text, { searchType: 'rental' });
+  assert.ok(evidence.conflicts.some((c) => c.concept === 'price'));
+  assert.ok(!evidence.facts.some((f) => f.concept === 'price'));
+});
+
+test('identity: a fuller address keeps every component either wording states', () => {
+  for (const [a, b, joined] of [
+    ['12 Main St Unit 4, Springfield, IL', '12 Main St, IL 62701', '12 Main St Unit 4, Springfield, IL 62701'],
+    ['12 Main St, IL 62701', '12 Main St Unit 4, Springfield, IL', '12 Main St Unit 4, Springfield, IL 62701'],
+    ['12 Main St, Springfield', '12 Main St, IL 62701', '12 Main St, Springfield, IL 62701'],
+    ['12 Main St Unit 4', '12 Main St, Springfield, IL 62701', '12 Main St Unit 4, Springfield, IL 62701'],
+    ['12 Main St', '12 N Main St, Springfield, IL 62701', '12 N Main St, Springfield, IL 62701'],
+    ['51734 Sass Rd', '51734 Sass Rd, New Baltimore, MI 48047', '51734 Sass Rd, New Baltimore, MI 48047'],
+  ]) {
+    assert.equal(fullerListedAddress(a, b), joined, `${a} + ${b}`);
+    assert.ok(sameListedAddress(joined, a) && sameListedAddress(joined, b));
+  }
+  // A wording that already states everything is kept as written.
+  assert.equal(fullerListedAddress('12 Main Street, Springfield, IL 62701', '12 Main St'), '12 Main Street, Springfield, IL 62701');
+  // Different properties never combine.
+  assert.equal(fullerListedAddress('12 Main St Unit 4', '12 Main St Unit 5, Springfield, IL'), null);
+  assert.equal(fullerListedAddress('12 Main St, Springfield, IL', '12 Main St, Shelbyville, IL 62565'), null);
+  // Through the import path: the text's unit and city, the link's ZIP.
+  const text = '12 Main St Unit 4, Springfield, IL\nhttps://www.zillow.com/homedetails/12-Main-St-IL-62701/1_zpid/\n2 bd';
+  const link = listingTextIdentity(text);
+  assert.deepEqual(link, { status: 'found', address: '12 Main St Unit 4, Springfield, IL 62701' });
+  assert.equal(parseListingText(text).address, '12 Main St Unit 4, Springfield, IL 62701');
+  assert.equal(pastedTextFits('12 Main St Unit 5, Springfield, IL', link), 'other');
+});
