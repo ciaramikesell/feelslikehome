@@ -1,7 +1,9 @@
 # Touring Experience D1 — guard hotfix: non-retryable reflection conflict
 
-**Status:** prepared and tested locally; **not applied** to Production.
-Applying it needs separate founder approval.
+**Status:** **installed in Production** (verified read-only, 2026-12-17).
+Do not re-run the migration. The rollout steps in §4 are kept as a
+historical record and are **completed**. See §0 for what was verified in
+Production and what was only tested locally.
 
 | | |
 |---|---|
@@ -10,6 +12,36 @@ Applying it needs separate founder approval.
 | Read-only check | `supabase/home-tour-reflections-guard-hotfix-check.sql` (SHA-256 `cbbcab68572882dc18fd5f83c83c09e113b32e50d495462432ab93255f065d09`) |
 | Depends on | `2026-12-11-home-tour-reflections.sql` (applied in Production; SHA-256 of the repository file `57545debea4c9640b512be82131e74a8b16447ff59f5120e328182a5f3525a99`, not edited) |
 | Tests | `test/touring-guard-hotfix-db.test.js`; updated `test/touring-reflections-db.test.js`, `test/touring-reflections-check-db.test.js` |
+
+## 0. Production status (verified 2026-12-17)
+
+Production's `home_tour_reflections_guard()` is the post-hotfix definition.
+On 2026-12-17 the founder had an independent, read-only catalog query run
+against the Production Feels Like Home Supabase project. It confirmed:
+
+| Check (read-only catalog) | Production | Expected after the hotfix | Result |
+|---|---|---|---|
+| Normalised body fingerprint, `md5(replace(prosrc, E'\r\n', E'\n'))` | `a801f023cd9a27182fe85718e9fd85ff` | `a801f023cd9a27182fe85718e9fd85ff` | match |
+| Conflict SQLSTATE for `FLH_REFLECTION_CONFLICT` | `PT409` | `PT409`, no `40001` | match |
+| Function security | SECURITY INVOKER | SECURITY INVOKER | match |
+| `search_path` | empty | empty | match |
+
+The fingerprint covers the whole function body. Production therefore runs
+the code tested locally in §3: the compare-and-swap, the column and identity
+boundaries, the share rules and the non-retryable conflict. The migration
+must **not** be re-run. It would be a no-op, but there is no reason to run it.
+
+**Verified in Production vs tested locally**
+
+| | Status |
+|---|---|
+| Guard body, conflict SQLSTATE, security, `search_path` (table above) | **verified in Production** (read-only catalog) |
+| Invalid-revision request answers HTTP 409 promptly; no PostgREST retry loop; repeated invalid requests leave no busy connections | **tested locally only** (Postgres 16 + PostgREST 12.2.3, §3). Not exercised in Production, by design: hand-written invalid updates must never be sent to Production. That `PT409` cannot be retried follows from the verified SQLSTATE, on any PostgREST version. |
+| Sharing compare-and-swap, private-field protection, tour start / cancel behaviour | **tested locally only** (§3); the verified fingerprint shows Production runs the same body |
+| Operator checks `home-tour-reflections-guard-hotfix-check.sql` and `home-tour-reflections-check.sql` (trigger binding, owner, privileges, other D1 functions) | **not yet recorded here**: add the result rows when they are provided |
+| Founder smoke test (normal app use: start and cancel a tour on a founder-owned home) | **not yet recorded here**: add the outcome when it is provided |
+| Production PostgREST version | **unverified**; not needed for the fix (see above) |
+| Date the migration was applied in Production | **not recorded**; only the verification date is known |
 
 ## 1. Problem and root cause
 
@@ -74,11 +106,24 @@ D1 migration is not edited or replayed).
 `src/lib/supabase/tourReflections.js` now accepts **both** `PT409` and `40001`
 as the guard conflict (`isReflectionConflict`), so the app and database can
 change in either order. In current D1 no screen sends a sharing update, so
-there is no user-visible change. The D2 draft (PR #220) already also matches
+there is no user-visible change. The D2 draft (PR #220, since merged) already also matches
 the conflict by its message; merging this branch into it conflicts on one
 line in `toTourError`, resolved by keeping both checks (tested).
 
 ## 3. Test results (local, isolated; not hosted verification)
+
+These results come from local, throwaway databases and a private PostgREST.
+They are not Production measurements; §0 lists what was verified in
+Production. Re-run on main at `f5bbeba` (2026-12-17) with PostgreSQL 16 and
+PostgREST 12.2.3:
+- `test/touring-guard-hotfix-db.test.js`: 9 / 9. The D1 definition made 5,030
+  guard attempts for one request in about 3 s with no answer; with the hotfix,
+  the request answered HTTP 409 `PT409` in 6 ms after 1 attempt.
+- Touring D1 / D2 database, PostgREST and unit suites: 120 / 120.
+- Full suite: 2112 pass, 0 fail, 2 skipped.
+
+The original results, from when the hotfix was prepared:
+
 
 | Run | Result |
 |---|---|
@@ -96,7 +141,13 @@ line in `toTourError`, resolved by keeping both checks (tested).
 | D1 e2e (production build, hotfixed stand-in) | flag on 16 / 16; flag off 4 / 4; Touring + V9 6 / 6 |
 | D2 draft + hotfix (temporary local merge, not pushed) | full suite 2025 tests: 2022 pass, 0 fail, 3 skipped; D2 e2e 18 / 18, D1 e2e 16 / 16, D2 `d1` 3 / 3 (production build); D2's retry probe now gets an immediate `FLH_REFLECTION_CONFLICT` answer |
 
-## 4. Production rollout (operator; after approval)
+## 4. Production rollout (completed — historical record)
+
+> **Completed.** The hotfix is installed in Production (§0). The steps below
+> are kept as the record of the approved procedure. Do **not** run "Apply"
+> again. The read-only checks remain safe to run at any time; after the
+> hotfix they should read as in "Post-migration verification". Rollback
+> stays available but re-introduces the retry vulnerability.
 
 **PostgREST version in Production: unverified.** The Supabase project was not
 reachable from the build environment. `PTxyz` statuses are supported by
@@ -151,7 +202,7 @@ not change it.
    founder-owned home. Do **not** send hand-crafted invalid updates against
    Production.
 
-### Monitoring (first 24–48 h)
+### Monitoring (first 24–48 h after the change; still useful as ongoing checks)
 
 - Supabase API logs: requests to `home_tour_reflections` should be 2xx, with
   occasional 409 only from hand-written requests; no 5xx, no requests
