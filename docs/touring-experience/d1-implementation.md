@@ -11,8 +11,10 @@ explicitly starts the tour. There is no reflection UI in D1.
 > guard trigger moved from SQLSTATE `40001`, which PostgREST retries without
 > limit, to `PT409` (HTTP 409). Production's guard matches the post-hotfix
 > definition: normalised fingerprint `a801f023cd9a27182fe85718e9fd85ff`,
-> `PT409`, SECURITY INVOKER, empty `search_path`. Its request behaviour was
-> tested locally, not in Production. See [d1-guard-hotfix.md](d1-guard-hotfix.md) §0.
+> `PT409`, SECURITY INVOKER, empty `search_path`. The founder confirmed the
+> acceptance checks (guard check 6/6, D1 schema check 26/26) and a start /
+> cancel smoke test in Production. The retry behaviour itself was tested
+> locally, not in Production. See [d1-guard-hotfix.md](d1-guard-hotfix.md) §0.
 
 Everything is behind `FLH_TOURING_EXPERIENCE` (off by default) and is
 independent of `FLH_HOME_DISCOVERY_V9` (also off). Neither flag is activated

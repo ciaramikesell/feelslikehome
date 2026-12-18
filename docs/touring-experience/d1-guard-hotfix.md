@@ -38,10 +38,31 @@ must **not** be re-run. It would be a no-op, but there is no reason to run it.
 | Guard body, conflict SQLSTATE, security, `search_path` (table above) | **verified in Production** (read-only catalog) |
 | Invalid-revision request answers HTTP 409 promptly; no PostgREST retry loop; repeated invalid requests leave no busy connections | **tested locally only** (Postgres 16 + PostgREST 12.2.3, §3). Not exercised in Production, by design: hand-written invalid updates must never be sent to Production. That `PT409` cannot be retried follows from the verified SQLSTATE, on any PostgREST version. |
 | Sharing compare-and-swap, private-field protection, tour start / cancel behaviour | **tested locally only** (§3); the verified fingerprint shows Production runs the same body |
-| Operator checks `home-tour-reflections-guard-hotfix-check.sql` and `home-tour-reflections-check.sql` (trigger binding, owner, privileges, other D1 functions) | **not yet recorded here**: add the result rows when they are provided |
-| Founder smoke test (normal app use: start and cancel a tour on a founder-owned home) | **not yet recorded here**: add the outcome when it is provided |
+| Operator checks `home-tour-reflections-guard-hotfix-check.sql` and `home-tour-reflections-check.sql` (trigger binding, owner, privileges, other D1 functions) | **passed in Production, founder-confirmed** (see "Founder-confirmed acceptance" below) |
+| Founder smoke test (normal app use: start and cancel a tour) | **passed in Production, founder-confirmed** (see below) |
 | Production PostgREST version | **unverified**; not needed for the fix (see above) |
-| Date the migration was applied in Production | **not recorded**; only the verification date is known |
+| Date the migration was applied in Production | **not recorded**; the founder confirmed it ran successfully, without a date |
+
+### Founder-confirmed acceptance (historical)
+
+At the rollout, the founder confirmed these acceptance results. They are
+recorded as the founder reported them. The raw SQL output and timestamps were
+not retrieved for this document, and none is reproduced or reconstructed here.
+
+| Acceptance step | Founder-confirmed result |
+|---|---|
+| Apply `2026-12-12-home-tour-reflections-guard-conflict-errcode.sql` | migration executed successfully |
+| Guard verification (`home-tour-reflections-guard-hotfix-check.sql`) | all six rows true |
+| Final conflict classification | `PT409` (HTTP 409) |
+| Original D1 schema check (`home-tour-reflections-check.sql`) | all 26 rows true |
+| Normalised guard fingerprint | `a801f023cd9a27182fe85718e9fd85ff` |
+| Smoke test: start a tour | works in Production |
+| Smoke test: cancel a tour | works in Production |
+| Smoke test: errors | no unexpected errors |
+
+The independent read-only query of 2026-12-17 (table above) agrees with these
+results on the fingerprint, the `PT409` classification, SECURITY INVOKER and
+the empty `search_path`.
 
 ## 1. Problem and root cause
 
