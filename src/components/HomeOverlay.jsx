@@ -133,7 +133,11 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
   const writeShared = async (patch) => {
     const noteFields = SHARED_NOTE_FIELDS.filter((field) => field in patch);
     const other = Object.fromEntries(Object.entries(patch).filter(([field]) => !noteFields.includes(field)));
-    if (Object.keys(other).length) await saveHomeSharedFields(createClient(), serverHome.id, other);
+    if (Object.keys(other).length) {
+      const saved = await saveHomeSharedFields(createClient(), serverHome.id, other, { userId });
+      // The recorded author of what just changed (homes.listing_import attribution).
+      if (saved?.listing_import) applyLocal({ listingImport: saved.listing_import });
+    }
     if (!noteFields.length) return;
     const notes = Object.fromEntries(noteFields.map((field) => [field, patch[field] ?? '']));
     try {

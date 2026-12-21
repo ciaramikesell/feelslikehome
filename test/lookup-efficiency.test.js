@@ -7,6 +7,7 @@
 // is ever saved on another; the same property keeps the draft.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { listingContent } from '../src/lib/propertyEvidence.js';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
@@ -320,7 +321,7 @@ dbTest('A → B whose lookup fails → manual Save: only B’s address, no snaps
   // The lookup for B fails: the address card holds the fresh draft with B's address.
   const saved = await saveDraft(ids.owner, { ...freshDraft(formA), address: B3 }, null);
   const b = row(saved.id);
-  assert.deepEqual([b.address, b.price, b.notes, b.listing_import], [B3, '', '', null]);
+  assert.deepEqual([b.address, b.price, b.notes, listingContent(b.listing_import)], [B3, '', '', null]);
   assert.equal(homeAt(A3).length, 0);
 });
 

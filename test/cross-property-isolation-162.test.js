@@ -15,6 +15,7 @@
 //   map point, the buyer's kept values and answers, and the same Match.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { listingContent } from '../src/lib/propertyEvidence.js';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
@@ -346,7 +347,7 @@ dbTest('an address changed after the lookup and “Remove details”: the saved 
   const saved = await persist(form, null);
   const [row] = rowAt(B3);
   assert.equal(row.id, saved.id);
-  assert.deepEqual([row.beds, row.price, row.year_built, row.hoa_fee_monthly, row.latitude, row.longitude, row.coordinate_status, row.listing_import],
+  assert.deepEqual([row.beds, row.price, row.year_built, row.hoa_fee_monthly, row.latitude, row.longitude, row.coordinate_status, listingContent(row.listing_import)],
     ['2', '', '', null, null, null, 'unresolved', null]);
 });
 
@@ -362,6 +363,6 @@ dbTest('an address changed after the lookup and “Keep them”: the values are 
   const home = await reopen(saved.id);
   assert.deepEqual([home.beds, home.yearBuilt, home.hoaFeeMonthly], ['3', '1978', 0], 'kept knowingly');
   assert.deepEqual([home.latitude, home.longitude, home.coordinateStatus], [null, null, 'unresolved'], 'never A’s point on B');
-  assert.equal(home.listingImport, null, 'no snapshot claiming B’s listing said so');
+  assert.equal(listingContent(home.listingImport), null, 'no snapshot claiming B’s listing said so');
   assert.equal(fieldProvenance(home.beds, home.listingImport, 'beds'), null, 'no provenance is invented');
 });

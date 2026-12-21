@@ -31,11 +31,11 @@ import { homeIdentity, homeVocabulary } from '@/lib/homePresentation';
 import { countListingDetails, groupListingFacts } from '@/lib/listingFacts';
 import { criterionResolution } from '@/lib/matchCriteria';
 import { homeFactContext } from '@/lib/homeFactCriteria';
-import { PROVENANCE_LABELS, fieldProvenance, hasImportSnapshot } from '@/lib/homeProvenance';
+import { fieldProvenanceTag, hasImportSnapshot } from '@/lib/homeProvenance';
 import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
-import { importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
+import { importAttributionActions, importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
 import { BUSY_COOLDOWN_MS, SESSION_LOOKUP_LIMIT, appliedImportFields, boundElsewhere, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, draftProperty, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, lookupCacheKey, removeCarriedValues, sameProperty as isSameProperty, staleListingCheck } from '@/lib/lookupSession';
 import { findInputLabel, foundDetailsLine, foundHomeEssentials, foundHomePriceLine, savedHomeSummary } from '@/lib/addHomeSave';
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES, PHOTO_BUCKET, storagePathFromPublicUrl } from '@/lib/homePhoto';
@@ -63,7 +63,7 @@ function CoBuyerOnlyHelper() {
 
 function ProvenanceTag({ provenance }) {
   if (!provenance) return null;
-  return <span className={`flh-provenance is-${provenance}`}>{PROVENANCE_LABELS[provenance]}</span>;
+  return <span className={`flh-provenance is-${provenance.tone}`}>{provenance.label}</span>;
 }
 
 // Basement in the Add / Edit editor (PR #187): the same one-field description,
@@ -345,7 +345,7 @@ function DuplicateHomeView({ home, priorities, userId, isCollaborative, vocabula
   </div>;
 }
 
-function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null }) {
+function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null, initial = null, userId = null }) {
   const [allCriteriaOpen, setAllCriteriaOpen] = useState(false);
   // Add Home on a phone is two steps — review what came through, then how it fits
   // you. Presentation only (see .hh-edit-steps in globals.css): desktop keeps the
@@ -370,7 +370,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
   // Provenance is only claimed when the listing snapshot proves it (homeProvenance).
   const importSnapshot = importResult || form.listingImport || null;
   const snapshotAvailable = hasImportSnapshot(importSnapshot);
-  const provenanceOf = (field) => fieldProvenance(form[field], importSnapshot, field);
+  const provenanceOf = (field) => fieldProvenanceTag({ field, value: form[field], initialValue: initial?.[field], snapshot: importSnapshot, savedSnapshot: form.listingImport || null, viewerId: userId });
   // See foldLegacyCheckAliases: a fact recorded on this home under a pre-taxonomy-
   // unification legacy label (e.g. 'features:Home Office') stays visible here once the
   // search's own priority has folded onto the canonical label.
@@ -1109,7 +1109,12 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         // Home Facts used from pasted text join the snapshot with their sentences.
         // Facts offered but not added stay on the snapshot for a later review in Home Facts.
         const snapshotSource = importResultWithOfferedFacts(importResultWithHomeFacts(importResult, usedFacts, form), offeredHomeFacts(factSuggestions, usedFacts, form));
-        const saved = await onSave({ ...form, ...coordinates, lotSize, photoUrl: finalPhotoUrl, ...(snapshotSource ? { listingImport: listingImportSnapshot(snapshotSource) } : {}) }, quickSave ? { landing: 'saved' } : undefined);
+        // What this buyer actually did, recorded with the save (attribution,
+        // propertyEvidence.js): a field the import filled and that is still the
+        // filled value was saved from the listing; a Home Fact the buyer chose to
+        // use was confirmed from it. Every other changed field was entered.
+        const attributionActions = importAttributionActions(form, importApplied.current, usedFacts);
+        const saved = await onSave({ ...form, ...coordinates, lotSize, photoUrl: finalPhotoUrl, attributionActions, ...(snapshotSource ? { listingImport: listingImportSnapshot(snapshotSource, undefined, { addedBy: userId || null, address: form.address }) } : {}) }, quickSave ? { landing: 'saved' } : undefined);
         if (quickSave && saved?.id) {
           setSavedHome(savedHomeSummary(form, { id: saved.id, photoUrl: finalPhotoUrl, photoFailed, searchType: priorities.searchType, listingStatus: providerResult?.listing?.status }));
         }
@@ -1669,7 +1674,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   };
 
   if (workspaceReady) return <EditHomeEditor
-    mode={isNewHome ? 'add' : 'edit'} form={form} set={set} priorities={priorities}
+    mode={isNewHome ? 'add' : 'edit'} form={form} set={set} priorities={priorities} initial={initial} userId={userId}
     sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} vocabulary={vocabulary}
     photoFile={photoFile} photoPreviewUrl={photoPreviewUrl} photoInputRef={photoInputRef}
     handlePhotoFileChange={handlePhotoFileChange} handleRemovePhoto={handleRemovePhoto} photoError={photoError}

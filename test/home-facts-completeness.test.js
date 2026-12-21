@@ -5,6 +5,7 @@
 // against real Postgres when FLH_TEST_PGHOST is set (docs/database-tests.md).
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { listingContent } from '../src/lib/propertyEvidence.js';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
@@ -181,7 +182,7 @@ dbTest('tax year: a corrected amount clears the listing year, a typed year saves
   await saveHomeSharedFields(owner, added.id, { propertyTaxYear: parseTaxYear('2026') });
   home = await reload(ids.owner, added.id);
   assert.deepEqual([Number(home.propertyTaxAnnual), home.propertyTaxYear], [4800, 2026]);
-  assert.deepEqual(row(added.id).listing_import, imported, 'the listing snapshot still proves what the listing said');
+  assert.deepEqual(listingContent(row(added.id).listing_import), listingContent(imported), 'the listing snapshot still proves what the listing said');
   assert.equal(fieldProvenance(home.propertyTaxYear, home.listingImport, 'propertyTaxYear'), 'you');
 });
 

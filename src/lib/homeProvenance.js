@@ -15,6 +15,19 @@
 
 export const PROVENANCE_LABELS = Object.freeze({ listing: 'From listing', you: 'Added by you', unknown: 'Unknown' });
 
+// Who put a value there, only as far as it was recorded (Package 5a,
+// propertyEvidence.js attribution). Never inferred from matching values.
+export const ATTRIBUTION_LABELS = Object.freeze({
+  you: 'Added by you',
+  member: 'Added by a member',
+  // A filled value with no recorded author: saved before authors were recorded,
+  // or written by a path that doesn't record one. It was typed by someone; who
+  // is not known, so no name (not even "you") is claimed.
+  manual: 'Entered manually',
+});
+
+import { attributionFor } from './propertyEvidence.js';
+
 const isEmpty = (value) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
   || (Array.isArray(value) && value.length === 0);
 
@@ -40,4 +53,32 @@ export function fieldProvenance(value, importSnapshot, field) {
 
 export function hasImportSnapshot(importSnapshot) {
   return !!(importSnapshot?.fields && typeof importSnapshot.fields === 'object' && Object.keys(importSnapshot.fields).length);
+}
+
+/**
+ * The provenance tag for one field in Add / Edit Home: { tone, label } or null.
+ *  - Unknown and From listing are read from the snapshot as before (fieldProvenance).
+ *  - A value this viewer changed in the open editor is theirs: they are typing it now.
+ *  - Otherwise a person's value names its author only from a recorded action
+ *    (attribution) that still matches the current value; with none, it is
+ *    "Entered manually", never a guessed name.
+ *  - From listing is unchanged in Package 5a. Naming who confirmed a listing
+ *    value waits for Package 5b, which records confirmations as their own action.
+ */
+export function fieldProvenanceTag({ field, value, initialValue, snapshot, savedSnapshot = snapshot, viewerId = null }) {
+  const base = fieldProvenance(value, snapshot, field);
+  if (!base) return null;
+  if (base === 'unknown') return { tone: 'unknown', label: PROVENANCE_LABELS.unknown };
+  if (base === 'listing') return { tone: 'listing', label: PROVENANCE_LABELS.listing };
+  const record = attributionFor(savedSnapshot, field, value);
+  const editedHere = !sameStored(value, initialValue);
+  if (editedHere) return { tone: 'you', label: ATTRIBUTION_LABELS.you };
+  if (record) return { tone: 'you', label: record.userId && record.userId === viewerId ? ATTRIBUTION_LABELS.you : ATTRIBUTION_LABELS.member };
+  return { tone: 'you', label: ATTRIBUTION_LABELS.manual };
+}
+
+function sameStored(a, b) {
+  if (isEmpty(a) && isEmpty(b)) return true;
+  if (isEmpty(a) || isEmpty(b)) return false;
+  return normalize(a) === normalize(b);
 }

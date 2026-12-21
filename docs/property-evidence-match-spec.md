@@ -1,6 +1,6 @@
-# Package 5: Property Evidence & Match integration (technical specification, revision 2)
+# Package 5: Property Evidence & Match integration (technical specification, revision 3)
 
-**Status:** documentation only, for founder review. Nothing here is built.
+**Status:** founder decisions F-1 to F-5 are recorded (§0, §11). **Package 5a (Evidence Store and Attribution) is implemented** in a draft PR for independent review (§12.1). 5b, 5c and 5d are not started.
 **Base:** `main` at `4ea4394` (Extraction V2 #224 and import reliability #211 both merged).
 **Authoritative sources:** read from branch `claude/adoring-meitner-ywmw55` (commit `b2e2c1a`, not merged):
 - `docs/property-intelligence/share-once-implementation-plan.md` (the **plan**): §R7 conditional RentCast enrichment, §R8 Property Evidence integration, §R9 destination intelligence, §R10 minimising confirmations;
@@ -8,7 +8,7 @@
 - `founder-decisions.md` (D3, D9, D10, D11 and the approved directions);
 - `delivery-sequence.md` (Package 5 = §R8 + §R10, plus §R7 enrichment; §4 usability target).
 
-Where this spec and those documents differ, the documents win. §11 lists every place where this spec has to *interpret* them.
+Where this spec and those documents differ, the documents win. §0 and §11 record the founder decisions that settled every interpretation.
 
 **Constraints:**
 - No migrations: SQL functions, policies and comments are unchanged too.
@@ -27,6 +27,22 @@ Where this spec and those documents differ, the documents win. §11 lists every 
 
 ---
 
+## 0. Revision 3: founder decisions and what they change
+
+| Decision (founder's words, summarised) | Change in this spec |
+|---|---|
+| **F-1:** build evidence, Match integration and RentCast usage reduction. The budget guard may be an inert hook, documented as unenforced. Activation of **new paid saved-home lookup paths** is deferred until a reliable budget guard is separately approved. No migration or subscription now | §5.3: the guard is an **inert, unenforced** hook. §5.6: "Check property records" is specified but **not activated**; 5d ships no control that can make a new paid request from a saved home |
+| **F-2:** dismissals are **device-local**, scoped to the member and the property, invisible to realtors and co-buyers. Cross-device sync is deferred | §8 rewritten: browser storage keyed by member and home, never in `home_member_state` or `homes`. The reserved `checks` key and the `answerEntries` guard of revision 2 are dropped |
+| **F-3:** the 180-day county-record re-check interval is approved | §5.6 (applies once the saved-home path is activated) |
+| **F-4:** confirm-first stays mandatory until real-device validation **and** separate founder approval. Future direction: automatic application of reliable, explicitly reported objective facts, with provenance and undo | §3.3: `EXTRACTED_FACTS_AUTO_APPLY = false` stays a code constant; the future direction is recorded, not built |
+| **F-5:** a single-source listing URL needs buyer confirmation unless the established-address criteria are independently met. Confirmation is **part of the normal import action** | §4: a single URL, structured or not, is not established on its own. The import button names the address and pressing it is the confirmation; there is no extra step |
+| For a previously empty field, **conflicting current evidence stays Unknown regardless of source strength** | §3.2: revision 2's "the provider fills first across strengths" is withdrawn |
+| **Never overwrite a buyer's existing confirmed value automatically** | §3.1, §3.2, AC-A4 |
+| **Attribution describes a reliably recorded action, never inferred authorship** | §6 (implemented in 5a) |
+| Preserve all existing acceptance criteria, including stale co-buyer writes and legacy snapshot data loss | §13: every criterion kept; AC-E3 and AC-E6 are covered by 5a's database tests |
+
+---
+
 ## 1. What revision 1 got wrong, now corrected
 
 | Revision 1 | Corrected to |
@@ -35,7 +51,7 @@ Where this spec and those documents differ, the documents win. §11 lists every 
 | One combined RentCast condition | Separate eligibility for `/v1/properties` and the listing endpoint, the established-address rule, the 7-day freshness window (D9), stale listings as history only, the 80% / 100% budget guard (D10) (§5) |
 | Two evidence kinds | All four plan kinds: reported fact, inferred suggestion, subjective claim, personal observation (§2) |
 | "Top 3, rest behind a link"; item caps that dropped evidence | Must Have → Important → Nice to Have, then decision impact. Three is a target, not a cap. Nothing is dropped to meet it or to save space (§7) |
-| Dismissals in the shared snapshot | Dismissals stay in the member's own `home_member_state` row, which co-buyers cannot read (§8) |
+| Dismissals in the shared snapshot | Dismissals stay private to the member. Revision 3 (F-2): device-local, so realtors cannot see them either (§8) |
 | Attribution optional; provenance inferred from matching values | Attribution recorded when the value is written; never inferred from a matching value (§6) |
 | Saved-home lookup left open | Manual saved-home lookup included, under the same rules (§5.6) |
 | Applied basics vs confirm-only left implicit | Resolved by a frozen allowlist (§3) |
@@ -76,6 +92,8 @@ listing_import.evidence = {
 ```
 
 - `source` is one of the plan's §R8 values used here: `pasted_text`, `share_url`, `share_text`, `typed_address`, `rentcast_property`, `rentcast_listing`. The `screenshot_ocr`, `tour`, `floor_plan_ai` and `on_device_ai` values are reserved for later packages.
+- **As built in 5a:** two further sources exist. `rentcast` is a combined capture when one lookup called both endpoints (it records which endpoints answered, and the listing's `lastSeenDate`); 5d splits it per endpoint. `legacy_snapshot` marks items *derived* from a pre-5a snapshot's own keys, so they can be told apart from captured evidence.
+- **Attribution shares the column.** `listing_import` now also holds `evidence.attribution` for homes added by hand, so a non-null `listing_import` no longer means "imported". Code that asks "was this imported?" keeps using `hasImportSnapshot` (it reads `fields`). Tests that check "no snapshot from that property" or "the snapshot is unchanged" compare `listingContent(listing_import)`: the snapshot without attribution and without re-derivable legacy items, or null. The column comment ("never canonical Home truth") still holds: attribution records who wrote a column, it never supplies a value.
 - `evidenceStrength` follows plan §R8: RentCast fields are `authoritative`, explicit text is `explicit`, hedged or inferred findings are `candidate`, and portal estimates are `forbidden` (never stored).
 - **No personal data is in shared evidence:**
   - dismissals, answers and observations live in `home_member_state` (§8);
@@ -88,7 +106,10 @@ listing_import.evidence = {
   - It reads `id, updated_at, listing_import`, merges with the pure `mergeEvidence()`, and updates with `.eq('updated_at', …)`.
   - On a lost race it re-reads and tries again, at most 4 times. This is the `saveHomeSharedFields` pattern.
   - It writes only `listing_import`.
-- **Stale copies can no longer erase evidence.** An update through `saveHomePersonalAndShared` stops sending `listing_import`. Today it sends the editor's copy (`collaboration.js:1220`), which would erase evidence appended since. Only the insert path and the two guarded helpers write it.
+- **Stale copies can no longer erase evidence.** On `main`, an update through `saveHomePersonalAndShared` sends the editor's copy of `listing_import` (`collaboration.js:1220`), which would erase evidence appended since. **As built in 5a:** the editor's copy is never written as-is. The update reads the row and stores `mergeListingImport(stored, editorCopy)`:
+  - no copy, or a copy not newer than the stored one (by `importedAt`): the stored snapshot stands untouched;
+  - a newer import (the editor re-imported): its top-level keys replace the stored ones, as today, and stored evidence, legacy-derived evidence and attribution are merged in.
+  - The whole shared-row update is guarded by `updated_at` and retried up to 4 times (`updateSharedHomeGuarded`). A guarded update that matches no row is told apart: the row moved (retry), the row is not visible (`PGRST116`), or RLS refused it (`42501`, "refused by row-level security"). Only after 4 lost races does the buyer see "This home is being edited right now".
 - **Identity:** a capture whose `addressKey` is not the home's (`propertyAddressKey`, #211 strict identity) is refused, and nothing is written.
 - **Legacy snapshots:** `evidenceView(listingImport)` derives items from `fields`, `listingFacts`, `pastedFacts`, `offeredFacts` and `descriptionFeatures` when `evidence` is absent. It never rewrites them.
 - **Size:** quotes are capped at 240 characters. Repeats are merged into `captureIds`.
@@ -107,14 +128,15 @@ The allowlist covers the fields that `mergeImportFields` / `runAutofill` fill to
 - From RentCast (`normalizeRentCastFields`): address, price or rent (**Active listing only**), beds, baths, sqft, lot, year built, property type, garage spaces, heating, cooling, exterior, roof, garage type (only when unambiguous), MLS number, days on market, coordinates (address match plus the 250 m rule), HOA fee, property tax and year.
 - From pasted text (`parseListingTextDetailed`, including #224's labelled basics): price or rent, beds, baths, sqft, lot, garage spaces, year built, days on market, property type, availability; for rentals, pets, utilities and in-unit laundry.
 
-Rules kept: empty fields only; never overwrite; Unknown stays Unknown.
+Rules kept: empty fields only; never overwrite (in particular, never a buyer's confirmed value); Unknown stays Unknown.
 
 ### 3.2 Two tightenings, both of which can only *reduce* automatic application
 
 - **A disagreement is shown, not settled silently.**
   - When two captures disagree on an allowlisted field, both values are shown (plan §R7 "visible conflict, not a silent overwrite").
   - If the field is already filled, it **keeps its value** until the buyer chooses: today's behaviour, now visible.
-  - If two sources arrive in the same import and disagree on an empty field, the field stays empty and Unknown. This follows plan §R8: a conflict at equal strength is Unknown. Across strengths (RentCast is `authoritative`, text is `explicit`), today's order is kept: the provider fills first, and the disagreement is shown with nothing preselected in the choice.
+  - If current evidence disagrees on an empty field, the field stays empty and Unknown **regardless of source strength** (revision 3; founder decision). RentCast `authoritative` against text `explicit` is still a conflict: neither fills, and both are shown with nothing preselected. Revision 2's "provider fills first across strengths" is withdrawn. Historical listings are not current evidence (§5.4), so they cannot cause or settle a conflict.
+  - **A buyer's confirmed value is never overwritten automatically.** A value with an attribution record (`entered`, `confirmed_from_listing`, `chose_in_conflict`) is changed only by a member's own write; new evidence that disagrees is shown beside it.
   - Example from PI-0 §13: county baths 1 against listing baths 1.5, used silently today, now shown.
 - **A stale listing is never current.** A RentCast listing that is Inactive, or Active but `lastSeenDate` older than 7 days (D9), no longer supplies price, rent, status or days on market (§5.4).
 
@@ -124,7 +146,10 @@ This covers Extraction V2's feature and Home Facts findings, `hasHoa`, stories a
 
 `EXTRACTED_FACTS_AUTO_APPLY = false` is a code constant in `propertyEvidence.js`, pinned by a test; it is not a runtime flag. Turning it on is a separate change that requires both:
 - **G-1:** founder-consented real-device transcripts measured against the 34-case checklist and plan A-E2 (explicit precision ≥ 0.98, candidates ≥ 0.90, zero negatives from silence) and A-E3; and
-- **D3 = (a)** (founder-decisions.md): explicit reported facts only, objective criteria only, with source, date and one-tap undo. Inferred suggestions stay confirm-only even then.
+- **D3 = (a)** (founder-decisions.md): explicit reported facts only, objective criteria only, with source, date and one-tap undo. Inferred suggestions stay confirm-only even then; and
+- **a separate founder approval** of the change itself (F-4).
+
+**Recorded future direction (F-4), not built:** reliable, explicitly reported, objective facts applied automatically, each with its provenance (source, capture, date) and one-tap undo. 5a stores exactly that provenance, so the later change needs no new storage.
 
 ---
 
@@ -132,17 +157,19 @@ This covers Extraction V2's feature and Home Facts findings, `hasHoa`, stories a
 
 `isAddressEstablished(draftOrHome)` in `src/lib/propertyEvidence.js`, following plan §R9. The address is established when:
 1. **the buyer confirmed it:** chosen from Places Autocomplete, or confirmed with "This is the address" in Add Home. A saved home's address counts as confirmed; **or**
-2. **it is high-confidence:** two independent sources agree (`sameListedAddress`: text address and URL path, or either one and the Autocomplete choice), **or** it is a structured high-confidence URL parse (Redfin, Realtor.com: `confidence: 'high'`) with no contradicting text address. This single-source rule is an interpretation (§11 F-5).
+2. **it is high-confidence:** two independent sources agree (`sameListedAddress`: text address and URL path, or either one and the Autocomplete choice).
+
+A **single listing URL is never established on its own**, however structured (F-5). Its address is established by the buyer's confirmation, which is **part of the normal import action**: the import button names the parsed address ("Look up 12 Oak St"), and pressing it records `confirmedByBuyer`. There is no separate confirmation step. Editing the address before pressing it replaces the URL's address with the buyer's.
 
 Never established:
-- a low-confidence URL parse (Zillow, Homes.com flat paths, generic);
+- a single URL parse, high or low confidence, until the import action confirms it;
 - an address in conflict;
 - text naming two homes;
 - text that `pastedTextFits` rejects.
 
 The 250 m rule is unchanged. It applies when a RentCast result is accepted (`normalizeRentCastFields` address match and coordinate agreement). Package 6 also uses it for destinations.
 
-**Behaviour change:** a low-confidence URL alone now makes **0** requests until the buyer confirms the address with one tap. Today it makes 2. This is plan A-R1.
+**Behaviour change:** a URL alone makes **0** requests until the buyer presses the import action that names its address; then 2, as today (plan A-R1). **As built in 5a:** `isAddressEstablished({ saved, confirmedByBuyer, text, url, autocomplete }, same)` exists and is tested; nothing calls it yet. 5d wires it into the import action.
 
 ---
 
@@ -177,7 +204,7 @@ Only the **requesting member's** priorities are used. A co-buyer's priorities ar
 | Busy cooldown after a 429 | 60 s | Unchanged |
 | Session result cache (`lookupCacheKey`) | Per lookup | Per endpoint: `kind|addr|part` |
 
-**Invariant, enforced by a property test:** for every import input, requests under Package 5 ≤ requests on `main`. The test enumerates the decision table (§12 AC-R1…R4). The only path that can add requests relative to today is the manual saved-home check (§5.6). It is explicitly initiated, uses the same limits and caches, and is bounded to at most 1 listing request per home per 7 days and 1 property request per home per re-check interval.
+**Invariant, enforced by a property test:** for every import input, requests under Package 5 ≤ requests on `main`. The test enumerates the decision table (§12 AC-R1…R4). The only path that can add requests relative to today is the manual saved-home check (§5.6). It is explicitly initiated, uses the same limits and caches, and is bounded to at most 1 listing request per home per 7 days and 1 property request per home per re-check interval. It stays inactive until a budget guard is approved (F-1), so until then requests are ≤ `main` with no exception.
 
 ### 5.3 Budget guard (D10: 80% alert, 100% stop)
 
@@ -188,8 +215,8 @@ Only the **requesting member's** priorities are used. A co-buyer's priorities ar
 - **What can be built without a migration or a new service:** the guard's logic and its hook point.
   - `budgetDecision({ used, allowance })` returns `ok`, `alert` (≥ 80%) or `stop` (≥ 100%).
   - It is called in the route before any request, with `stop` returning `{ reason: 'budget' }`; Add Home then continues by address with the manual path, as for `user_limit`.
-- **What cannot be built:** a reliable `used` count shared across instances. That needs a durable store (a one-table migration) or an external service (a subscription), and both are outside this package. → **Founder decision F-1** (§11).
-  - Until then, the hook gets `used = null` and the guard is inert.
+- **What cannot be built:** a reliable `used` count shared across instances. That needs a durable store (a one-table migration) or an external service (a subscription), and both are outside this package (F-1).
+  - **The guard is unenforced.** The hook gets `used = null` and always answers `ok`. The code comment, the route's comment and this spec say so in those words; nothing presents it as a limit.
   - The founder's dashboard check stays the meter, as in PI-0 §13.
   - Package 5 lowers usage (§5.2), so the exposure doesn't grow.
 
@@ -205,13 +232,15 @@ Each response becomes a `rentcast_property` or `rentcast_listing` capture, and b
 
 ### 5.6 Manual saved-home property-record lookup (point 6)
 
-**"Check property records"** sits on Home Facts for a saved home, available to decision-makers only (the existing `homes` update policy). It is the same code path: `isAddressEstablished` (the saved address), `enrichmentPlan` (with `trigger: 'manual'`), the same `parts`, limits, budget guard, caching and identity refusal.
+**Not activated (F-1).** This is a new paid lookup path, so 5d builds its eligibility logic and tests only. No control that can send a request from a saved home ships until a reliable budget guard is separately approved; activating it is its own change.
+
+**When activated:** "Check property records" sits on Home Facts for a saved home, available to decision-makers only (the existing `homes` update policy). It is the same code path: `isAddressEstablished` (the saved address), `enrichmentPlan` (with `trigger: 'manual'`), the same `parts`, limits, budget guard, caching and identity refusal.
 
 Opening a home, opening Home Facts, a co-buyer viewing, or a realtor never triggers a request.
 
 The button shows what it would do: "Checked 3 days ago", or "Property record checked on 2 Dec; listing will be checked". It is disabled with a reason when nothing is eligible.
 
-**Re-check interval for the county record:** a saved `rentcast_property` capture (including `no_record`) is reused for **180 days**, then may be re-checked manually (founder decision F-3).
+**Re-check interval for the county record:** a saved `rentcast_property` capture (including `no_record`) is reused for **180 days**, then may be re-checked manually. Approved (F-3).
 
 ---
 
@@ -219,16 +248,28 @@ The button shows what it would do: "Checked 3 days ago", or "Property record che
 
 **Problem on main:** `fieldProvenance` labels any filled value that differs from the snapshot "Added by you", even when a co-buyer entered it. It also cannot tell who confirmed a listing value. A value equal to a captured value says only that the value *matches* the listing, not who put it there.
 
-**Rule:** authorship is **recorded when the value is written** and never inferred.
-- Every shared-field write through the client helpers (`saveHomePersonalAndShared` insert and update, `saveHomeSharedFields`, conflict choices, confirmations) records `evidence.attribution[field] = { userId, at, action, value }`.
-  - `action` is one of `entered`, `confirmed_from_listing`, `chose_in_conflict` or `filled_from_listing` (allowlisted basics at Add Home).
-  - It is written **in the same UPDATE** as the field, with the `updated_at` guard, so a field and its attribution can never diverge through these paths.
-- **Display:**
-  - The name is shown ("Added by Sam", "Confirmed by you from the listing · 12 Dec") **only** when the attribution's `value` equals the field's current value.
-  - Otherwise, for example after a write by an older path or by a database function such as accepting a realtor suggestion (`schema.sql:2330`), the label is **"Added by a member"**, with no name. It is never a guessed name.
-- **"From listing"** now needs both: the value equals an evidence item, **and** the attribution action is `filled_from_listing`, `confirmed_from_listing` or `chose_in_conflict`, or there is no attribution at all (a legacy snapshot, which keeps today's behaviour).
-  - A member who types the same value the listing states is "Added by <member>". The value is still shown as agreeing with the listing: "Listing says the same".
-- Captures record `addedBy`, so "Property record checked by Sam on 2 Dec" is exact.
+**Rule:** authorship is **recorded when the value is written** and never inferred. An attribution describes an action the app reliably recorded, not a guess about who wrote a value.
+
+**As built in 5a**
+- **Where it is recorded:** `listing_import.evidence.attribution[field] = { userId, at, action, value }`, written **in the same guarded UPDATE** as the field, by:
+  - `saveHomePersonalAndShared`, insert (new home) and update (`updateSharedHomeGuarded`);
+  - `saveHomeSharedFields` (Home Facts edits, Add-from-listing, accepting an offered fact), which also returns the stored `listing_import` so the open page shows the new author at once.
+- **Which fields:** the shared property facts in `ATTRIBUTED_FIELDS`. Notes, pros and cons, photos and coordinates carry no author.
+- **What counts as a change:** `attributedChanges(stored, next)` compares with the **stored row**, not the editor's copy. Re-saving the same value keeps the existing author; a cleared field loses its record (a blank has no author).
+- **Actions:**
+  - `entered`: the member wrote the value;
+  - `filled_from_listing`: Add Home saved a value that the import applied **and** that is still unchanged in the form. This comes from the session's own record of what the import applied (`importAttributionActions`), never from comparing with the listing;
+  - `confirmed_from_listing`: Add Home saved a Home Fact the member chose to use from the listing;
+  - `chose_in_conflict`: reserved for 5b's conflict choice.
+- **A record counts only while the field still holds the recorded value** (`attributionFor`). A write by any other path, such as an older client or a database function (accepting a realtor suggestion, `schema.sql:2330`), leaves the value different from the record, and the record is then ignored.
+- **Display in Edit Home** (`fieldProvenanceTag`):
+  - Unknown and **"From listing" are unchanged in 5a**: they are read from the snapshot exactly as on `main`, so no listing label regresses;
+  - a value this viewer is changing in the open editor: "Added by you";
+  - a valid record by this viewer: "Added by you"; by another member: "Added by a member";
+  - no valid record: **"Entered manually"**. This replaces `main`'s guess "Added by you" for values nobody recorded, so a co-buyer's value is no longer presented as the viewer's.
+- **Names** ("Added by Sam") are not shown in 5a. The record holds the user id; resolving it through the existing member list is a later, display-only change.
+
+**Planned in 5b:** "From listing" will also require that a valid attribution record, if there is one, is a listing action (`filled_from_listing`, `confirmed_from_listing`, `chose_in_conflict`). A member who typed the value the listing states (`entered`) is then "Added by <member>", with "Listing says the same". With no record (legacy data), today's behaviour is kept. Captures record `addedBy`, so "Property record checked by Sam on 2 Dec" can be exact.
 
 **Visibility:** attribution holds user ids in the shared row, readable by everyone who can read the home: co-buyers and the search's realtor. That is the purpose of attribution, so it is not personal data in the §8 sense.
 
@@ -258,26 +299,19 @@ The button shows what it would do: "Checked 3 days ago", or "Property record che
 
 ---
 
-## 8. Personal dismissals stay private (point 4)
+## 8. Personal dismissals stay private (point 4, F-2)
 
-**Can existing private storage hold them without a migration? Yes:** the caller's own `home_member_state` row.
-- **Its RLS:**
-  - SELECT allows only `auth.uid() = user_id` or the search's realtor (`hms_participant_or_realtor_select`);
-  - INSERT and UPDATE are own-row and decision-makers only.
-- **Co-buyers cannot read another member's row.** The co-buyer Compare RPC reads `checks` only by criterion key.
+**Decision (F-2):** dismissals are **device-local**, scoped to the member and the property, and visible to nobody else: not co-buyers, not the search's realtor. Cross-device synchronisation is deferred.
 
-**Storage:** a reserved key, `checks._flhEvidenceReviews = { [concept]: { at, captureId } }`.
-- The key has no `:`, so it can never equal a criterion key. Criterion keys are always `category:label`, and the SQL scorer builds them as `category || ':' || label`, so it can never read this key and no SQL change is needed.
-- **JS call sites that enumerate `checks` must skip it:**
-  - `trueCheckLabels` (`matching.js:26`). Without the guard, an object value would show as a "feature";
-  - `lookupSession.js:76` (draft "answers" detection) and `:186` (carry-over to another property), where dismissals must never move to a different home;
-  - `foldLegacyCheckAliases` (`constants.js:462`).
+**Why not `home_member_state`:** revision 2 showed that the member's own row hides dismissals from co-buyers, but its RLS (`hms_participant_or_realtor_select`) lets the search's realtor read it. F-2 rules that out, and changing the policy would be a migration.
 
-  One `answerEntries(checks)` helper replaces those direct enumerations, and a test greps `src/` for any other `Object.entries|keys|values(…checks)`.
-- **Realtor pages:** the realtor pages (`app/(app)/people/[searchId]/…`) pass `checks` to `computeMatch`, which reads it only by criterion key, so the reserved key has no effect there. The guard test covers them too.
-- **What a dismissal is and isn't:** a dismissal is never an answer. `resolveCriterionAnswer` and `computeMatch` ignore the key, a dismissed concept stays Unknown, and a test checks the key with both scorers.
-
-**Visible to the search's realtor**, exactly as that member's answers already are. → **Founder decision F-2** if dismissals should be hidden from realtors too; the alternative is device-local storage, which doesn't sync.
+**Storage (5c):** browser `localStorage`, key `flh:evidence-dismissals:v1:<userId>:<homeId>`, value `{ [concept]: { at, captureId } }`.
+- **Scope:** the user id keeps two accounts on one device apart; the home id keeps one property's dismissals off another. A draft in Add Home has no home id yet: its dismissals live in session memory and are written under the new home id only after a successful save **of the same property** (`propertyAddressKey`), so they can never carry to a different address.
+- **Never sent anywhere:** not to `homes`, `home_member_state`, an API route or analytics. A static test greps the dismissal module for network and Supabase calls.
+- **Never an answer:** `resolveCriterionAnswer` and `computeMatch` never read it; a dismissed concept stays Unknown; both scorers give the same result with and without dismissals. Because nothing enters `checks`, the revision 2 reserved key and its `answerEntries` guard are not needed.
+- **Failure:** storage that is unavailable, full or corrupt means nothing is dismissed. The items stay listed; nothing breaks and nothing is lost.
+- **Sign-out:** the keys stay on the device under that user id and are invisible to any other account. Clearing them is the user's browser control.
+- **Limits stated to the buyer:** "Dismissed on this device" beside the Dismissed (n) list.
 
 ---
 
@@ -287,7 +321,7 @@ The button shows what it would do: "Checked 3 days ago", or "Property record che
 |---|---|---|---|
 | Shared property fact (beds, `hasHoa`, `homeLayout`, rental booleans…) | `homes` column + `evidence.attribution` | Any decision-maker | Both members' Match read the fact against their **own** priorities. This is today's semantics, now with attribution |
 | Personal criterion answer (`features:*`, `exterior:Garage` presence) | The confirming member's `home_member_state.checks` | Each member separately | None. Each gets their own suggestion; an answer is never copied |
-| Dismissal | Own `checks._flhEvidenceReviews` | That member | None |
+| Dismissal | Device-local storage, keyed by member and home (§8) | That member, on that device | None; invisible to co-buyers and realtors |
 
 **Invariants, each with tests:**
 - **I-1, Unknown is not a mismatch.** Unconfirmed items, conflicts, dismissals, claims, historical listings, `no_record`, hedged or historical statements and inferred suggestions never produce `met: false` or enter the denominator. Property test: `computeMatch` and the SQL scorer give identical results with and without arbitrary unconfirmed evidence.
@@ -312,17 +346,22 @@ The button shows what it would do: "Checked 3 days ago", or "Property record che
 
 ---
 
-## 11. Genuine founder decisions remaining
+## 11. Founder decisions
 
-| # | Decision | Options | Recommendation (default until decided) |
-|---|---|---|---|
-| **F-1** | D10's budget guard needs a reliable monthly request count, and none exists without a database table or an outside service | (a) Package 5 ships the guard logic and hook, inert. A later, separately approved one-table migration (counter + `security definer` increment) turns it on. The founder supplies the monthly allowance in that PR · (b) hold Package 5's RentCast changes until the counter exists | **(a)**: Package 5 only lowers usage, and the dashboard stays the meter meanwhile |
-| **F-2** | Personal dismissals are hidden from co-buyers, but the search's realtor can read them, as they already read that member's answers | (a) accept · (b) device-local only (not synced across devices) | **(a)** |
-| **F-3** | Re-check interval for a saved home's county record | 90 · **180** · 365 days | **180 days** (county data changes rarely; `no_record` is included) |
-| **F-4** | D3 itself is unchanged: explicit reported facts applied automatically, with undo | — | Already open in `founder-decisions.md`. Package 5 builds the confirm-first default (b) and does not need it decided |
-| **F-5** | Interpretation to confirm: a single **structured** high-confidence URL (Redfin, Realtor.com) counts as an established address, so that plan A-R1 ("URL-only import = 2") and §R9 agree. Low-confidence URLs need one tap first | confirm · require a second source for all URLs (then URL-only = 0 until confirmed) | **Confirm** |
+All five are decided (revision 3). None remains open for Package 5.
 
-Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (80% / 100%), D11 (snapshot JSON until after release QA), and the usability target.
+| # | Decision | Outcome |
+|---|---|---|
+| **F-1** | Budget guard without a durable counter | Build evidence, Match integration and usage reduction. The guard is an **inert hook, documented as unenforced**. New paid saved-home lookup paths are **not activated** until a reliable guard is separately approved. No migration or subscription |
+| **F-2** | Where dismissals live | **Device-local**, per member and property, hidden from realtors and co-buyers. Cross-device sync deferred |
+| **F-3** | County-record re-check interval | **180 days**, approved |
+| **F-4** | Automatic application (D3) | **Confirm-first is mandatory** until real-device validation and a separate founder approval. Future direction recorded in §3.3 |
+| **F-5** | Single-source listing URL | **Buyer confirmation required** unless two sources agree or the address is saved or chosen; the confirmation is the normal import action |
+| — | Empty field, conflicting current evidence | **Unknown regardless of source strength** |
+| — | Buyer's confirmed value | **Never overwritten automatically** |
+| — | Attribution | **Recorded actions only**, never inferred authorship |
+
+Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (80% / 100%, unenforced until a counter exists), D11 (snapshot JSON until after release QA), and the usability target.
 
 ---
 
@@ -332,8 +371,20 @@ Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (
 |---|---|---|
 | **5a: Evidence store and attribution** | `propertyEvidence.js` (`captureFromExtraction`, `captureFromRentCast`, `mergeEvidence`, `evidenceView`, kind mapping, `isAddressEstablished`); `appendListingEvidence`; remove `listing_import` from update writes; attribution recorded in the same guarded UPDATE; `factProvenance` | `src/lib/propertyEvidence.js` (new), `importSnapshot.js`, `homeProvenance.js`, `supabase/collaboration.js` |
 | **5b: Conflicts, the allowlist and confirm-only** | Frozen allowlist; shown conflicts (replaces the silent pick in `combineImportResults`); `ConflictChoice`; `EXTRACTED_FACTS_AUTO_APPLY`; `hasHoa`, stories and layout, and garage presence offered | `listingTextHomeFacts.js`, `listingTextAnswers.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
-| **5c: Ordering and private dismissals** | `orderConfirmations`; next cards + Review more + More we found; `checks._flhEvidenceReviews`; `answerEntries` guard | `propertyEvidence.js`, `matching.js` (helper only), `lookupSession.js`, `constants.js`, `HomeFacts.jsx`, `HomeOverlay.jsx` |
-| **5d: Conditional RentCast** | `enrichmentPlan`; `parts` in the route and `lookupRentCast`; request-unit limits; historical listings; inert `budgetDecision` hook; "Check property records" on saved homes | `api/import-listing/route.js`, `rentcastLookup.js`, `lookupRateLimit.js`, `lookupSession.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
+| **5c: Ordering and private dismissals** | `orderConfirmations`; next cards + Review more + More we found; device-local dismissals (§8) | `propertyEvidence.js`, `evidenceDismissals.js` (new), `lookupSession.js`, `HomeFacts.jsx`, `HomeOverlay.jsx` |
+| **5d: Conditional RentCast** | `enrichmentPlan`; `parts` in the route and `lookupRentCast`; request-unit limits; historical listings; import action as address confirmation (F-5); inert, unenforced `budgetDecision` hook; saved-home check logic only, **not activated** (F-1) | `api/import-listing/route.js`, `rentcastLookup.js`, `lookupRateLimit.js`, `lookupSession.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
+
+### 12.1 Package 5a as built (draft PR)
+
+| Area | What changed |
+|---|---|
+| `src/lib/propertyEvidence.js` (new, pure) | Evidence vocabulary (kinds and Match use equal to Extraction V2, pinned by a test); `captureFromExtraction`, `capturesFromImportResult`; `evidenceView` (legacy derivation without rewriting); `mergeCapture` / `mergeEvidence` (repeats merge, nothing dropped); `appendCapture` (refuses another property's capture or a result over 256 KB, never trims); `mergeListingImport`; `listingContent`; attribution (`recordAttribution`, `attributionFor`, `attributedChanges`); `isAddressEstablished`; `EXTRACTED_FACTS_AUTO_APPLY = false` |
+| `src/lib/importSnapshot.js` | A new snapshot carries `evidence` (existing keys unchanged); `importAttributionActions` |
+| `src/lib/supabase/collaboration.js` | `updateSharedHomeGuarded` (guarded full-row update that merges the snapshot and records attribution); `saveHomeSharedFields` records attribution in its guarded update; `appendListingEvidence` (unused by the UI until 5b/5d); `guardedNoRowError` |
+| `src/lib/homeProvenance.js`, `HomeModal.jsx`, `HomeOverlay.jsx` | `fieldProvenanceTag`; Edit Home shows "Added by you", "Added by a member" or "Entered manually" from records; "From listing" and Unknown unchanged |
+| Tests | `property-evidence-5a.test.js` (14), `property-evidence-5a-db.test.js` (5, real Postgres). Existing tests changed only where they pinned the old source text or compared the raw column; each still asserts its original intent (see the PR) |
+
+Not in 5a: conflicts and confirm-only UI (5b), ordering and dismissals (5c), RentCast changes (5d). No Match, scorer, route, RentCast, SQL, flag or native change.
 
 **Effort:** 3–4 days for 5a–5c and 2–3 days for 5d, per delivery-sequence. These are estimates.
 
@@ -342,37 +393,40 @@ Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (
 ## 13. Acceptance criteria
 
 **Evidence and persistence**
-- [ ] **AC-E1:** a paste produces one capture whose items carry kind, strength, source, `capturedAt` and quote. The raw text is absent from the stored JSON (sentinel test).
+Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged for 5b–5d.
+
+- [x] **AC-E1 ✅:** a paste produces one capture whose items carry kind, strength, source, `capturedAt` and quote. The raw text is absent from the stored JSON (sentinel test).
 - [ ] **AC-E2:** the four kinds are mapped per §2.1. A test covers each prose rule's kind, and an item is never upgraded.
-- [ ] **AC-E3:** evidence appended by A survives B saving an edit from an older copy. Two concurrent appends both land.
-- [ ] **AC-E4:** a capture for another `addressKey` is refused, and nothing is written.
-- [ ] **AC-E5:** nothing is dropped to fit: repeats merge, the 10-capture fixture stays under 128 KB, and the 256 KB path refuses visibly.
-- [ ] **AC-E6:** every legacy snapshot fixture gives the same provenance as `main` unless attribution exists.
+- [x] **AC-E3 ✅:** evidence appended by A survives B saving an edit from an older copy. Two concurrent appends both land. *(5a DB tests: "a co-buyer saving an edit from an older copy…", "two evidence writes racing both land…"; removing the `updated_at` guard makes the race test fail.)*
+- [x] **AC-E4 ✅:** a capture for another `addressKey` is refused, and nothing is written. A realtor cannot append.
+- [x] **AC-E5 ✅ (store; the visible message lands with the first UI caller):** nothing is dropped to fit: repeats merge, the 10-capture fixture stays under 128 KB, and the 256 KB path refuses visibly.
+- [x] **AC-E6 ✅:** every legacy snapshot fixture gives the same provenance as `main` unless attribution exists. A legacy snapshot is never lost or rewritten by an edit, and a newer import keeps its evidence *(5a DB test "a legacy snapshot is never lost…")*.
 
 **Applied basics and confirm-only (point 7)**
 - [ ] **AC-A1:** allowlisted basics fill empty fields exactly as on `main`, checked by a golden test over the existing import fixtures. The only differences are the two tightenings in §3.2.
-- [ ] **AC-A2:** a disagreement on a filled field keeps the value and shows both. On an empty field, from equal-strength sources, it stays Unknown.
-- [ ] **AC-A3:** no non-allowlisted item changes any member's Match without a buyer action, and `EXTRACTED_FACTS_AUTO_APPLY === false`.
+- [ ] **AC-A2:** a disagreement on a filled field keeps the value and shows both. On an empty field it stays Unknown **whatever the sources' strengths** (revision 3).
+- [ ] **AC-A4:** no automatic path overwrites a value that carries a member's attribution record; disagreeing evidence is shown beside it.
+- [ ] **AC-A3:** no non-allowlisted item changes any member's Match without a buyer action, and `EXTRACTED_FACTS_AUTO_APPLY === false` *(the constant is pinned in 5a; the rest lands in 5b)*.
 
 **RentCast (§R7)**
-- [ ] **AC-R1:** a decision-table test gives: URL-only with an established address = 2; rich text with address, price and status within 7 days = 0–1 (property record only when a relevant field is missing); low-confidence or conflicting address = 0.
+- [ ] **AC-R1:** a decision-table test gives: a single URL before the import action = 0, and = 2 once the import action naming its address is pressed (F-5); rich text with address, price and status within 7 days = 0–1 (property record only when a relevant field is missing); low-confidence or conflicting address = 0.
 - [ ] **AC-R2:** the property and listing endpoints are decided independently. A test covers each skip reason, including dedup against a saved home and a cached `no_record`.
 - [ ] **AC-R3:** Inactive, or `lastSeenDate` older than 7 days, means history only. No current price or status comes from it, and "Paste the listing" is offered.
 - [ ] **AC-R4:** a property test shows requests ≤ `main` for every import input. The limits count requests (40 per 10 min per user, 16 per session).
-- [ ] **AC-R5:** `budgetDecision` gives alert at ≥ 80% and stop at ≥ 100%. A stop makes zero requests and leads to the manual path. With `used = null` it is inert.
-- [ ] **AC-R6:** "Check property records" on a saved home obeys the same rules. Opening a home or Home Facts, a co-buyer viewing, or a realtor makes no request. No test or QA script sends a live RentCast request.
+- [ ] **AC-R5:** `budgetDecision` gives alert at ≥ 80% and stop at ≥ 100%. A stop makes zero requests and leads to the manual path. With `used = null` it is inert, and the code and docs call it unenforced (F-1).
+- [ ] **AC-R6:** "Check property records" on a saved home obeys the same rules, and **no control for it ships** until a budget guard is approved (F-1); a test asserts there is no such caller. Opening a home or Home Facts, a co-buyer viewing, or a realtor makes no request. No test or QA script sends a live RentCast request.
 
 **Ordering (§R10)**
 - [ ] **AC-O1:** the ordering is Must Have, Important, Nice to Have, then decision impact, with deterministic ties.
 - [ ] **AC-O2:** every unresolved item stays reachable (next cards + Review more + More we found + Dismissed); a test counts items in against items out. Median confirmations on the fixture corpus are reported.
 
 **Privacy, attribution and independence**
-- [ ] **AC-P1:** a dismissal is written only to the dismissing member's row. Read as the co-buyer, it is not visible (RLS test on real Postgres). Neither scorer reads it, and it never carries to another home's draft.
-- [ ] **AC-P2:** attribution is written in the same update as the field. A name shows only when the attributed value equals the current value, otherwise "Added by a member". A matching captured value never produces a name.
+- [ ] **AC-P1:** a dismissal is written only to device-local storage under the member's and home's key, and to nothing on the server (static test). Another account on the same device, a co-buyer and a realtor cannot see it. Neither scorer reads it, and it never carries to another home's draft.
+- [x] **AC-P2 ✅ (names deferred, §6):** attribution is written in the same update as the field. An author shows only when the attributed value equals the current value; otherwise none is named. A matching captured value never produces an author *(5a tests "attribution follows recorded writes only…", "the Edit Home tag names an author only from a recorded action")*.
 - [ ] **AC-P3 (I-1, I-2, I-4):** the Unknown property test passes; a two-member test shows independence in both JS and SQL; existing Match tests pass unedited.
 - [ ] **AC-P4:** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
 
 **Release hygiene**
-- [ ] **AC-H1:** `npm test` passes. On `main` today: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. The DB-backed suite passes with Postgres, and `next build` passes.
+- [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a: 2201 tests, 1809 pass, 0 fail, 392 skipped; with Postgres 2177 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
 - [ ] **AC-H2:** browser QA with fixtures at 390 px and on desktop: paste → confirmations ordered by tier, a conflict choice, a historical listing, "Check property records", and two-member independence. Screenshots go in `docs/property-evidence-screenshots/`.
 - [ ] **AC-H3:** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this.

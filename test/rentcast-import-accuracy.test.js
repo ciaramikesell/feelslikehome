@@ -254,7 +254,9 @@ test('the listing_import snapshot records source, freshness and per-source statu
   assert.equal(snapshot.listing.lastKnownPrice, 289000);
   assert.deepEqual(snapshot.sources, { property: 'ok', listing: 'ok' });
   assert.equal(snapshot.fields.price, undefined);
-  assert.deepEqual(Object.keys(snapshot).sort(), ['descriptionFeatures', 'fields', 'importedAt', 'listing', 'listingFacts', 'source', 'sources']);
+  assert.deepEqual(Object.keys(snapshot).sort(), ['descriptionFeatures', 'evidence', 'fields', 'importedAt', 'listing', 'listingFacts', 'source', 'sources']);
+  // Package 5a: the evidence is the same import read as one RentCast capture (both endpoints answered).
+  assert.deepEqual(snapshot.evidence.captures.map((capture) => capture.source), ['rentcast']);
   const pasted = listingImportSnapshot({ fields: { beds: '3' }, source: 'raw-text' }, 'x');
   assert.equal(pasted.source, 'pasted_text');
   assert.equal(pasted.listing, undefined);
