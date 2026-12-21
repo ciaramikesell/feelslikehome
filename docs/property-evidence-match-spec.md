@@ -395,6 +395,15 @@ Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (
 
 Regression tests: `property-evidence-5a-review.test.js` (5, pure) and `property-evidence-5a-review-db.test.js` (7, real Postgres, through `saveHomePersonalAndShared`, `saveHomeSharedFields` and `appendListingEvidence`). All 7 DB tests fail against the reviewed head `f2ae8f9`.
 
+### 12.3 Second review: property identity through merging and reading
+
+| Review point | Correction |
+|---|---|
+| Merging folded one property's statements into another's | Every item and conflict records its capture's property (`property`, from `captureIdentity`). `mergeCapture` merges only the same concept, value and source **about the same property**; conflicts merge by concept and property. Each quote keeps the capture that stated it (`quotesByCapture`). `evidenceForAddress` rebuilds `quote` and `quotes` from the captures that fit, so a line from another property's listing is never read as this one's. Same-property repeats still merge, including entries stored before this change (their property is read from their first capture). Nothing stored is dropped |
+| A supplied address could discard a stated unit | `identityAddress` keeps the fuller compatible identity: when the evidence states a unit, suffix or direction that the supplied address lacks, the capture is recorded under the evidence's address. A street-only stated address ("412 Birch Ave Unit 2") is kept as `statedAddress`, and a capture contradicts an address if either of its addresses does. Unit 2 evidence fits Unit 2 and the unit-less building address it was saved under, and never Unit 3 |
+
+Regression tests: 3 pure tests and 2 tests on real Postgres. All 5 fail against `02416f7`.
+
 Not in 5a: conflicts and confirm-only UI (5b), ordering and dismissals (5c), RentCast changes (5d). No Match, scorer, route, RentCast, SQL, flag or native change.
 
 **Effort:** 3–4 days for 5a–5c and 2–3 days for 5d, per delivery-sequence. These are estimates.
@@ -438,6 +447,6 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [ ] **AC-P4:** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
 
 **Release hygiene**
-- [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after review: 2213 tests, 1814 pass, 0 fail, 399 skipped; with Postgres 2189 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
+- [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after the second review: 2218 tests, 1817 pass, 0 fail, 401 skipped; with Postgres 2194 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
 - [ ] **AC-H2:** browser QA with fixtures at 390 px and on desktop: paste → confirmations ordered by tier, a conflict choice, a historical listing, "Check property records", and two-member independence. Screenshots go in `docs/property-evidence-screenshots/`.
 - [ ] **AC-H3:** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this.

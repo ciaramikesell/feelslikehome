@@ -127,7 +127,19 @@ function cleanEvidence(raw) {
   };
 }
 
-const itemKey = (item, source) => `${item.concept}|${comparableValue(item.value) ?? ''}|${source}`;
+// The property an item or conflict is about: its capture's identity. Two
+// statements merge only when they are about the same property, so evidence for
+// one property is never folded into another's, and a repeat on the same
+// property still merges.
+export function captureIdentity(capture) {
+  if (!capture || typeof capture !== 'object') return '';
+  const own = capture.addressKey || (capture.address ? String(capture.address).toLowerCase() : '');
+  const statedKey = capture.statedAddress ? statedKeyFor(capture.statedAddress, capture.address) : null;
+  return statedKey ? `${own}~${statedKey.split('|').slice(0, 5).join('|')}` : own;
+}
+
+const itemKey = (item, source, property = item.property ?? '') => `${item.concept}|${comparableValue(item.value) ?? ''}|${source}|${property}`;
+const conflictKey = (conflict, property = conflict.property ?? '') => `${conflict.concept}|${property}`;
 
 function makeItem({ concept, value, kind, matchUse, strength, quote: text, destination = null }, capture) {
   if (!concept || !SHARED_KINDS.has(kind)) return null;
@@ -139,8 +151,12 @@ function makeItem({ concept, value, kind, matchUse, strength, quote: text, desti
     evidenceStrength: Object.values(EVIDENCE_STRENGTH).includes(strength) ? strength : EVIDENCE_STRENGTH.EXPLICIT,
     quote: quote(text),
     source: capture.source,
+    property: captureIdentity(capture),
     captureIds: [capture.id],
   };
+  // Which capture each quote came from, so a quote is only ever read with the
+  // capture (and so the property) that stated it.
+  if (item.quote) item.quotesByCapture = { [capture.id]: item.quote };
   if (destination) item.destination = destination;
   item.id = `ev_${hash(itemKey(item, capture.source))}`;
   return item;
@@ -190,29 +206,71 @@ function keysContradict(a, b) {
 function identityAddress(supplied, stated) {
   const home = cleanAddress(supplied);
   const own = cleanAddress(stated);
-  if (home && propertyAddressKey(home)) return home;
-  if (own && propertyAddressKey(own)) return own;
+  const homeKey = home ? propertyAddressKey(home) : null;
+  const ownKey = own ? propertyAddressKey(own) : null;
+  if (homeKey && ownKey) return fullerKey(ownKey, homeKey) ? own : home;
+  if (homeKey) return home;
+  if (ownKey) return own;
   return home || own;
+}
+
+// The strict key of a stated address; a street-only address ("412 Birch Ave
+// Unit 2") is read with the recorded address's place, so its street parts count.
+function statedKeyFor(stated, recorded) {
+  const text = cleanAddress(stated);
+  if (!text) return null;
+  const own = propertyAddressKey(text);
+  if (own) return own;
+  const place = cleanAddress(recorded)?.split(',').slice(1).join(',').trim();
+  return place ? propertyAddressKey(`${text.split(',')[0]}, ${place}`) : null;
+}
+
+// The stated address is kept beside the recorded one only when it states a
+// street part (unit, suffix, direction) the recorded identity lacks.
+function statedAddsParts(stated, recorded) {
+  const recordedKey = propertyAddressKey(cleanAddress(recorded) || '');
+  const statedKey = statedKeyFor(stated, recorded);
+  return !!(recordedKey && statedKey && fullerKey(statedKey, recordedKey));
+}
+
+// True when key `a` states every street part `b` states (suffix, direction,
+// unit) and at least one more: "412 Birch Ave Unit 2" is fuller than "412 Birch Ave".
+function fullerKey(a, b) {
+  const left = a.split('|');
+  const right = b.split('|');
+  let more = false;
+  for (const i of [2, 3, 4]) {
+    if (right[i] && !left[i]) return false;
+    if (left[i] && !right[i]) more = true;
+  }
+  return more;
 }
 
 /** True when a stored capture names a property other than `address`. */
 export function captureContradictsAddress(capture, address) {
   if (!capture || typeof capture !== 'object') return false;
+  // The evidence's own stated address counts too: "Unit 2" evidence is never
+  // eligible for Unit 3, whatever address it was saved under.
+  if (capture.statedAddress && addressesContradict(capture.statedAddress, address)) return true;
   if (capture.address) return addressesContradict(capture.address, address);
   return keysContradict(capture.addressKey, propertyAddressKey(cleanAddress(address) || ''));
 }
 
-function makeCapture({ source, capturedAt, addedAt, addedBy, address, extractionVersion = null, extra = {} }) {
+function makeCapture({ source, capturedAt, addedAt, addedBy, address, statedAddress = null, extractionVersion = null, extra = {} }) {
   const at = addedAt || new Date().toISOString();
-  const stated = cleanAddress(address);
-  const addressKey = stated ? propertyAddressKey(stated) : null;
+  const recorded = cleanAddress(address);
+  const addressKey = recorded ? propertyAddressKey(recorded) : null;
+  // The address the evidence itself states, when it differs from the one the
+  // capture is recorded under: kept so no part of it (a unit) is ever lost.
+  const own = cleanAddress(statedAddress);
   const capture = {
     source: CAPTURE_SOURCES.includes(source) ? source : 'pasted_text',
     capturedAt: capturedAt || at,
     addedAt: at,
     addedBy: addedBy || null,
-    address: stated,
+    address: recorded,
     addressKey,
+    ...(own && statedAddsParts(own, recorded) ? { statedAddress: own } : {}),
     ...(extractionVersion ? { extractionVersion } : {}),
     ...extra,
   };
@@ -239,6 +297,7 @@ export function captureFromExtraction(extraction, { addedBy = null, addedAt = nu
     addedAt,
     addedBy,
     address: identityAddress(address, stated?.value),
+    statedAddress: stated?.value || null,
     extractionVersion: extraction.version || null,
     extra: {
       ...(status ? { listingStatus: { value: status.value ?? null, capturedAt: status.capturedAt ?? extraction.capturedAt ?? null, quote: quote(Array.isArray(status.evidence) ? status.evidence[0] : status.evidence) } } : {}),
@@ -267,12 +326,10 @@ export function captureFromExtraction(extraction, { addedBy = null, addedAt = nu
       quote: claim.evidence || claim.text,
     }, capture)),
   ].filter(Boolean);
-  const conflicts = (extraction.conflicts || []).filter((conflict) => conflict?.concept).map((conflict) => ({
-    concept: conflict.concept,
-    values: [],
-    quotes: [...new Set((Array.isArray(conflict.evidence) ? conflict.evidence : [conflict.evidence]).map(quote).filter(Boolean))],
-    captureIds: [capture.id],
-  }));
+  const conflicts = (extraction.conflicts || []).filter((conflict) => conflict?.concept).map((conflict) => {
+    const quotes = [...new Set((Array.isArray(conflict.evidence) ? conflict.evidence : [conflict.evidence]).map(quote).filter(Boolean))];
+    return { concept: conflict.concept, values: [], quotes, quotesByCapture: { [capture.id]: quotes }, property: captureIdentity(capture), captureIds: [capture.id] };
+  });
   return { capture, items, conflicts };
 }
 
@@ -331,7 +388,7 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
   const textFeatures = (result.descriptionFeatures || []).filter((item) => item && (text || item.sourceType === 'listing_text'));
 
   if (extracted || textFields.length || textFacts.length || textFeatures.length) {
-    const capture = extracted?.capture || makeCapture({ source: sourceOf('pasted_text'), capturedAt: at, addedAt: at, addedBy, address: identityAddress(address, legacy ? (result.searchedAddress || fields.address) : textAddress), extra: legacy ? { legacyOrigin: 'pasted_text' } : {} });
+    const capture = extracted?.capture || makeCapture({ source: sourceOf('pasted_text'), capturedAt: at, addedAt: at, addedBy, address: identityAddress(address, legacy ? (result.searchedAddress || fields.address) : textAddress), statedAddress: legacy ? null : textAddress, extra: legacy ? { legacyOrigin: 'pasted_text' } : {} });
     const items = [
       ...(extracted?.items || []),
       ...textFields.filter(([key]) => !pastedFactFields.has(key)).map(([concept, value]) => makeItem({ concept, value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.APPLIED, strength: EVIDENCE_STRENGTH.EXPLICIT, quote: null }, capture)),
@@ -353,6 +410,7 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
         addedAt: at,
         addedBy,
         address: identityAddress(address, providerAddress || fields.address || null),
+        statedAddress: providerAddress || null,
         extra: {
           ...(result.sources ? { endpoints: { ...result.sources } } : {}),
           ...(listing ? { listingStatus: { value: listing.status ?? null, capturedAt: at }, lastSeenDate: listing.lastSeenDate ?? null } : {}),
@@ -387,33 +445,59 @@ export function mergeCapture(evidence, { capture, items = [], conflicts = [] }) 
   const next = cleanEvidence(evidence);
   if (!capture?.id) return next;
   if (!next.captures.some((c) => c.id === capture.id)) next.captures = [...next.captures, capture];
-  const byKey = new Map(next.items.map((item) => [itemKey(item, item.source), item]));
+  // The property each stored entry is about: recorded on it, or (an entry
+  // stored before it was recorded) read from its first capture.
+  const byId = new Map(next.captures.map((c) => [c.id, c]));
+  const propertyOf = (entry) => entry.property ?? captureIdentity(byId.get((entry.captureIds || [])[0]));
+  const incomingProperty = captureIdentity(capture);
+  const byKey = new Map(next.items.map((item) => [itemKey(item, item.source, propertyOf(item)), item]));
   for (const item of items) {
     if (!item) continue;
-    const key = itemKey(item, item.source);
+    const key = itemKey(item, item.source, item.property ?? incomingProperty);
     const existing = byKey.get(key);
     if (existing) {
+      // The same statement about the same property, seen again: one item,
+      // every capture, and each quote with the capture that stated it.
       byKey.set(key, {
         ...existing,
+        property: propertyOf(existing),
         captureIds: [...new Set([...(existing.captureIds || []), ...(item.captureIds || [])])],
         quote: existing.quote || item.quote,
+        quotesByCapture: { ...quotesByCaptureOf(item), ...quotesByCaptureOf(existing) },
       });
     } else {
       byKey.set(key, item);
     }
   }
   next.items = [...byKey.values()];
-  const byConcept = new Map(next.conflicts.map((conflict) => [conflict.concept, conflict]));
+  const byConcept = new Map(next.conflicts.map((conflict) => [conflictKey(conflict, propertyOf(conflict)), conflict]));
   for (const conflict of conflicts) {
-    const existing = byConcept.get(conflict.concept);
-    byConcept.set(conflict.concept, existing ? {
+    const key = conflictKey(conflict, conflict.property ?? incomingProperty);
+    const existing = byConcept.get(key);
+    byConcept.set(key, existing ? {
       ...existing,
+      property: propertyOf(existing),
       quotes: [...new Set([...(existing.quotes || []), ...(conflict.quotes || [])])],
+      quotesByCapture: { ...conflictQuotesByCapture(conflict), ...conflictQuotesByCapture(existing) },
       captureIds: [...new Set([...(existing.captureIds || []), ...(conflict.captureIds || [])])],
     } : conflict);
   }
   next.conflicts = [...byConcept.values()];
   return next;
+}
+
+// Quote provenance of an item: { captureId: quote }. An entry stored before
+// provenance was recorded has one capture's quote, read as its first capture's.
+function quotesByCaptureOf(item) {
+  if (item.quotesByCapture && typeof item.quotesByCapture === 'object') return item.quotesByCapture;
+  const first = (item.captureIds || [])[0];
+  return item.quote && first ? { [first]: item.quote } : {};
+}
+
+function conflictQuotesByCapture(conflict) {
+  if (conflict.quotesByCapture && typeof conflict.quotesByCapture === 'object') return conflict.quotesByCapture;
+  const first = (conflict.captureIds || [])[0];
+  return (conflict.quotes || []).length && first ? { [first]: conflict.quotes } : {};
 }
 
 /** Merges two evidence objects (stored and incoming). Nothing is dropped. */
@@ -531,12 +615,23 @@ export function evidenceForAddress(listingImport, address) {
   const captures = view.captures.filter((capture) => !captureContradictsAddress(capture, address));
   const ids = new Set(captures.map((capture) => capture.id));
   const fits = (entry) => (entry.captureIds || []).some((id) => ids.has(id));
-  const keepIds = (entry) => ({ ...entry, captureIds: entry.captureIds.filter((id) => ids.has(id)) });
+  // Quotes are read only from the captures that fit: a line another property's
+  // listing stated never appears as this property's.
+  const keptQuotes = (byCapture) => Object.fromEntries(Object.entries(byCapture).filter(([id]) => ids.has(id)));
+  const item = (entry) => {
+    const quotes = keptQuotes(quotesByCaptureOf(entry));
+    const captureIds = entry.captureIds.filter((id) => ids.has(id));
+    return { ...entry, captureIds, quotesByCapture: quotes, quote: captureIds.map((id) => quotes[id]).find(Boolean) || null };
+  };
+  const conflict = (entry) => {
+    const quotes = keptQuotes(conflictQuotesByCapture(entry));
+    return { ...entry, captureIds: entry.captureIds.filter((id) => ids.has(id)), quotesByCapture: quotes, quotes: [...new Set(Object.values(quotes).flat())] };
+  };
   return {
     ...view,
     captures,
-    items: view.items.filter(fits).map(keepIds),
-    conflicts: view.conflicts.filter(fits).map(keepIds),
+    items: view.items.filter(fits).map(item),
+    conflicts: view.conflicts.filter(fits).map(conflict),
   };
 }
 

@@ -341,3 +341,51 @@ dbTest('a home added by hand shows its recorded authors and is never treated as 
   const provenances = homeFactSections(untracked, priorities()).flatMap((section) => section.rows || []).map((row) => row.provenance);
   assert.ok(!provenances.includes('listing'));
 });
+
+/* -------- second review: property identity through merging and reading, on real saves -------- */
+
+dbTest('reproduced on real saves: after an address change, the new property’s evidence never merges with or reads the old one’s', async () => {
+  const first = '470 Birch Ave, Testville, MI 48000';
+  const second = '11 Corrected Ct, Testville, MI 48000';
+  const start = pastedImport(listingText(first), { address: first });
+  const saved = await saveHomePersonalAndShared(db.clientFor(ids.owner), { ...start.form, listingImport: snapshotFor(start.form, start.importResult, { addedBy: ids.owner }) }, ids.owner, ids.search);
+  const copy = await homeAs(ids.coBuyer, saved.id);
+  await saveHomePersonalAndShared(db.clientFor(ids.coBuyer), { ...copy, address: second }, ids.coBuyer, ids.search);
+  // Edit Home on the corrected address: a newer paste stating the same facts in other words.
+  const now = await homeAs(ids.coBuyer, saved.id);
+  const later = pastedImport(`${second}\nNo fireplace here.\nHas HOA: No\nHOA: Yes, $40/mo`, { address: second, capturedAt: '2026-12-27T00:00:00.000Z' });
+  await saveHomePersonalAndShared(db.clientFor(ids.coBuyer), { ...now, listingImport: listingImportSnapshot(later.importResult, '2026-12-27T00:00:05.000Z', { addedBy: ids.coBuyer, address: second }) }, ids.coBuyer, ids.search);
+  const stored = rowOf(saved.id).listing_import;
+  const fireplace = (evidence) => evidence.items.filter((item) => item.concept === 'fireplace');
+  assert.equal(fireplace(stored.evidence).length, 2, 'one item per property, both kept');
+  assert.equal(stored.evidence.conflicts.filter((conflict) => conflict.concept === 'hasHoa').length, 2);
+  const forSecond = ev.evidenceForAddress(stored, second);
+  assert.deepEqual(fireplace(forSecond).map((item) => item.quote), ['No fireplace here.']);
+  assert.ok(!JSON.stringify(forSecond).includes('Fireplace: None') && !JSON.stringify(forSecond).includes('HOA: Yes"'), 'nothing the first listing stated reads as the second property’s');
+  assert.deepEqual(forSecond.conflicts.map((conflict) => conflict.quotes.slice().sort()), [['HOA: Yes, $40/mo', 'Has HOA: No']]);
+  assert.deepEqual(fireplace(ev.evidenceForAddress(stored, first)).map((item) => item.quote), ['Fireplace: None'], 'the first property’s evidence is kept and reads as before');
+});
+
+dbTest('reproduced on real saves: a paste stating Unit 2 keeps its unit and its evidence never becomes Unit 3’s', async () => {
+  const building = '480 Birch Ave, Testville, MI 48000';
+  const unit2 = '480 Birch Ave Unit 2, Testville, MI 48000';
+  const unit3 = '480 Birch Ave Unit 3, Testville, MI 48000';
+  // Add Home: the draft names the building, the pasted listing names Unit 2.
+  const start = pastedImport(listingText(unit2), { address: building });
+  const saved = await saveHomePersonalAndShared(db.clientFor(ids.owner), { ...start.form, address: building, listingImport: snapshotFor({ ...start.form, address: building }, start.importResult, { addedBy: ids.owner }) }, ids.owner, ids.search);
+  const [capture] = rowOf(saved.id).listing_import.evidence.captures;
+  assert.equal(capture.addressKey, '480|birch|ave||2|48000', 'the fuller identity (Unit 2) is kept');
+  // The address is changed to Unit 3: the Unit 2 evidence stays, and is never read as Unit 3's.
+  await saveHomeSharedFields(db.clientFor(ids.owner), saved.id, { address: unit3 }, { userId: ids.owner });
+  const moved = rowOf(saved.id).listing_import;
+  assert.equal(moved.evidence.captures.length, 1);
+  const forUnit3 = ev.evidenceForAddress(moved, unit3);
+  assert.deepEqual([forUnit3.captures.length, forUnit3.items.length, forUnit3.conflicts.length], [0, 0, 0]);
+  // More Unit 2 evidence can't be added to the Unit 3 home; Unit 3's own can.
+  const more2 = ev.captureFromExtraction(extractListingEvidence(`${unit2}\nRoof: Metal`, { capturedAt: '2026-12-28T00:00:00.000Z' }), { address: building });
+  await assert.rejects(appendListingEvidence(db.clientFor(ids.owner), saved.id, more2), ev.EvidenceIdentityError);
+  const own3 = ev.captureFromExtraction(extractListingEvidence(`${unit3}\nRoof: Metal`, { capturedAt: '2026-12-28T01:00:00.000Z' }), { address: unit3 });
+  await appendListingEvidence(db.clientFor(ids.owner), saved.id, own3);
+  assert.deepEqual(ev.evidenceForAddress(rowOf(saved.id).listing_import, unit3).captures.map((entry) => entry.id), [own3.capture.id]);
+  assert.deepEqual(ev.evidenceForAddress(rowOf(saved.id).listing_import, unit2).captures.map((entry) => entry.id), [capture.id]);
+});
