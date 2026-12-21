@@ -9,7 +9,7 @@
 // The result is always meant to be shown to the user in an editable field
 // before it's used for anything else, so "good enough to edit" beats "perfect."
 
-const STREET_SUFFIXES = [
+export const STREET_SUFFIXES = [
   'st', 'street', 'ave', 'avenue', 'rd', 'road', 'dr', 'drive', 'ln', 'lane',
   'ct', 'court', 'blvd', 'boulevard', 'way', 'pl', 'place', 'ter', 'terrace',
   'cir', 'circle', 'pkwy', 'parkway', 'hwy', 'highway', 'trl', 'trail',

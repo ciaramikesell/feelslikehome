@@ -23,6 +23,7 @@ import {
   LISTING_TEXT_CONCEPTS, isHedgedMention, isUnclearMention, listingEvidenceExcerpt, listingTextScopes, readListingRule,
 } from './listingTextAnswers.js';
 import { homeFactConcept, homeFactAnswer } from './homeFactCriteria.js';
+import { labeledHomeFactCandidates, listingReadingText, proseReadingText } from './listingExtraction.js';
 
 const isEmpty = (value) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 
@@ -127,7 +128,8 @@ const GARAGE_COUNT_PATTERNS = [
   // "2-car garage", "two car attached garage", "oversized 2.5 car detached garage"
   new RegExp(`\\b(\\d(?:\\.5)?|one|two|three|four|five|single|double|triple)[ -]car (?:(?:attached|detached|tandem|oversized|heated|insulated|finished|side[ -]entry|rear[ -]entry|tuck[ -]under|built[ -]in) ){0,3}garage\\b`, 'gi'),
   // "Garage spaces: 2", "Garage capacity - 3", "2 garage spaces"
-  /\bgarage (?:spaces?|capacity|stalls?)\s*[:\-–]\s*(\d{1,2})\b(?!\s*(?:x|ft|'|"|feet|by))/gi,
+  // The count stands alone or with a parking word; "2 bedrooms" or "2 or 3" is not a garage size.
+  /\bgarage (?:spaces?|capacity|stalls?)\s*[:\-–]\s*(\d{1,2})(?:[ -]?(?:car|cars|spaces?|stalls?))?\s*(?=$|\n|[.;,)])/gi,
   /\b(\d{1,2}) garage (?:spaces?|stalls?)\b/gi,
   // "Garage: 2" / "Garage: 2 car" — a labelled line, never "garage 24x30"
   /(?:^|\n)\s*garage\s*[:\-–]\s*(\d{1,2})\s*(?:car|cars|spaces?|stalls?)?\s*(?=$|\n|[.;,])/gi,
@@ -374,9 +376,12 @@ export function readHomeFactsFromText(text) {
 // The readings and, separately, the fields the text states more than one way
 // (two values, contrary wording, or "no basement" beside a basement
 // description). Conflicting fields are never suggested; they are only named.
-function readWithConflicts(text) {
-  if (!String(text || '').trim()) return { facts: [], conflicts: [] };
-  const all = [...conceptCandidates(text), ...garageSpaceCandidates(text), ...hoaCandidates(text), ...schoolCandidates(text)];
+function readWithConflicts(rawText) {
+  if (!String(rawText || '').trim()) return { facts: [], conflicts: [] };
+  // Extraction v2: history, other homes, calculators, estimates and agent
+  // details set aside; portal "Label: Value" lines read by label meaning.
+  const text = listingReadingText(rawText);
+  const all = [...conceptCandidates(proseReadingText(rawText)), ...garageSpaceCandidates(text), ...hoaCandidates(text), ...schoolCandidates(text), ...labeledHomeFactCandidates(text)];
   const byField = new Map();
   for (const item of all) {
     const list = byField.get(item.field) || [];

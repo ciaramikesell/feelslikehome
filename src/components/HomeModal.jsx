@@ -12,7 +12,8 @@ import {
   isArchivedStatus, isRentalType, TOUR_RATING_KEY, criterionDisplayLabel, TIER_ORDER, foldLegacyCheckAliases,
   LAYOUT_DISPLAY_LABELS, CONDITION_DISPLAY_LABELS, isYesNoCriterion,
 } from '@/lib/constants';
-import { visibleOrderedItems, parseListingTextFindings, selectedSubjectiveCriteria, computeMatch, SHARED_BOOLEAN_FACT_FIELDS, sharedFactAnswer, sharedFactValue } from '@/lib/matching';
+import { fullerListedAddress } from '@/lib/listingExtraction';
+import { visibleOrderedItems, parseListingTextFindings, listingTextIdentity, pastedTextFits, selectedSubjectiveCriteria, computeMatch, SHARED_BOOLEAN_FACT_FIELDS, sharedFactAnswer, sharedFactValue } from '@/lib/matching';
 import { extractAddressFromListingUrl, extractApartmentIdentityFromListingUrl, isLikelyListingUrl, findHomeByListingUrl } from '@/lib/listingUrl';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import NoteListFields from '@/components/NoteListFields';
@@ -1231,6 +1232,18 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       else { detachListing({ keepText: true }); setQueuedSave({ paste: true }); }
       return;
     }
+    // #224 review: text about another property, or naming more than one (two
+    // addresses, or an address its own listing link contradicts), never fills
+    // or binds this draft. Nothing is read; the text stays for the buyer to fix.
+    const identity = listingTextIdentity(pasteText);
+    const draftFor = String(form.address || '').trim() || pastedForRef.current || String(providerResult?.searchedAddress || '').trim();
+    const fit = pastedTextFits(draftFor, identity);
+    if (fit !== 'fits') {
+      setParseMsg(fit === 'other'
+        ? `These listing details are for ${identity.address}, not ${draftFor}. Nothing was filled in. Paste the listing for this home, or change the address first.`
+        : 'This text names more than one property, so nothing was filled in. Paste only the listing for this home.');
+      return;
+    }
     // Garage spaces come from the stricter Home Facts reader, as a suggestion.
     const findings = parseListingTextFindings(pasteText, priorities.searchType).filter((finding) => finding.concept !== 'garageSpaces');
     // Re-read Home Facts as if the ones used from earlier text were still Unknown.
@@ -1242,8 +1255,12 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const pastedFields = appliedImportFields(facts.home, merged);
     importApplied.current = { ...importApplied.current, ...pastedFields };
     // The property this text is read for: the draft's, or (pasted before
-    // there was an address) whatever address it brings.
-    const readFor = pastedForRef.current || String(merged.address || '').trim();
+    // there was an address) whatever address it brings. #224 review: an
+    // address only its listing link names counts too, and a partial address
+    // with a fuller one in the link keeps the fuller identity (locality, unit),
+    // so typing or finding another address later meets #211's safeguards.
+    const textFor = identity.status === 'found' || identity.status === 'link' ? identity.address : '';
+    const readFor = (textFor && fullerListedAddress(draftFor, textFor)) || pastedForRef.current || String(merged.address || '').trim();
     // A listing URL in the text is a link for that same property (review #2:
     // it was saved on another address after Remove).
     if (String(pastedFields.listingUrl || '').trim()) setLinkFor({ url: pastedFields.listingUrl, address: readFor });
@@ -1252,7 +1269,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const rerun = personalAnswers
       ? resuggestListingAnswers(pasteText, priorities, form.checks, confirmedAnswers, answerSuggestions)
       : { suggestions: [], checks: form.checks, confirmed: {}, decisions: {}, cleared: [] };
-    const next = { ...merged, checks: rerun.checks };
+    // The draft's address states that identity: filled in when empty, and
+    // completed when the buyer's wording is a shorter form of the same property.
+    const identityAddress = textFor && readFor && (!String(merged.address || '').trim() || !isSameProperty(merged.address, readFor)) ? { address: readFor } : {};
+    const next = { ...merged, ...identityAddress, checks: rerun.checks };
     // Every personal suggestion is kept; which ones show depends on the shared
     // facts' state at render time (personalSuggestionStatus): one a used or
     // known fact answers is settled, one a pending shared suggestion would
