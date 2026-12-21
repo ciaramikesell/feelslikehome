@@ -169,25 +169,30 @@ dbTest('confirm-only shared facts: No HOA and layout change Match only after a m
   assert.deepEqual(rowOf(saved.id).home_layout, ['Two Story']);
 });
 
-dbTest('No HOA against an HOA fee above $0 is a conflict; choosing No HOA clears the fee, choosing HOA keeps it', async () => {
+dbTest('No HOA against an HOA fee above $0 is a conflict, neutral in Match until chosen; choosing No HOA clears the fee, choosing HOA keeps it', async () => {
   const address = freshAddress();
   const saved = await addHome(S.lookup(S.paste(S.newSession(address), [address, '$289,000', '3 bd 2 ba', 'No HOA.'].join('\n')), recordFor(address, {}, { hoa: { fee: 140 } })));
   const view = await homeAs(ids.owner, saved.id);
-  assert.equal(Number(view.hoaFeeMonthly), 140, 'the fee is an allowlisted basic');
+  // 5b review #4: the record's fee is held back while the text says No HOA.
+  assert.equal(rowOf(saved.id).hoa_fee_monthly, null, 'the disputed fee fills nothing');
   const { offers, hoaConflict } = C.sharedFactOffers(view);
   assert.equal(offers.some((offer) => offer.field === 'hasHoa'), false);
-  assert.equal(hoaConflict.fee.amount, 140);
-  assert.equal(met(await bothScorers(ids.owner, ids.coBuyer, saved.id), 'location:No HOA'), false, 'a fee above $0 already says No (unchanged rule)');
-  await saveHomeSharedFields(db.clientFor(ids.owner), saved.id, { hasHoa: true }, { userId: ids.owner, actions: { hasHoa: 'chose_in_conflict' }, unchanged: { hasHoa: null, hoaFeeMonthly: view.hoaFeeMonthly } });
+  assert.equal(hoaConflict.fee.amount, 140, 'the fee is still shown, from the record');
+  assert.equal(met(await bothScorers(ids.owner, ids.coBuyer, saved.id), 'location:No HOA'), null, 'Unknown: neutral in both scorers');
+  assert.equal(met(await bothScorers(ids.coBuyer, ids.owner, saved.id), 'location:No HOA'), null);
+  // Keep the HOA (PropertyEvidenceReview: the held-back fee is filled with it).
+  await saveHomeSharedFields(db.clientFor(ids.owner), saved.id, { hasHoa: true, hoaFeeMonthly: 140 }, { userId: ids.owner, actions: { hasHoa: 'chose_in_conflict', hoaFeeMonthly: 'chose_in_conflict' }, unchanged: { hasHoa: null, hoaFeeMonthly: view.hoaFeeMonthly }, basis: { address, claim: { type: 'hoa', key: 'hoa' } } });
   assert.equal(rowOf(saved.id).has_hoa, true);
   assert.equal(Number(rowOf(saved.id).hoa_fee_monthly), 140);
+  assert.equal(rowOf(saved.id).listing_import.evidence.attribution.hasHoa.action, 'chose_in_conflict');
   assert.equal(C.sharedFactOffers(await homeAs(ids.owner, saved.id)).hoaConflict, null);
+  assert.equal(met(await bothScorers(ids.owner, ids.coBuyer, saved.id), 'location:No HOA'), false);
 
   // The same disagreement on another home, settled the other way.
   const second = freshAddress();
   const other = await addHome(S.lookup(S.paste(S.newSession(second), [second, '$289,000', '3 bd 2 ba', 'No HOA.'].join('\n')), recordFor(second, {}, { hoa: { fee: 140 } })));
   const otherView = await homeAs(ids.coBuyer, other.id);
-  await saveHomeSharedFields(db.clientFor(ids.coBuyer), other.id, { hasHoa: false, hoaFeeMonthly: null }, { userId: ids.coBuyer, actions: { hasHoa: 'chose_in_conflict' }, unchanged: { hasHoa: null, hoaFeeMonthly: otherView.hoaFeeMonthly } });
+  await saveHomeSharedFields(db.clientFor(ids.coBuyer), other.id, { hasHoa: false, hoaFeeMonthly: null }, { userId: ids.coBuyer, actions: { hasHoa: 'chose_in_conflict' }, unchanged: { hasHoa: null, hoaFeeMonthly: otherView.hoaFeeMonthly }, basis: { address: second, claim: { type: 'hoa', key: 'none' } } });
   const settled = rowOf(other.id);
   assert.deepEqual([settled.has_hoa, settled.hoa_fee_monthly], [false, null]);
   assert.equal(met(await bothScorers(ids.owner, ids.coBuyer, other.id), 'location:No HOA'), true);

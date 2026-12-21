@@ -133,10 +133,13 @@ function AddHomePreview({ state, priorities }) {
 // The snapshot is built by the same helpers Add Home's Save uses, from a
 // property record (beds 5, 1 story, a garage with no count) and pasted text
 // (beds 4, "No HOA"). Writes are in memory: `state=race` answers every choice
-// as if a co-buyer had saved first (SharedFactChangedError), `state=realtor`
+// as if a co-buyer had saved first (SharedFactChangedError), `state=moved` as
+// if a co-buyer had changed the address to another property first (the
+// write's basis no longer holds: EvidenceBasisChangedError), `state=realtor`
 // is read-only.
 const EVIDENCE_ADDRESS = '51613 Sass Rd, New Baltimore, MI 48047';
 const COBUYER_ID = '00000000-0000-4000-8000-000000000099';
+const MOVED_ADDRESS = '51700 Sass Rd, New Baltimore, MI 48047';
 function evidenceHome() {
   const lookup = {
     fields: { address: EVIDENCE_ADDRESS, price: '335000', beds: '5', baths: '2', sqft: '2080', lotSize: '0.29 acres', yearBuilt: '1993', propertyType: 'house' },
@@ -170,11 +173,21 @@ function EvidencePreview({ state }) {
   const vocabulary = homeVocabulary(priorities);
   const [home, setHome] = useState(evidenceHome);
   const [writes, setWrites] = useState([]);
+  const [basis, setBasis] = useState(null);
   const readOnly = state === 'realtor';
   const editor = readOnly ? null : {
     saveShared: (patch) => setHome((current) => ({ ...current, ...patch })),
-    chooseShared: async (patch, { actions = {} } = {}) => {
+    chooseShared: async (patch, { actions = {}, basis: sent = null } = {}) => {
       await new Promise((resolve) => setTimeout(resolve, 200));
+      setBasis(sent);
+      if (state === 'moved') {
+        // As saveHomeSharedFields would answer: nothing written, the current address shown.
+        setHome((current) => ({ ...current, address: MOVED_ADDRESS }));
+        const error = new Error('This home now names a different property. Nothing was saved.');
+        error.code = 'FLH_EVIDENCE_BASIS_CHANGED';
+        error.reason = 'property';
+        throw error;
+      }
       if (state === 'race') {
         const field = Object.keys(patch)[0];
         const theirs = field === 'beds' ? '3' : patch[field];
@@ -196,7 +209,7 @@ function EvidencePreview({ state }) {
   };
   return <main className="hh-root flh-evidence-preview" style={{ padding: 16 }}>
     <p role="status" data-testid="preview-evidence" data-beds={home.beds ?? ''} data-has-hoa={String(home.hasHoa ?? '')} data-layout={(home.homeLayout || []).join('|')}
-      data-garage-check={String(home.checks?.['exterior:Garage'] ?? '')} data-writes={JSON.stringify(writes)} data-match={match.pct ?? ''} className="sr-only">Preview state</p>
+      data-garage-check={String(home.checks?.['exterior:Garage'] ?? '')} data-writes={JSON.stringify(writes)} data-basis={JSON.stringify(basis)} data-address={home.address} data-match={match.pct ?? ''} className="sr-only">Preview state</p>
     <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} readOnly={readOnly} editor={editor} userId={USER_ID} showHeading />
     <MatchCriteria home={home} priorities={priorities} match={match} readOnly={readOnly} onAnswer={answer} listingAnswers={listingAnswers} />
   </main>;

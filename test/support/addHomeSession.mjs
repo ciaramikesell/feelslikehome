@@ -9,8 +9,8 @@ import { register } from 'node:module';
 register('./aliasHooks.mjs', import.meta.url);
 const { parseListingTextFindings } = await import('../../src/lib/matching.js');
 const { resolveImport } = await import('../../src/lib/importDomain.js');
-const { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, nextAppliedFields } = await import('../../src/lib/evidenceConflicts.js');
-const { combineImportResults, importResultWithHomeFacts, importResultWithOfferedFacts } = await import('../../src/lib/listingTextHomeFacts.js');
+const { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, nextAppliedFields, textStatesNoHoa } = await import('../../src/lib/evidenceConflicts.js');
+const { combineImportResults, importAfterLookup, importResultWithHomeFacts, importResultWithOfferedFacts } = await import('../../src/lib/listingTextHomeFacts.js');
 const { listingTextEvidence } = await import('../../src/lib/listingTextAnswers.js');
 const { extractListingEvidence } = await import('../../src/lib/extractListing.js');
 const { importAttributionActions, listingImportSnapshot } = await import('../../src/lib/importSnapshot.js');
@@ -18,7 +18,7 @@ const { normalizeRentCastFields } = await import('../../src/lib/rentcast.js');
 const { emptyHome } = await import('../../src/lib/constants.js');
 
 export function newSession(address = '', searchType = 'purchase') {
-  return { form: { ...emptyHome(), address }, applied: {}, chosen: {}, providerResult: null, importResult: null, searchType };
+  return { form: { ...emptyHome(), address }, applied: {}, chosen: {}, providerResult: null, importResult: null, pasted: null, searchType };
 }
 
 /** The lookup answer the API route returns for a documented RentCast property and listing. */
@@ -36,25 +36,33 @@ export function paste(session, text, { capturedAt = '2026-12-20T10:00:00.000Z' }
   const findings = parseListingTextFindings(text, session.searchType).filter((finding) => finding.concept !== 'garageSpaces');
   const before = session.form;
   const result = resolveImport(findings, before);
-  const pasted = applyPastedFields(before, findings, { applied: session.applied, recordFields: session.providerResult?.fields || null });
+  const extraction = extractListingEvidence(text, { capturedAt, searchType: session.searchType });
+  const noHoa = textStatesNoHoa(extraction);
+  const pasted = applyPastedFields(before, findings, { applied: session.applied, recordFields: session.providerResult?.fields || null, noHoa });
   session.applied = nextAppliedFields(session.applied, before, pasted.form, pasted.cleared);
   session.form = { ...pasted.form, address: String(pasted.form.address || '').trim() || before.address };
   const textApplied = Object.fromEntries(Object.entries(allowlistedPatch(result.fieldPatch, 'text')).filter(([field]) => !pasted.conflicts.includes(field)));
-  const extraction = extractListingEvidence(text, { capturedAt, searchType: session.searchType });
-  session.importResult = combineImportResults(session.providerResult, {
-    ...result, fields: textApplied, sourceFields: { text: pasted.own }, suggestions: [],
+  session.pasted = {
+    ...result, fields: textApplied, sourceFields: { text: pasted.own, ...(noHoa ? { textNoHoa: true } : {}) }, suggestions: [],
     descriptionFeatures: listingTextEvidence(text), source: 'raw-text', extraction,
-  });
+  };
+  session.importResult = combineImportResults(session.providerResult, session.pasted);
   return session;
 }
 
-/** The lookup handler: a property lookup's answer applied to the draft. */
-export function lookup(session, answer) {
-  const textFields = session.importResult?.sourceFields?.text || null;
-  session.providerResult = answer;
-  session.importResult = session.importResult?.source === 'raw-text' ? combineImportResults(answer, session.importResult) : answer;
+/**
+ * The lookup handler: a property lookup's answer applied to the draft.
+ * `answer` may be { found: false } (nothing found) or { failed: true } (the
+ * request failed): the pasted text and an earlier answer for this property stay.
+ */
+export function lookup(session, answer, address = session.form.address) {
+  const textFields = session.pasted?.sourceFields?.text || null;
+  const kept = importAfterLookup({ address, pasted: session.pasted, previous: session.providerResult, answer });
+  session.providerResult = kept.providerResult;
+  session.importResult = kept.importResult;
+  if (answer?.found === false || answer?.failed) return session;
   const before = session.form;
-  const applied = applyRecordFields(before, answer.fields || {}, { applied: session.applied, textFields });
+  const applied = applyRecordFields(before, answer.fields || {}, { applied: session.applied, textFields, noHoa: !!session.pasted?.sourceFields?.textNoHoa });
   session.applied = nextAppliedFields(session.applied, before, applied.form, applied.cleared);
   session.form = applied.form;
   return session;
@@ -64,7 +72,7 @@ export function lookup(session, answer) {
 export function conflictsOf(session) {
   return draftConflicts({
     recordFields: allowlistedPatch(session.providerResult?.fields || {}, 'record'),
-    textFields: session.importResult?.sourceFields?.text || {},
+    textFields: session.pasted?.sourceFields?.text || {},
     form: session.form,
     chosen: session.chosen,
   }).filter((conflict) => conflict.state !== 'chosen');

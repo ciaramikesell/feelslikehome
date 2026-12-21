@@ -18,6 +18,7 @@
 import { lotSizeAcres } from './lotSize.js';
 import { mergeImportFields, resolveImport } from './importDomain.js';
 import { appliedImportFields } from './lookupSession.js';
+import { emptyHome } from './constants.js';
 import {
   EXTRACTED_FACTS_AUTO_APPLY, MATCH_USE, attributionFor, comparableValue, evidenceForAddress, isBlankValue,
 } from './propertyEvidence.js';
@@ -84,26 +85,56 @@ export function sameFieldValue(field, a, b) {
  *  - Everything else fills empty fields only, exactly as mergeImportFields.
  * @returns {{ form: object, conflicts: string[], cleared: string[] }}
  */
-export function applyImportPatch(form, patch, { source, applied = {}, other = {} } = {}) {
+export function applyImportPatch(form, patch, { source, applied = {}, other = {}, noHoa = false } = {}) {
   const allowed = allowlistedPatch(patch, source);
   const next = { ...form };
   const conflicts = [];
   const cleared = [];
   const fill = {};
+  const feeDisputed = noHoa && form?.hasHoa !== true;
   for (const [field, value] of Object.entries(allowed)) {
     if (isBlankValue(value)) continue;
     const stated = other?.[field];
-    if (CONFLICTABLE.has(field) && !isBlankValue(stated) && !sameFieldValue(field, value, stated)) {
+    const disputed = (CONFLICTABLE.has(field) && !isBlankValue(stated) && !sameFieldValue(field, value, stated))
+      || (field === 'hoaFeeMonthly' && feeDisputed && feeAmount(value) > 0);
+    if (disputed) {
       conflicts.push(field);
-      if (field in applied && !isBlankValue(next[field]) && sameFieldValue(field, next[field], applied[field])) {
-        next[field] = '';
+      if (clearsImportValue(next, field, applied)) {
+        next[field] = unknownValue(field);
         cleared.push(field);
       }
       continue;
     }
     fill[field] = value;
   }
+  // Text saying "No HOA" arriving after a lookup filled a fee: the fee the
+  // import filled (nobody changed it) goes back to Unknown, so Match reads HOA
+  // as Unknown until a member chooses. A person's fee stays.
+  if (feeDisputed && !cleared.includes('hoaFeeMonthly') && feeAmount(next.hoaFeeMonthly) > 0 && clearsImportValue(next, 'hoaFeeMonthly', applied)) {
+    next.hoaFeeMonthly = unknownValue('hoaFeeMonthly');
+    cleared.push('hoaFeeMonthly');
+    if (!conflicts.includes('hoaFeeMonthly')) conflicts.push('hoaFeeMonthly');
+  }
   return { form: mergeImportFields(next, fill), conflicts, cleared };
+}
+
+// Unknown for `field`, as a new home holds it ('' for text, null for the HOA
+// fee and property type, whose columns take no empty string).
+const EMPTY_HOME = emptyHome();
+const unknownValue = (field) => (field in EMPTY_HOME ? EMPTY_HOME[field] : '');
+
+// An import-filled value nobody changed since (so it may go back to Unknown).
+const clearsImportValue = (form, field, applied) => field in (applied || {})
+  && !isBlankValue(form?.[field]) && sameFieldValue(field, form[field], applied[field]);
+
+/**
+ * True when this listing text's Extraction V2 reading states there is no HOA
+ * ("No HOA", "HOA: None"). Never applied (hasHoa stays confirm-only); it only
+ * keeps a record's HOA fee from silently deciding HOA for Match (§3.2).
+ */
+export function textStatesNoHoa(extraction) {
+  return Array.isArray(extraction?.facts)
+    && extraction.facts.some((fact) => fact?.concept === 'hasHoa' && (fact.value === false || fact.value === 'false'));
 }
 
 /**
@@ -112,15 +143,19 @@ export function applyImportPatch(form, patch, { source, applied = {}, other = {}
  * shows what the text says; `recordFields` is what a property lookup stated.
  * @returns {{ form, own, conflicts, cleared }}
  */
-export function applyPastedFields(home, findings, { applied = {}, recordFields = null } = {}) {
+export function applyPastedFields(home, findings, { applied = {}, recordFields = null, noHoa = false } = {}) {
   const own = allowlistedPatch(resolveImport(findings, {}).fieldPatch, 'text');
-  const result = applyImportPatch(home, own, { source: 'text', applied, other: allowlistedPatch(recordFields || {}, 'record') });
+  const result = applyImportPatch(home, own, { source: 'text', applied, other: allowlistedPatch(recordFields || {}, 'record'), noHoa });
   return { ...result, own };
 }
 
-/** A property lookup applied to an Add Home draft; `textFields` is what pasted text stated. */
-export function applyRecordFields(home, fields, { applied = {}, textFields = null } = {}) {
-  return applyImportPatch(home, fields, { source: 'record', applied, other: allowlistedPatch(textFields || {}, 'text') });
+/**
+ * A property lookup applied to an Add Home draft; `textFields` is what pasted
+ * text stated, `noHoa` whether that text states there is no HOA (a fee above
+ * $0 then fills nothing: HOA stays Unknown in Match until a member chooses).
+ */
+export function applyRecordFields(home, fields, { applied = {}, textFields = null, noHoa = false } = {}) {
+  return applyImportPatch(home, fields, { source: 'record', applied, other: allowlistedPatch(textFields || {}, 'text'), noHoa });
 }
 
 /** The session's record of import-filled fields after one application. */
@@ -249,11 +284,11 @@ export function savedConflicts(home) {
 
 const LAYOUT_BY_STORIES = Object.freeze({ 1: 'Ranch / Single Story', 2: 'Two Story' });
 const hasLayout = (value) => (Array.isArray(value) ? value.length > 0 : !isBlankValue(value));
-const feeAmount = (value) => {
+function feeAmount(value) {
   if (isBlankValue(value)) return null;
   const n = Number(String(value).replace(/[$,\s]/g, ''));
   return Number.isFinite(n) ? n : null;
-};
+}
 
 /** This property's statements of one concept, each with its capture. */
 function statementsOf(evidence, concept, family = null) {
@@ -343,6 +378,36 @@ export function sharedFactOffers(home, { rental = false } = {}) {
     }
   }
   return { offers, hoaConflict };
+}
+
+/* --------------------- What a member's choice rests on --------------------- */
+
+/**
+ * Package 5b review: the evidence a member's choice or confirmation was made
+ * on, as the home stands now. `claim` is what the member saw:
+ *  - { type: 'conflict', field, value }: this property's sources still
+ *    disagree on `field`, and one of them states `value`;
+ *  - { type: 'offer', id, rental }: the same offer is still made;
+ *  - { type: 'hoa', key, rental }: the No HOA / fee disagreement still stands.
+ * Read for the home's CURRENT address only, so evidence for another property
+ * (the address was changed since the member's view) never supports it.
+ */
+export function evidenceSupports(home, claim) {
+  if (!claim || typeof claim !== 'object') return false;
+  if (claim.type === 'conflict') {
+    const conflict = savedConflicts(home).conflicts.find((entry) => entry.field === claim.field);
+    return !!conflict && conflict.options.some((option) => sameFieldValue(claim.field, option.value, claim.value));
+  }
+  const { offers, hoaConflict } = sharedFactOffers(home, { rental: !!claim.rental });
+  if (claim.type === 'offer') return offers.some((offer) => offer.id === claim.id);
+  if (claim.type === 'hoa') return !!hoaConflict;
+  return false;
+}
+
+/** The home fields evidenceSupports reads for `claim` (besides address and the snapshot). */
+export function evidenceClaimFields(claim) {
+  if (claim?.type === 'conflict') return CONFLICTABLE.has(claim.field) ? [claim.field] : [];
+  return ['hasHoa', 'hoaFeeMonthly', 'homeLayout'];
 }
 
 // Pinned in 5a: extracted facts are never applied without a member's action.

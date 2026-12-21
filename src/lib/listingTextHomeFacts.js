@@ -25,6 +25,7 @@ import {
 import { homeFactConcept, homeFactAnswer } from './homeFactCriteria.js';
 import { labeledHomeFactCandidates, listingReadingText, proseReadingText } from './listingExtraction.js';
 import { CONFLICT_FIELDS, allowlistedPatch, sameFieldValue } from './evidenceConflicts.js';
+import { sameProperty } from './lookupSession.js';
 
 const isEmpty = (value) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 
@@ -627,6 +628,9 @@ export function combineImportResults(providerResult, textResult) {
   const recordOwn = allowlistedPatch(providerResult.sourceFields?.record || providerFields, 'record');
   const textOwn = textResult?.sourceFields?.text || null;
   const disagree = new Set(textOwn ? CONFLICT_FIELDS.filter((field) => !isEmpty(recordOwn[field]) && !isEmpty(textOwn[field]) && !sameFieldValue(field, recordOwn[field], textOwn[field])) : []);
+  // Text stating "No HOA" against a record's fee above $0: neither decides HOA.
+  const textNoHoa = !!textResult?.sourceFields?.textNoHoa;
+  if (textNoHoa && Number(String(recordOwn.hoaFeeMonthly ?? '').replace(/[$,\s]/g, '')) > 0) disagree.add('hoaFeeMonthly');
   const textFields = Object.fromEntries(Object.entries(textResult?.fields || {}).filter(([key]) => !(key in providerFields) && !disagree.has(key)));
   const agreedProvider = Object.fromEntries(Object.entries(providerFields).filter(([key]) => !disagree.has(key)));
   return {
@@ -635,8 +639,28 @@ export function combineImportResults(providerResult, textResult) {
     descriptionFeatures: [...(providerResult.descriptionFeatures || []), ...(textResult?.descriptionFeatures || [])],
     suggestions: textResult?.suggestions || [],
     ...(Object.keys(textFields).length ? { pastedFields: Object.keys(textFields) } : {}),
-    ...(textOwn ? { sourceFields: { record: recordOwn, text: textOwn } } : {}),
+    ...(textOwn ? { sourceFields: { record: recordOwn, text: textOwn, ...(textNoHoa ? { textNoHoa } : {}) } } : {}),
     // The text's Extraction V2 reading (in memory only; the snapshot keeps its evidence).
     ...(textResult?.extraction ? { extraction: textResult.extraction } : {}),
   };
+}
+
+/**
+ * Package 5b review: what Add Home holds after a property lookup answers, so
+ * pasted listing evidence and the disagreements it raises survive any number
+ * of lookups. `pasted` is the raw-text import result for this draft (kept on
+ * its own, never read back out of a combined result), `previous` the last
+ * lookup that answered for this draft.
+ *  - Found: the new answer, beside the pasted text.
+ *  - Not found, or the request failed: the pasted text stays; so does the
+ *    previous answer, when it was for this same property, so its values and
+ *    their disagreements with the text are still shown (never lost, never
+ *    silently resolved). Another property's answer never carries over.
+ * @returns {{ providerResult: object|null, importResult: object|null }}
+ */
+export function importAfterLookup({ address = '', pasted = null, previous = null, answer = null } = {}) {
+  const lookup = answer?.found === false || answer?.failed ? null : answer;
+  const kept = lookup || (previous && sameProperty(previous.searchedAddress, address) ? previous : null);
+  if (!kept) return { providerResult: null, importResult: pasted || null };
+  return { providerResult: kept, importResult: pasted ? combineImportResults(kept, pasted) : kept };
 }

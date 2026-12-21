@@ -32,7 +32,7 @@ import { useHomeAutosave } from '@/lib/useHomeAutosave';
 import { applyPostTourVerdict, archiveHome, restoreHome, toggleFavorite } from '@/lib/lifecycle';
 import { createClient } from '@/lib/supabase/client';
 import {
-  SHARED_FACT_CHANGED, SHARED_NOTE_FIELDS, SHARED_NOTES_CONFLICT, claimMatchReveal, saveHomePersonalAndShared, saveHomePersonalState, saveHomeSharedFields, sharedFieldChanges,
+  EVIDENCE_BASIS_CHANGED, SHARED_FACT_CHANGED, SHARED_NOTE_FIELDS, SHARED_NOTES_CONFLICT, claimMatchReveal, saveHomePersonalAndShared, saveHomePersonalState, saveHomeSharedFields, sharedFieldChanges,
 } from '@/lib/supabase/collaboration';
 import { noteEntries } from '@/lib/homeDisplay';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
@@ -177,15 +177,16 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
   // offered fact. Written at once (not queued), with its recorded action, and
   // only if the facts they saw are still what is saved (`unchanged`); otherwise
   // SharedFactChangedError, and the open home takes the newer values.
-  const chooseShared = useCallback(async (patch, { actions = {}, unchanged = null } = {}) => {
+  const chooseShared = useCallback(async (patch, { actions = {}, unchanged = null, basis = null } = {}) => {
     if (!(await autosave.settle())) throw new Error('Finish pending changes first.');
     setBusy(serverHome.id, true);
     try {
-      const saved = await saveHomeSharedFields(createClient(), serverHome.id, patch, { userId, actions, unchanged });
+      const saved = await saveHomeSharedFields(createClient(), serverHome.id, patch, { userId, actions, unchanged, basis });
       applyLocal({ ...patch, ...(saved?.listing_import ? { listingImport: saved.listing_import } : {}) });
       refreshMyHomes().catch(() => {});
     } catch (error) {
-      if (error?.code === SHARED_FACT_CHANGED && error.current) applyLocal(error.current);
+      // A stale view: show the values (or the property and evidence) saved now.
+      if ((error?.code === SHARED_FACT_CHANGED || error?.code === EVIDENCE_BASIS_CHANGED) && error.current) applyLocal(error.current);
       throw error;
     } finally { setBusy(serverHome.id, false); }
   }, [autosave.settle, applyLocal, serverHome.id, setBusy, userId]);

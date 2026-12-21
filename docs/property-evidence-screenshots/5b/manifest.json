@@ -31,6 +31,15 @@
       ]
     },
     {
+      "journey": "moved",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "7-choice-refused-property-changed-mobile.png"
+      ]
+    },
+    {
       "journey": "realtor",
       "width": 390,
       "ok": true,
@@ -66,6 +75,15 @@
       "error": null,
       "shots": [
         "5-choice-refused-cobuyer-first-desktop.png"
+      ]
+    },
+    {
+      "journey": "moved",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "7-choice-refused-property-changed-desktop.png"
       ]
     },
     {

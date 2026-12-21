@@ -230,15 +230,15 @@ test('HomeModal: a lookup answer lands only on the draft it was asked for', () =
   assert.ok(at('if (!stillCurrent()) { dropAnswer(); return; }') > at("fetch('/api/import-listing'"));
   assert.ok(at('if (!stillCurrent()) { dropAnswer(); return; }') < at('setLastLookupAddress(address);'));
   assert.ok(at('if (!stillCurrent()) { dropAnswer(); return; }') < at('if (!data.found) {'));
-  assert.match(lookup, /if \(stillCurrent\(\)\) lookupFailed\(body\.reason\); else dropAnswer\(\);/);
-  assert.match(lookup, /if \(stillCurrent\(\)\) lookupFailed\('unavailable'\); else dropAnswer\(\);/);
+  assert.match(lookup, /if \(stillCurrent\(\)\) lookupFailed\(body\.reason, address, previousLookup\); else dropAnswer\(\);/);
+  assert.match(lookup, /if \(stillCurrent\(\)\) lookupFailed\('unavailable', address, previousLookup\); else dropAnswer\(\);/);
   // The merge itself re-checks the draft as it really is.
   // Package 5b: through the frozen allowlist and the visible-conflict rule.
-  assert.match(lookup, /if \(awaited && !isSameProperty\(f\.address, address\)\) return f;[\s\S]{0,200}const applied = applyRecordFields\(f, data\.fields \|\| \{\}, \{ applied: importApplied\.current, textFields: textOwnRef\.current \}\);/);
+  assert.match(lookup, /if \(awaited && !isSameProperty\(f\.address, address\)\) return f;[\s\S]{0,200}const applied = applyRecordFields\(f, data\.fields \|\| \{\}, \{ applied: importApplied\.current, textFields: textOwnRef\.current, noHoa: pastedNoHoa\(\) \}\);/);
   // A dropped answer never leaves "Finding…" up.
   assert.match(lookup, /const dropAnswer = \(\) => \{ if \(mounted\.current && seq === lookupSeq\.current\) setImportPhase\(\(phase\) => \(phase === 'loading' \? 'empty' : phase\)\); \};/);
   // Text pasted for this draft while the lookup ran stays on the snapshot.
-  assert.match(lookup, /setImportResult\(\(current\) => \(current\?\.source === 'raw-text' \? combineImportResults\(lookup, current\) : lookup\)\);/);
+  assert.match(lookup, /keepAfterLookup\(address, previousLookup, lookup\);/);
   // Enter manually during a lookup abandons it; so does every switch.
   assert.match(modal, /onClick=\{\(\) => \{ abandonLookup\(\); setImportPhase\('empty'\); \}\}>Enter manually<\/button>/);
   assert.match(modal, /const abandonLookup = \(\) => \{\s*if \(!lookupInFlight\.current && importPhase !== 'loading'\) return;\s*lookupSeq\.current \+= 1;\s*lookupInFlight\.current = false;\s*\};/);

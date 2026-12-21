@@ -20,10 +20,10 @@ import NoteListFields from '@/components/NoteListFields';
 import { AddFactsButton, FactChecklistRows } from '@/components/FactChecklist';
 import { resolveImport } from '@/lib/importDomain';
 import { ConflictChoice, EvidenceBadge } from '@/components/foundation/Foundation';
-import { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, nextAppliedFields } from '@/lib/evidenceConflicts';
+import { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, nextAppliedFields, textStatesNoHoa } from '@/lib/evidenceConflicts';
 import { appendAllSuggestions, appendSuggestionToNotes, extractEnrichmentSuggestions } from '@/lib/importReview';
 import { applyListingAnswer, hasRecordedAnswer, listingTextEvidence, resuggestListingAnswers, undoListingAnswer } from '@/lib/listingTextAnswers';
-import { applyHomeFactSuggestion, combineImportResults, homeFactDisagreements, importResultWithHomeFacts, importResultWithOfferedFacts, isPreselectedHomeFact, offeredHomeFacts, personalSuggestionStatus, personalSuggestionsAnsweredBy, resuggestHomeFacts, undoHomeFactSuggestion, visiblePersonalSuggestions } from '@/lib/listingTextHomeFacts';
+import { applyHomeFactSuggestion, combineImportResults, homeFactDisagreements, importAfterLookup, importResultWithHomeFacts, importResultWithOfferedFacts, isPreselectedHomeFact, offeredHomeFacts, personalSuggestionStatus, personalSuggestionsAnsweredBy, resuggestHomeFacts, undoHomeFactSuggestion, visiblePersonalSuggestions } from '@/lib/listingTextHomeFacts';
 import { splitAddressLines, formatFoundCardFacts, formatCurrencyDisplay, digitsOnly, formatLotSizeDisplay, formatHomePrice } from '@/lib/homeDisplay';
 import { withAcresUnit } from '@/lib/lotSize';
 import { createClient } from '@/lib/supabase/client';
@@ -953,6 +953,11 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // answers later sees the disagreement; and the values the buyer kept in a
   // conflict (recorded as chose_in_conflict at save) or set aside for later.
   const textOwnRef = useRef(null);
+  // Package 5b review: the pasted text's own import result for this draft, kept
+  // apart from what a lookup combines it with, so no later lookup (found,
+  // empty or failed) can drop its evidence or the disagreements it raises.
+  const pastedResultRef = useRef(null);
+  const pastedNoHoa = () => !!pastedResultRef.current?.sourceFields?.textNoHoa;
   const [conflictChoices, setConflictChoices] = useState({});
   const [conflictsLater, setConflictsLater] = useState([]);
   const networkLookups = useRef(0);
@@ -1219,6 +1224,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       });
       importApplied.current = {};
       setConflictChoices({}); setConflictsLater([]);
+      pastedResultRef.current = null;
       setProviderResult(null); setImportResult(null); setLastLookupAddress(''); bindPasted('');
       if (!keepText) { setPasteText(''); setParseMsg(''); }
       setReviewedText(''); setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
@@ -1309,7 +1315,12 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     // Package 5b: only the frozen allowlist fills, and a field the property
     // lookup states differently fills from neither (an untouched import value
     // goes back to Unknown); both are shown below with nothing preselected.
-    const pasted = applyPastedFields(facts.home, findings, { applied: importApplied.current, recordFields: providerResult?.fields || null });
+    // Package 5a: the same text read through the Extraction V2 contract (kept
+    // in memory with the import; see below). Its no-HOA statement never applies, but
+    // keeps a record's HOA fee from deciding HOA in Match (§3.2).
+    const extraction = extractListingEvidence(pasteText, { capturedAt: new Date().toISOString(), searchType: priorities.searchType });
+    const noHoa = textStatesNoHoa(extraction);
+    const pasted = applyPastedFields(facts.home, findings, { applied: importApplied.current, recordFields: providerResult?.fields || null, noHoa });
     const merged = pasted.form;
     // What this paste wrote (basics), so a lookup for another property can take it back.
     const pastedFields = appliedImportFields(facts.home, merged);
@@ -1357,9 +1368,11 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     // conflicts, status, provenance, quotes of at most 240 characters) is
     // stored, for the address it was checked against; never the text, and it
     // applies nothing (Match is unchanged).
-    const extraction = extractListingEvidence(pasteText, { capturedAt: new Date().toISOString(), searchType: priorities.searchType });
     const textApplied = Object.fromEntries(Object.entries(allowlistedPatch(result.fieldPatch, 'text')).filter(([field]) => !pasted.conflicts.includes(field)));
-    setImportResult(combineImportResults(providerResult, { ...result, fields: textApplied, sourceFields: { text: pasted.own }, suggestions, descriptionFeatures: listingTextEvidence(pasteText), source: 'raw-text', extraction }));
+    const textResult = { ...result, fields: textApplied, sourceFields: { text: pasted.own, ...(noHoa ? { textNoHoa: true } : {}) }, suggestions, descriptionFeatures: listingTextEvidence(pasteText), source: 'raw-text', extraction };
+    pastedResultRef.current = textResult;
+    textOwnRef.current = pasted.own;
+    setImportResult(combineImportResults(providerResult, textResult));
     setEditDetailsOpen(true);
     const found = canonicalAdditions.length + answers.length + facts.suggestions.length;
     setImportPhase(providerResult ? 'success' : found > 0 ? 'text-success' : importPhase === 'error' ? 'error' : 'empty');
@@ -1438,7 +1451,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   };
   // Package 5b: where the property lookup and pasted text disagree. Read from
   // what each source stated, so the result is the same in either order.
-  textOwnRef.current = importResult?.sourceFields?.text || null;
+  textOwnRef.current = pastedResultRef.current?.sourceFields?.text || null;
   const conflictReview = {
     conflicts: draftConflicts({ recordFields: allowlistedPatch(providerResult?.fields || {}, 'record'), textFields: textOwnRef.current || {}, form, chosen: conflictChoices })
       .filter((conflict) => conflict.state !== 'chosen' && !conflictsLater.includes(conflict.field)),
@@ -1461,6 +1474,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   const addSuggestion = (suggestion) => {
     setForm((f) => ({ ...f, notes: appendSuggestionToNotes(f.notes, suggestion) }));
     setAcceptedSuggestionIds((ids) => ids.includes(suggestion.id) ? ids : [...ids, suggestion.id]);
+    if (pastedResultRef.current) pastedResultRef.current = { ...pastedResultRef.current, suggestions: (pastedResultRef.current.suggestions || []).filter((item) => item.id !== suggestion.id) };
     setImportResult((result) => result ? { ...result, suggestions: result.suggestions.filter((item) => item.id !== suggestion.id) } : result);
   };
 
@@ -1468,6 +1482,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const suggestions = importResult?.suggestions || [];
     setForm((f) => ({ ...f, notes: appendAllSuggestions(f.notes, suggestions) }));
     setAcceptedSuggestionIds((ids) => [...new Set([...ids, ...suggestions.map((item) => item.id)])]);
+    if (pastedResultRef.current) pastedResultRef.current = { ...pastedResultRef.current, suggestions: [] };
     setImportResult((result) => result ? { ...result, suggestions: [] } : result);
   };
 
@@ -1476,9 +1491,18 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // and only ever fills fields that are still empty — it never overwrites anything
   // the user already entered or corrected. Never saves on its own.
   const lookupMode = vocabulary.apartment ? 'apartment' : isRentalType(priorities.searchType) ? 'rental' : 'sale';
-  const lookupFailed = (reason) => {
-    setImportPhase('error');
-    setImportResult(null);
+  // A lookup that failed or found nothing (Package 5b review): pasted listing
+  // evidence stays, and so does an earlier answer for this same property, with
+  // every disagreement between them still shown. Nothing is silently resolved.
+  const keepAfterLookup = (address, previous, answer) => {
+    const kept = importAfterLookup({ address, pasted: pastedResultRef.current, previous, answer });
+    setProviderResult(kept.providerResult);
+    setImportResult(kept.importResult);
+    return kept;
+  };
+  const lookupFailed = (reason, address = '', previous = null) => {
+    const kept = keepAfterLookup(address, previous, { failed: true });
+    setImportPhase(kept.providerResult ? 'success' : 'error');
     setImportErrorMsg(LOOKUP_FAILURE_NOTES[reason] || LOOKUP_FAILURE_NOTES.unavailable);
   };
   // A different property in the same Add Home (findSwitchPlan): a fresh draft.
@@ -1505,6 +1529,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setPasteText(''); setParseMsg(''); setReviewedText('');
     setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
     setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
+    pastedResultRef.current = null;
     setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
     setLastLookupAddress(''); setEditDetailsOpen(false); bindPasted(''); setLinkFor(null);
     importApplied.current = {};
@@ -1528,7 +1553,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const lookupFields = providerResult?.fields || {};
     setForm((f) => {
       const cleared = removeCarriedValues(f, carried.kept);
-      const applied = applyRecordFields(cleared, lookupFields, { applied: importApplied.current, textFields: textOwnRef.current });
+      const applied = applyRecordFields(cleared, lookupFields, { applied: importApplied.current, textFields: textOwnRef.current, noHoa: pastedNoHoa() });
       importApplied.current = nextAppliedFields(importApplied.current, cleared, applied.form, applied.cleared);
       return applied.form;
     });
@@ -1566,6 +1591,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const dropAnswer = () => { if (mounted.current && seq === lookupSeq.current) setImportPhase((phase) => (phase === 'loading' ? 'empty' : phase)); };
     setLastLookupAddress('');
     setImportPhase('loading');
+    // An earlier answer for this draft: kept if this one fails or finds nothing.
+    const previousLookup = providerResult;
     setProviderResult(null);
     setImportErrorMsg('');
     setUrlFallbackMsg('');
@@ -1578,8 +1605,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const cacheKey = lookupCacheKey(address, lookupMode);
     let data = lookupCache.current.get(cacheKey) || null;
     if (!data) {
-      if (Date.now() < cooldownUntil.current) { lookupFailed('cooldown'); return; }
-      if (networkLookups.current >= SESSION_LOOKUP_LIMIT) { lookupFailed('session_limit'); return; }
+      if (Date.now() < cooldownUntil.current) { lookupFailed('cooldown', address, previousLookup); return; }
+      if (networkLookups.current >= SESSION_LOOKUP_LIMIT) { lookupFailed('session_limit', address, previousLookup); return; }
       networkLookups.current += 1;
       // Set synchronously, before the first await: a second click in the same tick
       // (before React re-renders the Finding… state) makes no second request.
@@ -1600,7 +1627,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
             const retryAfter = Number(res.headers.get('Retry-After'));
             cooldownUntil.current = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 10 * 60 * 1000) : BUSY_COOLDOWN_MS);
           }
-          if (stillCurrent()) lookupFailed(body.reason); else dropAnswer();
+          if (stillCurrent()) lookupFailed(body.reason, address, previousLookup); else dropAnswer();
           return;
         }
         data = body;
@@ -1608,7 +1635,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         // if this draft has moved on.
         lookupCache.current.set(cacheKey, data);
       } catch {
-        if (stillCurrent()) lookupFailed('unavailable'); else dropAnswer();
+        if (stillCurrent()) lookupFailed('unavailable', address, previousLookup); else dropAnswer();
         return;
       } finally {
         // An abandoned lookup no longer owns the flag (a newer one may).
@@ -1624,17 +1651,17 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setLastLookupAddress(address);
 
     if (!data.found) {
-      setImportPhase('empty');
-      setImportResult(null);
+      const kept = keepAfterLookup(address, previousLookup, { found: false });
+      setImportPhase(kept.providerResult ? 'success' : kept.importResult ? 'text-success' : 'empty');
       return;
     }
 
     // lookedUpAt: when this answer arrived, shown beside its values (Package 5b).
     const lookup = { lookedUpAt: new Date().toISOString(), fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, partial: data.partial || null, searchedAddress: address };
-    setProviderResult(lookup);
-    // Listing text pasted for this same draft before the answer came stays
-    // beside it on the snapshot, exactly as a paste after a lookup does.
-    setImportResult((current) => (current?.source === 'raw-text' ? combineImportResults(lookup, current) : lookup));
+    // Listing text pasted for this same draft (before or after any earlier
+    // lookup) stays beside the answer on the snapshot, exactly as a paste
+    // after a lookup does; a repeat lookup never drops it.
+    keepAfterLookup(address, previousLookup, lookup);
     setEditDetailsOpen(false);
     setImportPhase('success');
     setForm((f) => {
@@ -1642,7 +1669,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       if (awaited && !isSameProperty(f.address, address)) return f;
       // Package 5b: the frozen allowlist, and a field pasted text states
       // differently fills from neither (shown as a conflict below).
-      const applied = applyRecordFields(f, data.fields || {}, { applied: importApplied.current, textFields: textOwnRef.current });
+      const applied = applyRecordFields(f, data.fields || {}, { applied: importApplied.current, textFields: textOwnRef.current, noHoa: pastedNoHoa() });
       importApplied.current = nextAppliedFields(importApplied.current, f, applied.form, applied.cleared);
       return applied.form;
     });
@@ -1692,7 +1719,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         const identity = vocabulary.apartment ? extractApartmentIdentityFromListingUrl(raw) : null;
         setApartmentIdentity(identity);
         setImportPhase(identity ? 'identity' : 'empty');
-        setImportResult(null);
+        // Listing text pasted for this draft stays (Package 5b review).
+        setImportResult(pastedResultRef.current);
         setUrlFallbackMsg(identity ? '' : "We couldn't get much from that link, but you can still add the property.");
         setFallbackAddressInput(identity ? `${identity.propertyName}${identity.locality ? `, ${identity.locality}` : ''}` : '');
         setLinkFor({ url: raw, address: '' });
@@ -1707,7 +1735,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       // the canonical address used by maps, geocoding, commute, and RentCast.
       set('propertyName', raw);
       setImportPhase('empty');
-      setImportResult(null);
+      setImportResult(pastedResultRef.current);
       setUrlFallbackMsg('');
     } else {
       setUrlFallbackMsg('');

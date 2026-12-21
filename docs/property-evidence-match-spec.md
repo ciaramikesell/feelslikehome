@@ -422,6 +422,23 @@ Regression tests: 3 pure tests and 2 tests on real Postgres. All 5 fail against 
 
 **Known limits, left for later packages:** a "No" or "Not sure" is not remembered across visits (5c, device-local); ordering by tier and impact is 5c; a second lookup for the same property after a paste keeps the earlier behaviour of replacing the combined result (the field stays Unknown, but the card is no longer shown in Add Home; Home Facts still shows the disagreement only if the text capture was saved). Snapshots saved by 5a that hold a text value the record silently overrode now show that disagreement on Home Facts as "kept".
 
+**Independent review corrections (5b):**
+1. *Property identity at confirmation time.* Every choice or confirmation on Home Facts sends its `basis`: the address the member's view showed, and the claim it rests on (`{ type: 'conflict', field, value }`, `{ type: 'offer', id }` or `{ type: 'hoa', key }`). `saveHomeSharedFields` checks it against the row as read, inside the same `updated_at`-guarded loop. If the home's address now names another property (`sameProperty`), or this property's stored evidence no longer makes that claim (`evidenceSupports`), nothing is written. It throws `EvidenceBasisChangedError` (`FLH_EVIDENCE_BASIS_CHANGED`, reason `property` or `evidence`), and the view is refreshed. This closes the gap where a co-buyer's stale view could confirm the old property's evidence on a new one.
+2. *Pasted evidence survives every lookup.* Add Home keeps the pasted text's own import result apart (`pastedResultRef`) and never reads it back out of a combined result. `importAfterLookup` decides what stands after a lookup. A found answer is shown beside the text. An answer that finds nothing or fails keeps the text, plus the earlier answer when it was for the same property. So the text's evidence and every open disagreement are still shown and saved, and a repeat lookup never fills a disputed field. Another property's answer is never kept.
+3. *Explicit choices are always recorded.* `chose_in_conflict` and `confirmed_from_listing` are recorded even when the value kept is the one already saved, so the conflict reads "chosen" and names who chose. A plain save of an unchanged value still records nothing.
+4. *HOA disagreement neutral in Match.* When this property's listing text states No HOA and the record states a fee above $0, the fee fills nothing. A fee the import filled earlier goes back to Unknown, and the snapshot's `fields` carries neither side. Match reads HOA as Unknown in both scorers until a member chooses on Home Facts. Keeping the HOA writes the held-back fee with `hasHoa: true`; keeping No HOA clears it. A fee a person typed, an HOA status already confirmed (Yes), and a fee-only import (no No HOA statement) behave exactly as before. A cleared field goes back to a new home's own empty value (`null` for the fee and property type).
+
+Tests: `property-evidence-5b-review.test.js` (10, pure) and `property-evidence-5b-review-db.test.js` (7, real Postgres). The DB tests cover:
+- a stale view refused after a co-buyer moved the home to another property
+- the same property written differently, still accepted
+- changed evidence refused
+- an address change racing a confirmation
+- failed and empty repeat lookups saved through Add Home
+- a same-value choice recorded, and a stale one refused
+- fee-only, typed-fee and late No HOA imports, in both scorers
+
+Browser QA adds a `moved` journey: a co-buyer moved the home to another property before this member's Yes landed. The write carried its basis and was refused (screenshot `7-choice-refused-property-changed-*`).
+
 Not in 5b: ordering and dismissals (5c), RentCast changes (5d), Packages 6 and 7. No migration, scorer, route, RentCast request, flag or native change.
 
 Not in 5a: conflicts and confirm-only UI (5b), ordering and dismissals (5c), RentCast changes (5d). No Match, scorer, route, RentCast, SQL, flag or native change.

@@ -13,6 +13,9 @@
 //    the fact Unknown (hidden for this visit; remembering that is Package 5c).
 //  - Each write names what the member saw (`unchanged`): if a co-buyer changed
 //    that fact meanwhile, nothing is overwritten and the newer value is shown.
+//  - Each write also names the property and the evidence it rests on (`basis`):
+//    if the home's address now names another property, or its evidence no
+//    longer says this (a stale view), nothing is written.
 // Uses the shared Design Foundation only.
 
 import { useState } from 'react';
@@ -22,6 +25,7 @@ import { formatCurrencyDisplay } from '@/lib/homeDisplay';
 import { propertyTypeLabel } from '@/lib/homeFacts';
 
 const CHANGED = 'FLH_SHARED_FACT_CHANGED';
+const BASIS_CHANGED = 'FLH_EVIDENCE_BASIS_CHANGED';
 
 export function evidenceValueText(field, value, rental = false) {
   if (value === null || value === undefined || value === '') return 'Unknown';
@@ -59,29 +63,48 @@ export default function PropertyEvidenceReview({ home, rental = false, editable 
   if (!open.length && !chosen.length && !offered.length && !hoa && !statedTwice.length && !message) return null;
   const canWrite = editable && typeof onChoose === 'function';
 
-  const write = async (key, patch, { actions, unchanged }) => {
+  const write = async (key, patch, { actions, unchanged, claim }) => {
     setBusy(key); setMessage(null);
     try {
-      await onChoose(patch, { actions, unchanged });
+      await onChoose(patch, { actions, unchanged, basis: { address: home.address, claim } });
       setMessage({ tone: 'info', text: 'Saved. Match uses it now.' });
     } catch (error) {
       setMessage(error?.code === CHANGED
         ? { tone: 'warn', text: 'Someone changed this while you were choosing. Nothing was overwritten; the newer value is shown.' }
-        : { tone: 'error', text: 'That didn’t save. Nothing changed. Try again.' });
+        : error?.code === BASIS_CHANGED
+          ? { tone: 'warn', text: error.reason === 'property'
+            ? 'This home’s address was changed to a different property, so this listing evidence no longer applies. Nothing was saved.'
+            : 'This home’s listing evidence changed while you were choosing. Nothing was saved; what it says now is shown.' }
+          : { tone: 'error', text: 'That didn’t save. Nothing changed. Try again.' });
     } finally { setBusy(null); }
   };
   const keepConflict = (conflict, key) => {
     const option = conflict.options.find((item) => item.key === key);
     if (!option) return;
-    write(conflict.field, { [conflict.field]: option.value }, { actions: { [conflict.field]: 'chose_in_conflict' }, unchanged: { [conflict.field]: conflict.current ?? null } });
+    write(conflict.field, { [conflict.field]: option.value }, {
+      actions: { [conflict.field]: 'chose_in_conflict' },
+      unchanged: { [conflict.field]: conflict.current ?? null },
+      claim: { type: 'conflict', field: conflict.field, value: option.value },
+    });
   };
   const answerOffer = (offer, answer) => {
     if (answer !== 'yes') { setLater((items) => [...items, offer.id]); return; }
-    write(offer.id, offer.patch, { actions: { [offer.field]: 'confirmed_from_listing' }, unchanged: { [offer.field]: home[offer.field] ?? null } });
+    write(offer.id, offer.patch, {
+      actions: { [offer.field]: 'confirmed_from_listing' },
+      unchanged: { [offer.field]: home[offer.field] ?? null },
+      claim: { type: 'offer', id: offer.id, rental },
+    });
   };
   const keepHoa = (key) => {
-    const patch = key === 'none' ? { hasHoa: false, hoaFeeMonthly: null } : { hasHoa: true };
-    write('hasHoa', patch, { actions: { hasHoa: 'chose_in_conflict' }, unchanged: { hasHoa: home.hasHoa ?? null, hoaFeeMonthly: home.hoaFeeMonthly ?? null } });
+    // Keeping the fee also fills it when an import held it back as disputed.
+    const feeBlank = home.hoaFeeMonthly === null || home.hoaFeeMonthly === undefined || home.hoaFeeMonthly === '';
+    const patch = key === 'none' ? { hasHoa: false, hoaFeeMonthly: null }
+      : { hasHoa: true, ...(feeBlank && hoa?.fee?.amount > 0 ? { hoaFeeMonthly: hoa.fee.amount } : {}) };
+    write('hasHoa', patch, {
+      actions: { hasHoa: 'chose_in_conflict', ...('hoaFeeMonthly' in patch && patch.hoaFeeMonthly !== null ? { hoaFeeMonthly: 'chose_in_conflict' } : {}) },
+      unchanged: { hasHoa: home.hasHoa ?? null, hoaFeeMonthly: home.hoaFeeMonthly ?? null },
+      claim: { type: 'hoa', key, rental },
+    });
   };
 
   return <section className="flh-foundation flh-evidence-review" aria-labelledby="flh-evidence-review-title" data-testid="property-evidence-review">

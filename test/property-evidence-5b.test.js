@@ -313,12 +313,19 @@ test('provenance: a chosen value names who chose it; a typed value the listing a
 
 test('Add Home and Home Facts call these helpers; buyer-facing UI uses the Design Foundation', () => {
   const modal = read('src/components/HomeModal.jsx');
-  assert.match(modal, /const pasted = applyPastedFields\(facts\.home, findings, \{ applied: importApplied\.current, recordFields: providerResult\?\.fields \|\| null \}\);/);
+  assert.match(modal, /const pasted = applyPastedFields\(facts\.home, findings, \{ applied: importApplied\.current, recordFields: providerResult\?\.fields \|\| null, noHoa \}\);/);
   assert.match(modal, /importApplied\.current = nextAppliedFields\(importApplied\.current, facts\.home, merged, pasted\.cleared\);/);
-  assert.match(modal, /sourceFields: \{ text: pasted\.own \}/);
-  assert.match(modal, /const applied = applyRecordFields\(f, data\.fields \|\| \{\}, \{ applied: importApplied\.current, textFields: textOwnRef\.current \}\);/);
-  assert.match(modal, /const applied = applyRecordFields\(cleared, lookupFields, \{ applied: importApplied\.current, textFields: textOwnRef\.current \}\);/);
+  assert.match(modal, /sourceFields: \{ text: pasted\.own, \.\.\.\(noHoa \? \{ textNoHoa: true \} : \{\}\) \}/);
+  assert.match(modal, /const applied = applyRecordFields\(f, data\.fields \|\| \{\}, \{ applied: importApplied\.current, textFields: textOwnRef\.current, noHoa: pastedNoHoa\(\) \}\);/);
+  assert.match(modal, /const applied = applyRecordFields\(cleared, lookupFields, \{ applied: importApplied\.current, textFields: textOwnRef\.current, noHoa: pastedNoHoa\(\) \}\);/);
   assert.match(modal, /importAttributionActions\(form, importApplied\.current, usedFacts, conflictChoices\)/);
+  // 5b review: every lookup outcome (found, nothing found, failed) keeps the pasted text and an earlier answer for this property.
+  assert.match(modal, /const kept = importAfterLookup\(\{ address, pasted: pastedResultRef\.current, previous, answer \}\);/);
+  assert.match(modal, /keepAfterLookup\(address, previousLookup, lookup\);/);
+  assert.match(modal, /const kept = keepAfterLookup\(address, previousLookup, \{ found: false \}\);/);
+  assert.equal((modal.match(/lookupFailed\([^)]*, address, previousLookup\)/g) || []).length, 4);
+  assert.match(modal, /textOwnRef\.current = pastedResultRef\.current\?\.sourceFields\?\.text \|\| null;/);
+  assert.doesNotMatch(modal, /current\?\.source === 'raw-text' \? combineImportResults/);
   assert.match(modal, /draftConflicts\(\{ recordFields: allowlistedPatch\(providerResult\?\.fields \|\| \{\}, 'record'\), textFields: textOwnRef\.current \|\| \{\}, form, chosen: conflictChoices \}\)/);
   assert.doesNotMatch(modal, /mergeImportFields\(/, 'every import fill goes through the frozen allowlist');
   assert.match(modal, /<ConflictChoice[\s\S]*?<EvidenceBadge source=\{CONFLICT_SOURCE_LABELS\[option\.source\]\}/);
@@ -326,13 +333,15 @@ test('Add Home and Home Facts call these helpers; buyer-facing UI uses the Desig
   assert.match(modal, /importApplied\.current = \{\};\s*setConflictChoices\(\{\}\); setConflictsLater\(\[\]\);/);
   const review = read('src/components/PropertyEvidenceReview.jsx');
   assert.match(review, /from '@\/components\/foundation\/Foundation'/);
-  assert.match(review, /actions: \{ \[conflict\.field\]: 'chose_in_conflict' \}, unchanged: \{ \[conflict\.field\]: conflict\.current \?\? null \}/);
-  assert.match(review, /actions: \{ \[offer\.field\]: 'confirmed_from_listing' \}, unchanged: \{ \[offer\.field\]: home\[offer\.field\] \?\? null \}/);
+  assert.match(review, /actions: \{ \[conflict\.field\]: 'chose_in_conflict' \},\s*unchanged: \{ \[conflict\.field\]: conflict\.current \?\? null \},\s*claim: \{ type: 'conflict', field: conflict\.field, value: option\.value \}/);
+  assert.match(review, /actions: \{ \[offer\.field\]: 'confirmed_from_listing' \},\s*unchanged: \{ \[offer\.field\]: home\[offer\.field\] \?\? null \},\s*claim: \{ type: 'offer', id: offer\.id, rental \}/);
   assert.match(review, /if \(answer !== 'yes'\) \{ setLater/, 'No and Not sure write nothing');
+  // 5b review: every write names the property and evidence it rests on.
+  assert.match(review, /await onChoose\(patch, \{ actions, unchanged, basis: \{ address: home\.address, claim \} \}\)/);
   const facts = read('src/components/HomeFacts.jsx');
   assert.equal((facts.match(/<PropertyEvidenceReview home=\{home\} rental=\{showsRentalFacts\}/g) || []).length, 2);
   const overlay = read('src/components/HomeOverlay.jsx');
-  assert.match(overlay, /saveHomeSharedFields\(createClient\(\), serverHome\.id, patch, \{ userId, actions, unchanged \}\)/);
+  assert.match(overlay, /saveHomeSharedFields\(createClient\(\), serverHome\.id, patch, \{ userId, actions, unchanged, basis \}\)/);
   // Styles: tokens only.
   const css = read('src/styles/property-evidence.css');
   assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,6}\b|\b\d+px\b|rgba?\(/i);

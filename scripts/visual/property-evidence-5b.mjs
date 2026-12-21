@@ -13,6 +13,7 @@
 //   saved    Home Facts: choose in a conflict, confirm No HOA and layout, then
 //            answer the property record's garage suggestion on Match Criteria
 //   race     a choice refused because a co-buyer saved first (nothing overwritten)
+//   moved    a choice refused because a co-buyer moved the home to another property
 //   realtor  read-only: every disagreement shown, no controls
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -112,6 +113,21 @@ const JOURNEYS = [
     expect(await page.getByTestId('preview-evidence').getAttribute('data-beds') === '3', 'the co-buyer’s value stands');
     await review.scrollIntoViewIfNeeded();
     await shot('5-choice-refused-cobuyer-first');
+  } },
+  { name: 'moved', query: 'view=evidence&state=moved', act: async (page, shot) => {
+    // 5b review #1: a co-buyer moved the home to another property before this
+    // member's Yes landed. The write carried its basis and is refused; nothing saved.
+    const review = page.getByTestId('property-evidence-review');
+    const hoa = review.getByRole('group', { name: 'Is there no HOA?' });
+    await option(hoa, /^Yes$/).check();
+    await review.getByText(/changed to a different property/).waitFor();
+    const state = page.getByTestId('preview-evidence');
+    const basis = JSON.parse(await state.getAttribute('data-basis'));
+    expect(basis?.address === '51613 Sass Rd, New Baltimore, MI 48047' && basis?.claim?.type === 'offer' && basis.claim.id === 'hasHoa:false', 'the write names its property and evidence');
+    expect(await state.getAttribute('data-has-hoa') === '', 'nothing saved');
+    expect(await review.getByRole('group', { name: 'Is there no HOA?' }).count() === 0, 'the old property’s offers are gone');
+    await review.scrollIntoViewIfNeeded();
+    await shot('7-choice-refused-property-changed');
   } },
   { name: 'realtor', query: 'view=evidence&state=realtor', act: async (page, shot) => {
     const review = page.getByTestId('property-evidence-review');
