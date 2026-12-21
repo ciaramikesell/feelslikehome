@@ -6,10 +6,15 @@ saves a home, marks it Want to Tour, finds it in their personal Want to Tour
 view, opens Before Your Visit from the card, reads what is still unknown, and
 explicitly starts the tour. There is no reflection UI in D1.
 
-> **Guard hotfix (2026-12-12, prepared, not applied):** the reflection
-> conflict raised by the guard trigger moves from SQLSTATE `40001`, which
-> PostgREST retries without limit, to `PT409` (HTTP 409). See
-> [d1-guard-hotfix.md](d1-guard-hotfix.md).
+> **Guard hotfix (prepared 2026-12-12, PR #221; installed in Production,
+> verified read-only 2026-12-17):** the reflection conflict raised by the
+> guard trigger moved from SQLSTATE `40001`, which PostgREST retries without
+> limit, to `PT409` (HTTP 409). Production's guard matches the post-hotfix
+> definition: normalised fingerprint `a801f023cd9a27182fe85718e9fd85ff`,
+> `PT409`, SECURITY INVOKER, empty `search_path`. The founder confirmed the
+> acceptance checks (guard check 6/6, D1 schema check 26/26) and a start /
+> cancel smoke test in Production. The retry behaviour itself was tested
+> locally, not in Production. See [d1-guard-hotfix.md](d1-guard-hotfix.md) §0.
 
 Everything is behind `FLH_TOURING_EXPERIENCE` (off by default) and is
 independent of `FLH_HOME_DISCOVERY_V9` (also off). Neither flag is activated
@@ -89,7 +94,7 @@ by this package. The migration is **written and tested, not applied**.
   keeps the last 16 operations. First creation is `insert … on conflict do
   nothing` followed by a re-read, so two simultaneous first writes cannot both
   win. Client sharing updates must set `revision = old + 1` (the guard raises
-  `40001` otherwise); internal writes (functions, cascades, the cleanup
+  `PT409`, HTTP 409, otherwise; `40001` before the guard hotfix); internal writes (functions, cascades, the cleanup
   trigger) increment it themselves. An uncertain sharing update is never
   resent: `reconcileSharingAfterUncertainFailure` only re-reads and reports.
 - **Coexistence**: the new `search_members` trigger runs alongside
