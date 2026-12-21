@@ -24,6 +24,7 @@ import {
 } from './listingTextAnswers.js';
 import { homeFactConcept, homeFactAnswer } from './homeFactCriteria.js';
 import { labeledHomeFactCandidates, listingReadingText, proseReadingText } from './listingExtraction.js';
+import { CONFLICT_FIELDS, allowlistedPatch, sameFieldValue } from './evidenceConflicts.js';
 
 const isEmpty = (value) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 
@@ -620,13 +621,21 @@ export function importResultWithHomeFacts(importResult, used = {}, home = {}) {
 export function combineImportResults(providerResult, textResult) {
   if (!providerResult) return textResult;
   const providerFields = providerResult.fields || {};
-  const textFields = Object.fromEntries(Object.entries(textResult?.fields || {}).filter(([key]) => !(key in providerFields)));
+  // Package 5b: each source's own statements (sourceFields) are kept apart on
+  // the snapshot. A field the two state differently is a conflict: it is in
+  // neither's place in `fields`, so no source is silently chosen.
+  const recordOwn = allowlistedPatch(providerResult.sourceFields?.record || providerFields, 'record');
+  const textOwn = textResult?.sourceFields?.text || null;
+  const disagree = new Set(textOwn ? CONFLICT_FIELDS.filter((field) => !isEmpty(recordOwn[field]) && !isEmpty(textOwn[field]) && !sameFieldValue(field, recordOwn[field], textOwn[field])) : []);
+  const textFields = Object.fromEntries(Object.entries(textResult?.fields || {}).filter(([key]) => !(key in providerFields) && !disagree.has(key)));
+  const agreedProvider = Object.fromEntries(Object.entries(providerFields).filter(([key]) => !disagree.has(key)));
   return {
     ...providerResult,
-    fields: { ...textFields, ...providerFields },
+    fields: { ...textFields, ...agreedProvider },
     descriptionFeatures: [...(providerResult.descriptionFeatures || []), ...(textResult?.descriptionFeatures || [])],
     suggestions: textResult?.suggestions || [],
     ...(Object.keys(textFields).length ? { pastedFields: Object.keys(textFields) } : {}),
+    ...(textOwn ? { sourceFields: { record: recordOwn, text: textOwn } } : {}),
     // The text's Extraction V2 reading (in memory only; the snapshot keeps its evidence).
     ...(textResult?.extraction ? { extraction: textResult.extraction } : {}),
   };

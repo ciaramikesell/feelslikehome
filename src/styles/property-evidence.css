@@ -1,0 +1,29 @@
+/* Package 5b: conflicts and confirm-only offers (Add Home and Home Facts).
+ * Layout only, inside .flh-foundation; every value is a --flh-* token and the
+ * cards themselves are Design Foundation components (fdn-*). */
+.flh-foundation.flh-draft-conflicts,
+.flh-foundation.flh-evidence-review {
+  display: grid;
+  gap: var(--flh-space-3);
+  margin: var(--flh-space-3) 0;
+}
+.flh-evidence-review-title {
+  margin: 0;
+  font-family: var(--flh-font-display);
+  font-size: var(--flh-text-heading);
+  color: var(--flh-color-ink);
+}
+.flh-evidence-review-lead,
+.flh-evidence-inferred,
+.flh-evidence-readonly-note,
+.flh-evidence-chosen {
+  margin: 0;
+  font-size: var(--flh-text-small);
+  color: var(--flh-color-ink-soft);
+}
+.flh-evidence-sources { display: inline-flex; flex-wrap: wrap; gap: var(--flh-space-2); }
+.flh-evidence-readonly { display: grid; gap: var(--flh-space-1); }
+.flh-evidence-readonly p { margin: 0; }
+.flh-evidence-readonly-title { font-weight: 700; color: var(--flh-color-ink); }
+.flh-evidence-twice { display: grid; gap: var(--flh-space-2); font-size: var(--flh-text-small); color: var(--flh-color-ink-soft); }
+.flh-evidence-twice p { margin: 0; }

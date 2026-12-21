@@ -188,12 +188,14 @@ export function UnknownBadge({ label = 'Unknown' }) {
 
 /* ------------------------------ ListingSaysNote ------------------------------ */
 // The listing's own words (a subjective claim). Shown, never an answer, never Match.
-export function ListingSaysNote({ quote, source = 'The listing says' }) {
+// `note` replaces the closing line when the words back a fact a member may
+// confirm (Package 5b), which is not a claim and can reach Match once confirmed.
+export function ListingSaysNote({ quote, source = 'The listing says', note = 'This is the listing’s description, not a confirmed fact. It doesn’t affect Match.' }) {
   return (
     <figure className="fdn-listing-says">
       <figcaption className="fdn-listing-says-source">{source}</figcaption>
       <blockquote className="fdn-listing-says-quote"><p>“{quote}”</p></blockquote>
-      <p className="fdn-listing-says-note">This is the listing’s description, not a confirmed fact. It doesn’t affect Match.</p>
+      <p className="fdn-listing-says-note">{note}</p>
     </figure>
   );
 }
@@ -242,14 +244,14 @@ export function ConfirmCard({ question, tier, evidence, children, onAnswer, disa
 /* ------------------------------- ConflictChoice ------------------------------- */
 // Two sources disagree. The buyer picks which to keep; nothing is preselected
 // and nothing is merged. options: [{ key, source, value }].
-export function ConflictChoice({ label, options = [], onKeep, onSkip, busy = false, keepLabel = 'Keep selected value', skipLabel = 'Decide later' }) {
+export function ConflictChoice({ label, options = [], onKeep, onSkip, busy = false, keepLabel = 'Keep selected value', skipLabel = 'Decide later', lead = 'These say different things. Choose one to keep, or decide later. Until then it stays Unknown.' }) {
   const [choice, setChoice] = useState(null);
   const name = useId();
   const titleId = useId();
   return (
     <section className="fdn-card fdn-conflict" aria-labelledby={titleId}>
       <h3 className="fdn-conflict-title" id={titleId}>Which {label} is right?</h3>
-      <p className="fdn-conflict-lead">These say different things. Choose one to keep, or decide later. Until then it stays Unknown.</p>
+      <p className="fdn-conflict-lead">{lead}</p>
       <fieldset className="fdn-conflict-options">
         <legend className="fdn-sr-only">{`Which ${label} to keep`}</legend>
         <RadioOptions

@@ -5,6 +5,7 @@ import { ArrowUpRight, Check, ChevronDown, Minus, X } from 'lucide-react';
 import { TIER_META, criterionDisplayLabel, isExperientialCriterion } from '@/lib/constants';
 import { answerableCriteriaKeys, criterionAnswer, criterionResolution, legacyCriterionRating } from '@/lib/matchCriteria';
 import { homeFactContext } from '@/lib/homeFactCriteria';
+import { formatEvidenceDate } from '@/components/foundation/Foundation';
 
 // Match Criteria: the buyer's own priorities from My Search, in three tiers.
 // Rows come from computeMatch's allSelected — the very list the Match % is
@@ -120,7 +121,7 @@ function ListingHint({ hint }) {
   const record = hint.sourceType === 'county_record';
   return <small className="flh-mc2-from flh-mc2-listing">
     {record ? 'County records suggest' : 'Listing suggests'} <b className={`is-${hint.answer === true ? 'met' : 'missed'}`}>{hint.answer === true ? 'Yes' : 'No'}</b>
-    <details className="flh-mc2-why"><summary>Why?</summary><span>{record ? hint.evidence : `“${hint.evidence}”`} <cite>{record ? 'From the property record found when this home was added. Records can be out of date. Choose Yes or No yourself.' : 'From listing text pasted for this home. Choose Yes or No yourself.'}</cite></span></details>
+    <details className="flh-mc2-why"><summary>Why?</summary><span>{record ? hint.evidence : `“${hint.evidence}”`} <cite>{record ? `From the property record found when this home was added${formatEvidenceDate(hint.capturedAt) ? ` on ${formatEvidenceDate(hint.capturedAt)}` : ''}. Records can be out of date. Choose Yes or No yourself.` : 'From listing text pasted for this home. Choose Yes or No yourself.'}</cite></span></details>
   </small>;
 }
 

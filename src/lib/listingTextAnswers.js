@@ -26,6 +26,8 @@
 import { foldLegacyCheckAliases, getItemlistCategories, isExperientialCriterion } from './constants.js';
 import { SHARED_BOOLEAN_FACT_FIELDS, visibleOrderedItems } from './matching.js';
 import { countyRecordContext } from './listingContext.js';
+import { recordFact, recordGarage, recordStories } from './evidenceConflicts.js';
+import { garagePreferenceOf, homeFactAnswer, homeFactContext } from './homeFactCriteria.js';
 import { labeledFeatureEvidence, listingReadingText, mergeFeatureEvidence, proseReadingText } from './listingExtraction.js';
 
 const FLOOR1 = '(?:first|1st|main|ground|entry)[ -]?(?:floor|level)';
@@ -399,8 +401,11 @@ export function savedListingAnswers(listingImport, priorities, checks = {}) {
  * text readers: this buyer's selected, unanswered personal criteria only, and
  * nothing is ever written.
  */
-export function recordListingAnswers(listingImport, priorities, checks = {}) {
+export function recordListingAnswers(listingImport, priorities, checks = {}, { address = null } = {}) {
   if (!priorities) return [];
+  // Package 5b: with the home's address, only a property record for this
+  // property is read (a record saved before the address changed is not).
+  if (address && !recordFact({ listingImport, address }, 'fireplace') && !recordFact({ listingImport, address }, 'pool')) return [];
   const record = countyRecordContext(listingImport);
   const evidence = new Map();
   if (record.fireplace) evidence.set('fireplace', { answer: 'yes', evidence: [`County records list a fireplace${record.fireplace.type ? ` (${record.fireplace.type})` : ''}.`] });
@@ -410,6 +415,52 @@ export function recordListingAnswers(listingImport, priorities, checks = {}) {
     .filter((item) => item.answer === true)
     .map((item) => ({ ...item, sourceType: 'county_record', sourceProvider: 'rentcast' }));
 }
+
+/**
+ * Package 5b (spec §10): personal answers the property record suggests for
+ * shared-fact criteria, offered to this member only and never written until
+ * they answer. Each is an inferred suggestion:
+ *  - Garage: the record lists a garage (flag or kind, never a carport) and
+ *    gives no spaces or type FLH can read, offered only to a member whose
+ *    garage preference is Any (attached / detached stay Unknown). Their Yes is
+ *    their own checks['exterior:Garage'] = true; the SQL scorer already falls
+ *    back to checks when garage spaces are empty, so both scorers agree.
+ *  - First-Floor Primary: the record lists 1 story and the primary bedroom's
+ *    floor is Unknown.
+ * Never for a criterion the member already answered or didn't select, or one
+ * a shared fact already answers.
+ * @returns {{ id, key, categoryKey, label, concept, answer: true, evidence, sourceType: 'county_record', capturedAt }[]}
+ */
+export function recordPresenceAnswers(home, priorities, checks = {}) {
+  if (!priorities || !home) return [];
+  const selected = new Map(getItemlistCategories(priorities.searchType).flatMap((category) => visibleOrderedItems(category, priorities)
+    .filter((item) => item.kind === 'check' && item.source !== 'custom')
+    .map((item) => [`${category.key}:${item.label}`, { categoryKey: category.key, label: item.label }])));
+  const context = homeFactContext(priorities);
+  const out = [];
+  const offer = (key, concept, evidence, capture) => {
+    const criterion = selected.get(key);
+    if (!criterion || hasRecordedAnswer(checks, key, priorities.searchType)) return;
+    if (homeFactAnswer(home, key, context) !== undefined) return;
+    out.push({
+      id: stableId([key, 'yes', evidence]), key, categoryKey: criterion.categoryKey, label: criterion.label, concept,
+      answer: true, evidence, sourceType: 'county_record', sourceProvider: 'rentcast',
+      capturedAt: capture?.capturedAt || capture?.addedAt || null,
+    });
+  };
+  const garage = recordGarage(home);
+  const garageUnknown = isBlankText(home.garageSpaces) && isBlankText(home.garageType);
+  if (garage && garageUnknown && garagePreferenceOf(priorities) === 'any') {
+    offer('exterior:Garage', 'garage', `The property record lists a garage${typeof garage.value === 'string' && garage.value.toLowerCase() !== 'garage' ? ` (${garage.value})` : ''}.`, garage.capture);
+  }
+  const stories = recordStories(home);
+  if (stories?.stories === 1 && isBlankText(home.primaryBedroomLocation)) {
+    offer('features:First-Floor Primary', 'firstFloorPrimary', 'The property record lists 1 story, so every bedroom would be on the main floor.', stories.capture);
+  }
+  return out;
+}
+
+const isBlankText = (value) => value === null || value === undefined || String(value).trim() === '';
 
 /**
  * Suggested answers for the viewing buyer. Never includes a criterion they

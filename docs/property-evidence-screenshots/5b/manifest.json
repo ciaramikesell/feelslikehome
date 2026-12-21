@@ -1,0 +1,81 @@
+{
+  "baseUrl": "local dev (fixtures)",
+  "results": [
+    {
+      "journey": "add",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "1-add-home-conflict-mobile.png"
+      ]
+    },
+    {
+      "journey": "saved",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "2-home-facts-review-mobile.png",
+        "3-home-facts-after-choices-mobile.png",
+        "4-match-garage-suggestion-mobile.png"
+      ]
+    },
+    {
+      "journey": "race",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "5-choice-refused-cobuyer-first-mobile.png"
+      ]
+    },
+    {
+      "journey": "realtor",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "6-realtor-read-only-mobile.png"
+      ]
+    },
+    {
+      "journey": "add",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "1-add-home-conflict-desktop.png"
+      ]
+    },
+    {
+      "journey": "saved",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "2-home-facts-review-desktop.png",
+        "3-home-facts-after-choices-desktop.png",
+        "4-match-garage-suggestion-desktop.png"
+      ]
+    },
+    {
+      "journey": "race",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "5-choice-refused-cobuyer-first-desktop.png"
+      ]
+    },
+    {
+      "journey": "realtor",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "6-realtor-read-only-desktop.png"
+      ]
+    }
+  ]
+}

@@ -18,7 +18,9 @@ import { extractAddressFromListingUrl, extractApartmentIdentityFromListingUrl, i
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import NoteListFields from '@/components/NoteListFields';
 import { AddFactsButton, FactChecklistRows } from '@/components/FactChecklist';
-import { mergeImportFields, resolveImport } from '@/lib/importDomain';
+import { resolveImport } from '@/lib/importDomain';
+import { ConflictChoice, EvidenceBadge } from '@/components/foundation/Foundation';
+import { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, nextAppliedFields } from '@/lib/evidenceConflicts';
 import { appendAllSuggestions, appendSuggestionToNotes, extractEnrichmentSuggestions } from '@/lib/importReview';
 import { applyListingAnswer, hasRecordedAnswer, listingTextEvidence, resuggestListingAnswers, undoListingAnswer } from '@/lib/listingTextAnswers';
 import { applyHomeFactSuggestion, combineImportResults, homeFactDisagreements, importResultWithHomeFacts, importResultWithOfferedFacts, isPreselectedHomeFact, offeredHomeFacts, personalSuggestionStatus, personalSuggestionsAnsweredBy, resuggestHomeFacts, undoHomeFactSuggestion, visiblePersonalSuggestions } from '@/lib/listingTextHomeFacts';
@@ -65,7 +67,7 @@ function CoBuyerOnlyHelper() {
 
 function ProvenanceTag({ provenance }) {
   if (!provenance) return null;
-  return <span className={`flh-provenance is-${provenance.tone}`}>{provenance.label}</span>;
+  return <span className={`flh-provenance is-${provenance.tone}`}>{provenance.label}{provenance.note ? <span className="flh-provenance-note"> · {provenance.note}</span> : null}</span>;
 }
 
 // Basement in the Add / Edit editor (PR #187): the same one-field description,
@@ -347,7 +349,7 @@ function DuplicateHomeView({ home, priorities, userId, isCollaborative, vocabula
   </div>;
 }
 
-function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null, initial = null, userId = null }) {
+function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null, initial = null, userId = null, conflictReview = null }) {
   const [allCriteriaOpen, setAllCriteriaOpen] = useState(false);
   // Add Home on a phone is two steps — review what came through, then how it fits
   // you. Presentation only (see .hh-edit-steps in globals.css): desktop keeps the
@@ -450,6 +452,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
 
           <section className="hh-edit-home-card" data-step="review" aria-labelledby="key-details-heading">
             <h2 id="key-details-heading" className="hh-serif">Key details</h2>
+            <DraftConflicts review={conflictReview} />
             {snapshotAvailable && <p className="flh-provenance-legend" aria-label="Provenance key"><span className="flh-provenance is-listing">From listing</span><span className="flh-provenance is-you">Added by you</span><span className="flh-provenance is-unknown">Unknown</span></p>}
             <div className="hh-edit-fields-grid">
               <CompactField label={showsRentalFacts ? 'Monthly rent' : 'Price'} value={form.price} isCurrency onChange={(value) => set('price', value)} placeholder="Unknown" provenance={provenanceOf('price')} />
@@ -557,6 +560,40 @@ function ListingAnswerReview({ review }) {
 // only (applyHomeFactSuggestion); unchecked ones stay Unknown. Added facts can
 // be undone one by one. Where the text disagrees with the home, or with itself,
 // a read-only note says so and nothing changes. Nothing saves until Save.
+// Package 5b: two sources disagree on a basic. Nothing is preselected; until
+// the buyer keeps one, an empty field stays Unknown and a value already there
+// (theirs) stays. Uses the shared Design Foundation.
+const CONFLICT_SOURCE_LABELS = { property_record: 'Property record', pasted_text: 'Listing you pasted' };
+function conflictValueText(field, value, rental = false) {
+  if (field === 'price') return `${formatCurrencyDisplay(value)}${rental ? '/mo' : ''}`;
+  if (field === 'sqft') return `${Number(String(value).replace(/[,\s]/g, '')).toLocaleString('en-US')} sq ft`;
+  if (field === 'lotSize') return /[a-z]/i.test(String(value)) ? String(value) : `${value} acres`;
+  if (field === 'daysOnMarket') return `${value} days`;
+  return String(value);
+}
+function DraftConflicts({ review }) {
+  if (!review?.conflicts.length) return null;
+  return <div className="flh-foundation flh-draft-conflicts" data-testid="draft-conflicts">
+    {review.conflicts.map((conflict) => <div key={conflict.field} className="flh-draft-conflict">
+      <ConflictChoice
+        label={conflict.label}
+        keepLabel="Keep this one"
+        skipLabel="Decide later"
+        options={conflict.options.map((option) => ({
+          key: option.key,
+          source: <EvidenceBadge source={CONFLICT_SOURCE_LABELS[option.source]} date={option.source === 'pasted_text' ? review.capturedAt : review.lookedUpAt} />,
+          value: conflictValueText(conflict.field, option.value, review.rental),
+        }))}
+        onKeep={(key) => { const option = conflict.options.find((item) => item.key === key); if (option) review.onKeep(conflict.field, option.value); }}
+        onSkip={() => review.onLater(conflict.field)}
+        lead={conflict.state === 'kept'
+          ? `These say different things. Your value, ${conflictValueText(conflict.field, conflict.current, review.rental)}, stays until you choose.`
+          : 'These say different things. Choose one to keep, or decide later. Until then it stays Unknown.'}
+      />
+    </div>)}
+  </div>;
+}
+
 function HomeFactReview({ review }) {
   if (!review || (!review.suggestions.length && !review.disagreements?.length)) return null;
   const { suggestions, decisions, isSelected, onToggle, onAddSelected, onUndo, isCollaborative, alsoAnswers = () => [], disagreements = [] } = review;
@@ -672,7 +709,7 @@ function FoundHomePhoto({ src, photo }) {
 // recovery included) and needs nothing but an address: no paste, no Home
 // Facts review, no Match answers, no notes, no photo. When the lookup found
 // nothing, the same card asks only for the address.
-function ImportFoundCard({ form, set, importResult, lookupResult = null, importPhase, importErrorMsg, priorities, vocabulary, saving, saveErrorMsg, onAdd, factReview, deferredAnswers = [], paste, photo, notice = null }) {
+function ImportFoundCard({ form, set, importResult, lookupResult = null, importPhase, importErrorMsg, priorities, vocabulary, saving, saveErrorMsg, onAdd, factReview, deferredAnswers = [], paste, photo, notice = null, conflictReview = null }) {
   const found = importPhase === 'success' && !!importResult;
   const { line1, line2 } = splitAddressLines(form.address);
   // "Came with it" counts what the lookup returned; pasted text is reviewed below.
@@ -716,6 +753,7 @@ function ImportFoundCard({ form, set, importResult, lookupResult = null, importP
     {photo.error && <p className="hh-edit-error" role="alert">{photo.error}</p>}
     {saveErrorMsg && <div className="hh-edit-save-error" role="alert">{saveErrorMsg}</div>}
     {notice}
+    <DraftConflicts review={conflictReview} />
     <div className="flh-found-actions">
       <button type="button" className="hh-btn flh-found-add" onClick={onAdd} disabled={saving || !form.address.trim()}><Check size={17} aria-hidden="true" /> {saving ? 'Saving…' : 'Save Home'}</button>
       <p className="flh-found-status">Saves it to My Homes. Everything below is optional — now or later.</p>
@@ -911,6 +949,12 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // it back), network lookups made, and a cooldown after "busy".
   const lookupCache = useRef(new Map());
   const importApplied = useRef({});
+  // Package 5b: what pasted text itself stated (allowlisted), so a lookup that
+  // answers later sees the disagreement; and the values the buyer kept in a
+  // conflict (recorded as chose_in_conflict at save) or set aside for later.
+  const textOwnRef = useRef(null);
+  const [conflictChoices, setConflictChoices] = useState({});
+  const [conflictsLater, setConflictsLater] = useState([]);
   const networkLookups = useRef(0);
   const lookupInFlight = useRef(false);
   const cooldownUntil = useRef(0);
@@ -1115,7 +1159,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         // propertyEvidence.js): a field the import filled and that is still the
         // filled value was saved from the listing; a Home Fact the buyer chose to
         // use was confirmed from it. Every other changed field was entered.
-        const attributionActions = importAttributionActions(form, importApplied.current, usedFacts);
+        const attributionActions = importAttributionActions(form, importApplied.current, usedFacts, conflictChoices);
         const saved = await onSave({ ...form, ...coordinates, lotSize, photoUrl: finalPhotoUrl, attributionActions, ...(snapshotSource ? { listingImport: listingImportSnapshot(snapshotSource, undefined, { addedBy: userId || null, address: form.address }) } : {}) }, quickSave ? { landing: 'saved' } : undefined);
         if (quickSave && saved?.id) {
           setSavedHome(savedHomeSummary(form, { id: saved.id, photoUrl: finalPhotoUrl, photoFailed, searchType: priorities.searchType, listingStatus: providerResult?.listing?.status }));
@@ -1167,12 +1211,14 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   const detachListing = ({ clearValues = false, keepText = false } = {}) => {
     const stale = staleNow();
     if (stale.material) {
-      const material = { applied: importApplied.current, usedFacts, confirmedAnswers };
+      // A value kept in a conflict came from the listing too: it goes with it.
+      const material = { applied: { ...importApplied.current, ...conflictChoices }, usedFacts, confirmedAnswers };
       setForm((f) => {
         const held = heldListingMaterial(f, material);
         return clearListingMaterial(f, clearValues ? held : { fields: held.fields.filter((key) => COORDINATE_FIELDS.includes(key)), answers: [] });
       });
       importApplied.current = {};
+      setConflictChoices({}); setConflictsLater([]);
       setProviderResult(null); setImportResult(null); setLastLookupAddress(''); bindPasted('');
       if (!keepText) { setPasteText(''); setParseMsg(''); }
       setReviewedText(''); setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
@@ -1260,11 +1306,15 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     // Re-read Home Facts as if the ones used from earlier text were still Unknown.
     const facts = resuggestHomeFacts(pasteText, form, usedFacts);
     const result = resolveImport(findings, facts.home);
-    const canonicalAdditions = Object.keys(result.fieldPatch);
-    const merged = mergeImportFields(facts.home, result.fieldPatch);
+    // Package 5b: only the frozen allowlist fills, and a field the property
+    // lookup states differently fills from neither (an untouched import value
+    // goes back to Unknown); both are shown below with nothing preselected.
+    const pasted = applyPastedFields(facts.home, findings, { applied: importApplied.current, recordFields: providerResult?.fields || null });
+    const merged = pasted.form;
     // What this paste wrote (basics), so a lookup for another property can take it back.
     const pastedFields = appliedImportFields(facts.home, merged);
-    importApplied.current = { ...importApplied.current, ...pastedFields };
+    const canonicalAdditions = Object.keys(pastedFields).filter((field) => !pasted.cleared.includes(field));
+    importApplied.current = nextAppliedFields(importApplied.current, facts.home, merged, pasted.cleared);
     // The property this text is read for: the draft's, or (pasted before
     // there was an address) whatever address it brings. #224 review: an
     // address only its listing link names counts too, and a partial address
@@ -1308,7 +1358,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     // stored, for the address it was checked against; never the text, and it
     // applies nothing (Match is unchanged).
     const extraction = extractListingEvidence(pasteText, { capturedAt: new Date().toISOString(), searchType: priorities.searchType });
-    setImportResult(combineImportResults(providerResult, { ...result, fields: result.fieldPatch, suggestions, descriptionFeatures: listingTextEvidence(pasteText), source: 'raw-text', extraction }));
+    const textApplied = Object.fromEntries(Object.entries(allowlistedPatch(result.fieldPatch, 'text')).filter(([field]) => !pasted.conflicts.includes(field)));
+    setImportResult(combineImportResults(providerResult, { ...result, fields: textApplied, sourceFields: { text: pasted.own }, suggestions, descriptionFeatures: listingTextEvidence(pasteText), source: 'raw-text', extraction }));
     setEditDetailsOpen(true);
     const found = canonicalAdditions.length + answers.length + facts.suggestions.length;
     setImportPhase(providerResult ? 'success' : found > 0 ? 'text-success' : importPhase === 'error' ? 'error' : 'empty');
@@ -1385,6 +1436,22 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     alsoAnswers: (fact) => (isFactSelected(fact) ? personalSuggestionsAnsweredBy(fact, openPersonal, form).map((item) => criterionDisplayLabel(item.categoryKey, item.label)) : []),
     disagreements: reviewedText ? homeFactDisagreements(reviewedText, form) : [],
   };
+  // Package 5b: where the property lookup and pasted text disagree. Read from
+  // what each source stated, so the result is the same in either order.
+  textOwnRef.current = importResult?.sourceFields?.text || null;
+  const conflictReview = {
+    conflicts: draftConflicts({ recordFields: allowlistedPatch(providerResult?.fields || {}, 'record'), textFields: textOwnRef.current || {}, form, chosen: conflictChoices })
+      .filter((conflict) => conflict.state !== 'chosen' && !conflictsLater.includes(conflict.field)),
+    capturedAt: importResult?.extraction?.capturedAt || null,
+    lookedUpAt: providerResult?.lookedUpAt || null,
+    rental: searchIntentCapabilities(priorities.searchType).showsRentalFacts,
+    onKeep: (field, value) => {
+      setForm((f) => ({ ...f, [field]: value }));
+      setConflictChoices((chosen) => ({ ...chosen, [field]: value }));
+      const next = { ...importApplied.current }; delete next[field]; importApplied.current = next;
+    },
+    onLater: (field) => setConflictsLater((later) => (later.includes(field) ? later : [...later, field])),
+  };
   // Add Home's found card defers personal Match answers to the buyer's own Match
   // view after saving (rebuilt there from the saved snapshot, savedListingAnswers):
   // the ones no Home Fact settles and no checked shared fact would answer.
@@ -1428,7 +1495,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   const startFresh = (fromAddress, { keep = false } = {}) => {
     // No earlier answer may land on the new draft.
     lookupSeq.current += 1;
-    const carry = keep ? carryOverDraft(form, { applied: importApplied.current, usedFacts, confirmedAnswers, apartment: vocabulary.apartment }) : null;
+    const carry = keep ? carryOverDraft(form, { applied: { ...importApplied.current, ...conflictChoices }, usedFacts, confirmedAnswers, apartment: vocabulary.apartment }) : null;
     const keepPhoto = keep && !!photoFile;
     if (!keepPhoto) {
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
@@ -1441,6 +1508,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
     setLastLookupAddress(''); setEditDetailsOpen(false); bindPasted(''); setLinkFor(null);
     importApplied.current = {};
+    setConflictChoices({}); setConflictsLater([]);
     if (carry) setForm(carry.draft);
     else setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
     const { line1 } = splitAddressLines(fromAddress);
@@ -1460,9 +1528,9 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     const lookupFields = providerResult?.fields || {};
     setForm((f) => {
       const cleared = removeCarriedValues(f, carried.kept);
-      const merged = mergeImportFields(cleared, lookupFields);
-      importApplied.current = { ...importApplied.current, ...appliedImportFields(cleared, merged) };
-      return merged;
+      const applied = applyRecordFields(cleared, lookupFields, { applied: importApplied.current, textFields: textOwnRef.current });
+      importApplied.current = nextAppliedFields(importApplied.current, cleared, applied.form, applied.cleared);
+      return applied.form;
     });
     if (carried.photoStaged && photoFile) {
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
@@ -1561,7 +1629,8 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       return;
     }
 
-    const lookup = { fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, partial: data.partial || null, searchedAddress: address };
+    // lookedUpAt: when this answer arrived, shown beside its values (Package 5b).
+    const lookup = { lookedUpAt: new Date().toISOString(), fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, partial: data.partial || null, searchedAddress: address };
     setProviderResult(lookup);
     // Listing text pasted for this same draft before the answer came stays
     // beside it on the snapshot, exactly as a paste after a lookup does.
@@ -1571,9 +1640,11 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setForm((f) => {
       // The last word on the draft as it really is now: never another property's.
       if (awaited && !isSameProperty(f.address, address)) return f;
-      const merged = mergeImportFields(f, data.fields || {});
-      importApplied.current = { ...importApplied.current, ...appliedImportFields(f, merged) };
-      return merged;
+      // Package 5b: the frozen allowlist, and a field pasted text states
+      // differently fills from neither (shown as a conflict below).
+      const applied = applyRecordFields(f, data.fields || {}, { applied: importApplied.current, textFields: textOwnRef.current });
+      importApplied.current = nextAppliedFields(importApplied.current, f, applied.form, applied.cleared);
+      return applied.form;
     });
   };
 
@@ -1693,7 +1764,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     showPhotoUrlInput={showPhotoUrlInput} setShowPhotoUrlInput={setShowPhotoUrlInput} setCheckItem={setCheckItem}
     saving={saving} submit={submit} saveErrorMsg={saveErrorMsg} onClose={onClose} dialogRef={dialogRef}
     titleRef={titleRef} importResult={importResult} presentation={presentation} matchPerspectives={matchPerspectives}
-    answerReview={answerReview} factReview={factReview} notice={staleNotice}
+    answerReview={answerReview} factReview={factReview} notice={staleNotice} conflictReview={conflictReview}
   />;
 
   if (savedHome) return <SavedHomeView summary={savedHome} vocabulary={vocabulary} isCollaborative={isCollaborative} dialogRef={dialogRef}
@@ -1739,7 +1810,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       {pendingSwitch && <SwitchPropertyConfirm pending={pendingSwitch} vocabulary={vocabulary} onBringAlong={() => confirmSwitch({ keep: true })} onStartFresh={() => confirmSwitch()} onKeep={keepCurrentProperty} />}
       {!pendingSwitch && switchNote && importPhase !== 'loading' && <p className="flh-switch-note" role="status">{switchNote}</p>}
       {!pendingSwitch && carried && importPhase !== 'loading' && <CarriedNotice carried={carried} form={form} photoStaged={!!photoFile} lookupFields={providerResult?.fields} vocabulary={vocabulary} onRemove={removeCarried} />}
-      {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} notice={staleNotice} />}
+      {quickAdd && <ImportFoundCard form={form} set={set} importResult={importResult} lookupResult={providerResult} importPhase={importPhase} importErrorMsg={importErrorMsg} priorities={priorities} vocabulary={vocabulary} saving={saving} saveErrorMsg={saveErrorMsg} onAdd={addImportedHome} factReview={factReview} conflictReview={conflictReview} deferredAnswers={deferredAnswers} paste={{ text: pasteText, setText: setPasteText, onRun: runAutofill, message: parseMsg }} photo={foundPhoto} notice={staleNotice} />}
       {isNativeApp() && !quickAdd && <aside className="flh-share-callout" aria-label="Add from the Share Sheet"><Share size={18} aria-hidden="true" /><div><strong>Share from a listing app</strong><p>Tap Share → Feels Like Home. Not listed? Copy the link and paste it above.</p></div></aside>}
       {!quickAdd && <details className="hh-details hh-manual-fallback">
         {nativeIntake

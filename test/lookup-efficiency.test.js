@@ -200,7 +200,7 @@ test('Add Home: duplicates and the session cache come before any request; failur
   assert.match(lookup, /\} finally \{[^}]*if \(seq === lookupSeq\.current\) lookupInFlight\.current = false;\s*\}/);
   // A lookup never decides property isolation itself (handleFind does, before it).
   assert.match(lookup, /setForm\(\(f\) => \(\{ \.\.\.f, address, \.\.\.\(opts\.listingUrl !== undefined/);
-  assert.match(lookup, /importApplied\.current = \{ \.\.\.importApplied\.current, \.\.\.appliedImportFields\(f, merged\) \};/);
+  assert.match(lookup, /importApplied\.current = nextAppliedFields\(importApplied\.current, f, applied\.form, applied\.cleared\);/);
   assert.match(modal, /lookupAddress\(raw, \{ listingUrl: '' \}\);/, 'a plain address drops an earlier find’s link');
   // The manual path stays: every no-request safeguard ends on the address card.
   for (const reason of ['user_limit', 'session_limit', 'cooldown']) assert.match(modal, new RegExp(`${reason}: '[^']*Add (?:the address|this home by its address)`));
@@ -223,7 +223,7 @@ test('Add Home: every Find decides isolation first; a different property is a fr
   // Issue #162: no answer for an earlier request lands on the new draft, and
   // "Bring them along" keeps only what carryOverDraft says the buyer entered.
   assert.match(fresh, /lookupSeq\.current \+= 1;/);
-  assert.match(fresh, /const carry = keep \? carryOverDraft\(form, \{ applied: importApplied\.current, usedFacts, confirmedAnswers, apartment: vocabulary\.apartment \}\) : null;/);
+  assert.match(fresh, /const carry = keep \? carryOverDraft\(form, \{ applied: \{ \.\.\.importApplied\.current, \.\.\.conflictChoices \}, usedFacts, confirmedAnswers, apartment: vocabulary\.apartment \}\) : null;/);
   assert.match(fresh, /if \(carry\) setForm\(carry\.draft\);/);
   for (const reset of ['setPhotoFile(null)', 'setPhotoPreviewUrl(null)', "setPasteText('')", 'setAnswerSuggestions([])', 'setAnswerDecisions({})', 'setConfirmedAnswers({})',
     'setFactSuggestions([])', 'setFactDecisions({})', 'setUsedFacts({})', 'setAcceptedSuggestionIds([])', "setReviewedText('')", 'setImportResult(null)',

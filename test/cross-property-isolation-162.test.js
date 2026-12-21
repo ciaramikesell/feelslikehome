@@ -233,7 +233,8 @@ test('HomeModal: a lookup answer lands only on the draft it was asked for', () =
   assert.match(lookup, /if \(stillCurrent\(\)\) lookupFailed\(body\.reason\); else dropAnswer\(\);/);
   assert.match(lookup, /if \(stillCurrent\(\)\) lookupFailed\('unavailable'\); else dropAnswer\(\);/);
   // The merge itself re-checks the draft as it really is.
-  assert.match(lookup, /if \(awaited && !isSameProperty\(f\.address, address\)\) return f;\s*const merged = mergeImportFields\(f, data\.fields \|\| \{\}\);/);
+  // Package 5b: through the frozen allowlist and the visible-conflict rule.
+  assert.match(lookup, /if \(awaited && !isSameProperty\(f\.address, address\)\) return f;[\s\S]{0,200}const applied = applyRecordFields\(f, data\.fields \|\| \{\}, \{ applied: importApplied\.current, textFields: textOwnRef\.current \}\);/);
   // A dropped answer never leaves "Finding…" up.
   assert.match(lookup, /const dropAnswer = \(\) => \{ if \(mounted\.current && seq === lookupSeq\.current\) setImportPhase\(\(phase\) => \(phase === 'loading' \? 'empty' : phase\)\); \};/);
   // Text pasted for this draft while the lookup ran stays on the snapshot.

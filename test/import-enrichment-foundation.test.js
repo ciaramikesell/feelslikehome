@@ -116,7 +116,8 @@ test('HomeModal models successful raw text separately from provider errors and u
   assert.match(modal, /const found = canonicalAdditions\.length \+ answers\.length \+ facts\.suggestions\.length;/);
   assert.match(modal, /setImportPhase\(providerResult \? 'success' : found > 0 \? 'text-success' : importPhase === 'error' \? 'error' : 'empty'\)/);
   assert.doesNotMatch(modal, /setImportPhase\('error'\);\s*\/\/ reveal the reviewable manual form/);
-  assert.match(modal, /mergeImportFields\(facts\.home, result\.fieldPatch\)/);
-  assert.match(modal, /mergeImportFields\(f, data\.fields \|\| \{\}\)/);
+  // Package 5b: the shared merge (mergeImportFields) behind the frozen allowlist (evidenceConflicts.js).
+  assert.match(modal, /applyPastedFields\(facts\.home, findings, \{ applied: importApplied\.current, recordFields: providerResult\?\.fields \|\| null \}\)/);
+  assert.match(modal, /applyRecordFields\(f, data\.fields \|\| \{\}, \{ applied: importApplied\.current, textFields: textOwnRef\.current \}\)/);
   assert.match(modal, /workspaceReady = !isNewHome/);
 });

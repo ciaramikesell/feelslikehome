@@ -274,7 +274,10 @@ function makeCapture({ source, capturedAt, addedAt, addedBy, address, statedAddr
     ...(extractionVersion ? { extractionVersion } : {}),
     ...extra,
   };
-  capture.id = `cap_${hash(`${capture.source}|${capture.capturedAt}|${addressKey || ''}|${capture.addedBy || ''}`)}`;
+  // A legacy snapshot is read as up to two captures (its pasted text and its
+  // property record) with the same source and date: the origin keeps them apart
+  // (Package 5b), so the record's items are never filed under the text.
+  capture.id = `cap_${hash(`${capture.source}|${capture.capturedAt}|${addressKey || ''}|${capture.addedBy || ''}${capture.legacyOrigin ? `|${capture.legacyOrigin}` : ''}`)}`;
   return capture;
 }
 
@@ -367,8 +370,9 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
   // draft's or the home's) never overrides it; a contradiction is refused.
   // A legacy snapshot is only read, never refused (it was saved on this home).
   const providerAddress = isRentCastResult(result) && result.source !== 'pasted_text' ? (result.searchedAddress || null) : null;
-  const providerReturned = providerAddress ? (fields.address || null) : null;
-  const textAddress = text ? (fields.address || null) : null;
+  const own = !legacy && result.sourceFields && typeof result.sourceFields === 'object' ? result.sourceFields : {};
+  const providerReturned = providerAddress ? (own.record?.address || fields.address || null) : null;
+  const textAddress = text ? (fields.address || own.text?.address || null) : (own.text?.address || null);
   if (!legacy) {
     if ([providerAddress, providerReturned, textAddress].some((stated) => addressesContradict(address, stated))) throw new EvidenceIdentityError();
     if (addressesContradict(providerAddress, providerReturned)) throw new EvidenceIdentityError();
@@ -380,7 +384,12 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
     ? captureFromExtraction(result.extraction, { addedBy, addedAt: at, address: address || textAddress })
     : null;
 
-  const textFields = Object.entries(fields).filter(([key]) => text || pastedFieldSet.has(key));
+  // Package 5b: each source's own statements, kept apart, so a disagreement
+  // survives into the evidence instead of one source silently winning.
+  const sourceFields = Object.keys(own).length ? own : null;
+  const ownText = sourceFields?.text && typeof sourceFields.text === 'object' ? sourceFields.text : null;
+  const ownRecord = sourceFields?.record && typeof sourceFields.record === 'object' ? sourceFields.record : null;
+  const textFields = ownText ? Object.entries(ownText) : Object.entries(fields).filter(([key]) => text || pastedFieldSet.has(key));
   const textFacts = [
     ...(result.pastedFacts || []).map((item) => ({ ...item, used: true })),
     ...(result.offeredFacts || []).map((item) => ({ ...item, used: false })),
@@ -399,7 +408,7 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
   }
 
   if (isRentCastResult(result) && result.source !== 'pasted_text') {
-    const providerFields = Object.entries(fields).filter(([key]) => !pastedFieldSet.has(key) && !pastedFactFields.has(key));
+    const providerFields = ownRecord ? Object.entries(ownRecord) : Object.entries(fields).filter(([key]) => !pastedFieldSet.has(key) && !pastedFactFields.has(key));
     const facts = (result.listingFacts || []).filter((item) => item && item.key);
     const features = (result.descriptionFeatures || []).filter((item) => item && item.sourceType !== 'listing_text');
     if (providerFields.length || facts.length || features.length || result.listing) {

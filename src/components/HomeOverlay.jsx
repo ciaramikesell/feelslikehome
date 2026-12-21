@@ -7,7 +7,7 @@ import HomeFacts from '@/components/HomeFacts';
 import MatchFactEditors from '@/components/MatchFactEditors';
 import { parsePhotoUrl } from '@/lib/photoFraming';
 import MatchCriteria, { FACT_LINKS, criterionName } from '@/components/MatchCriteria';
-import { recordListingAnswers, savedListingAnswers } from '@/lib/listingTextAnswers';
+import { recordListingAnswers, recordPresenceAnswers, savedListingAnswers } from '@/lib/listingTextAnswers';
 import TourFeedback from '@/components/TourFeedback';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import RealtorContributions from '@/components/RealtorContributions';
@@ -32,7 +32,7 @@ import { useHomeAutosave } from '@/lib/useHomeAutosave';
 import { applyPostTourVerdict, archiveHome, restoreHome, toggleFavorite } from '@/lib/lifecycle';
 import { createClient } from '@/lib/supabase/client';
 import {
-  SHARED_NOTE_FIELDS, SHARED_NOTES_CONFLICT, claimMatchReveal, saveHomePersonalAndShared, saveHomePersonalState, saveHomeSharedFields, sharedFieldChanges,
+  SHARED_FACT_CHANGED, SHARED_NOTE_FIELDS, SHARED_NOTES_CONFLICT, claimMatchReveal, saveHomePersonalAndShared, saveHomePersonalState, saveHomeSharedFields, sharedFieldChanges,
 } from '@/lib/supabase/collaboration';
 import { noteEntries } from '@/lib/homeDisplay';
 import { refreshMyHomes } from '@/app/(app)/homes/actions';
@@ -173,7 +173,23 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
       await refreshMyHomes().catch(() => {});
     } finally { setBusy(serverHome.id, false); }
   }, [autosave.settle, applyLocal, serverHome.id, setBusy]);
-  const editor = useMemo(() => ({ saveShared: autosave.saveShared, savePhotoFrame, registerDraft: autosave.registerDraft, failed: autosave.failed, settle: autosave.settle }), [autosave.saveShared, savePhotoFrame, autosave.registerDraft, autosave.failed, autosave.settle]);
+  // Package 5b: a member's choice between sources, or their confirmation of an
+  // offered fact. Written at once (not queued), with its recorded action, and
+  // only if the facts they saw are still what is saved (`unchanged`); otherwise
+  // SharedFactChangedError, and the open home takes the newer values.
+  const chooseShared = useCallback(async (patch, { actions = {}, unchanged = null } = {}) => {
+    if (!(await autosave.settle())) throw new Error('Finish pending changes first.');
+    setBusy(serverHome.id, true);
+    try {
+      const saved = await saveHomeSharedFields(createClient(), serverHome.id, patch, { userId, actions, unchanged });
+      applyLocal({ ...patch, ...(saved?.listing_import ? { listingImport: saved.listing_import } : {}) });
+      refreshMyHomes().catch(() => {});
+    } catch (error) {
+      if (error?.code === SHARED_FACT_CHANGED && error.current) applyLocal(error.current);
+      throw error;
+    } finally { setBusy(serverHome.id, false); }
+  }, [autosave.settle, applyLocal, serverHome.id, setBusy, userId]);
+  const editor = useMemo(() => ({ saveShared: autosave.saveShared, chooseShared, savePhotoFrame, registerDraft: autosave.registerDraft, failed: autosave.failed, settle: autosave.settle }), [autosave.saveShared, chooseShared, savePhotoFrame, autosave.registerDraft, autosave.failed, autosave.settle]);
 
   // Match Reveal (docs/match-reveal.md). The baseline is this buyer's
   // completeness on the persisted home as read from the server — on open and on
@@ -242,7 +258,10 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
   // from the saved snapshot for THIS buyer's own unanswered criteria. Never written.
   // Pasted listing text speaks first; a county record (phase 3) only adds criteria it doesn't cover.
   const pastedAnswers = savedListingAnswers(home.listingImport, priorities, home.checks);
-  const listingAnswers = [...pastedAnswers, ...recordListingAnswers(home.listingImport, priorities, home.checks).filter((item) => !pastedAnswers.some((pasted) => pasted.key === item.key))];
+  // Package 5b: the property record's answers are read only for this home's
+  // property, and garage presence / first-floor primary join them (per member).
+  const recordAnswers = [...recordListingAnswers(home.listingImport, priorities, home.checks, { address: home.address }), ...recordPresenceAnswers(home, priorities, home.checks)];
+  const listingAnswers = [...pastedAnswers, ...recordAnswers.filter((item) => !pastedAnswers.some((pasted) => pasted.key === item.key))];
 
   // Any change that may touch both shared facts and this buyer's own state
   // (a post-tour verdict appends a shared note; archiving is personal).
