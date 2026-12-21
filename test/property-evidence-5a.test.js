@@ -142,9 +142,16 @@ test('a stale or absent incoming snapshot never replaces what is stored; a newer
 });
 
 test('evidence for another property is refused; an oversized result is refused, never trimmed', () => {
-  const entry = ev.captureFromExtraction(extraction(), { address: OTHER });
+  // A supplied address never overrides the text's own identity: refused at creation.
+  assert.throws(() => ev.captureFromExtraction(extraction(), { address: OTHER }), ev.EvidenceIdentityError);
+  // Evidence made for another property is refused when appended to this home.
+  const entry = ev.captureFromExtraction({ ...extraction(), address: { status: 'none', value: null, candidates: [] } }, { address: OTHER });
   assert.throws(() => ev.appendCapture(null, entry, { homeAddress: ADDRESS }), ev.EvidenceIdentityError);
-  const noKey = ev.captureFromExtraction(extraction(), { address: 'somewhere vague' });
+  // A vague supplied address takes the text's own full identity, never the reverse.
+  assert.equal(ev.captureFromExtraction(extraction(), { address: 'somewhere vague' }).capture.addressKey, ev.captureFromExtraction(extraction(), { address: ADDRESS }).capture.addressKey);
+  // With no strict identity anywhere, a saved home never accepts the capture.
+  const noKey = ev.captureFromExtraction({ ...extraction(), address: { status: 'none', value: null, candidates: [] } }, { address: 'somewhere vague' });
+  assert.equal(noKey.capture.addressKey, null);
   assert.throws(() => ev.appendCapture(null, noKey, { homeAddress: ADDRESS }), ev.EvidenceIdentityError);
   const huge = ev.captureFromExtraction({ source: 'pasted_text', capturedAt: 'big', facts: Array.from({ length: 2500 }, (_, i) => ({ concept: `c${i}`, value: `v${i}`, kind: 'reported_fact', matchUse: 'after_confirmation', evidence: 'x'.repeat(200) })), claims: [], conflicts: [] }, { address: ADDRESS });
   const before = { fields: { beds: '4' } };
@@ -229,7 +236,7 @@ test('5a stays inside its scope: no migration, no RentCast or Match change, save
   assert.doesNotMatch(evidence, /fetch\(|supabase|computeMatch|home_member_state|checks\[/);
   const collaboration = read('src/lib/supabase/collaboration.js');
   const update = collaboration.match(/async function updateSharedHomeGuarded\([\s\S]*?\n\}/)[0];
-  assert.match(update, /mergeListingImport\(stored, home\.listingImport \|\| null\)/);
+  assert.match(update, /mergeListingImport\(stored, home\.listingImport \|\| null, \{ address: home\.address \?\? current\.address \}\)/);
   assert.doesNotMatch(update, /listing_import: home\.listingImport/);
   const save = collaboration.match(/export async function saveHomePersonalAndShared\([\s\S]*?\n\}/)[0];
   assert.match(save, /listing_import: _snapshot, \.\.\.sharedFacts/);

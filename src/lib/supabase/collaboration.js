@@ -13,7 +13,7 @@ import { deriveSharedFactPriorityAwareness } from '@/lib/sharedFactPriorityAware
 import { hasOutstandingWantToTour } from '@/lib/lifecycle';
 import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 import { RECORD_COLUMNS, recordFromRow } from '@/lib/clientRecords';
-import { ATTRIBUTED_FIELDS, appendCapture, attributedChanges, mergeListingImport, recordAttribution } from '@/lib/propertyEvidence';
+import { ATTRIBUTED_FIELDS, appendCapture, assertEvidenceFits, assertSnapshotIdentity, attributedChanges, mergeListingImport, recordAttribution } from '@/lib/propertyEvidence';
 
 // Application allowlists for the shared records. Personal legacy columns are
 // intentionally absent so a later column-privilege cutover cannot change the
@@ -648,6 +648,11 @@ export async function saveHomePersonalAndShared(supabase, home, userId, searchId
   // "entered" for what it changes, so an action left on an object by an earlier
   // save can never relabel a later change (5b passes confirmations explicitly).
   const actions = homeId ? {} : (home.attributionActions || {});
+  // A new home's snapshot is checked before anything is written: every capture
+  // must be about the address being saved, and the whole snapshot must fit.
+  // Either refusal throws here, so no row is created (propertyEvidence.js).
+  const newListingImport = homeId ? null
+    : assertEvidenceFits(recordAttribution(assertSnapshotIdentity(home.listingImport || null, home.address), attributedChanges({}, home), { userId, actions }));
   // Only an optional (non-Match) column may be dropped, and only when the
   // database says it doesn't exist yet. The write failed as a whole, so
   // nothing was half-saved before this retry.
@@ -662,9 +667,8 @@ export async function saveHomePersonalAndShared(supabase, home, userId, searchId
     } else {
       // A new home: its snapshot (with the import's evidence) is written once,
       // here, with the author of every fact the saver supplied (propertyEvidence.js).
-      const listingImport = recordAttribution(home.listingImport || null, attributedChanges({}, home), { userId, actions });
       ({ data: savedShared, error: sharedError } = await supabase.from('homes')
-        .insert(Object.fromEntries(Object.entries({ ...sharedRow, listing_import: listingImport }).filter(keep)))
+        .insert(Object.fromEntries(Object.entries({ ...sharedRow, listing_import: newListingImport }).filter(keep)))
         .select(columns).single());
     }
     const column = missingOptionalColumn(sharedError);
@@ -744,7 +748,7 @@ export async function saveHomeSharedFields(supabase, homeId, patch, { expected =
       const before = homeValuesFromColumns(current, attributed);
       const changes = attributedChanges(before, Object.fromEntries(attributed.map((field) => [field, patch[field]])));
       const listingImport = recordAttribution(current.listing_import ?? null, changes, { userId, actions });
-      if (JSON.stringify(listingImport ?? null) !== JSON.stringify(current.listing_import ?? null)) write.listing_import = listingImport;
+      if (JSON.stringify(listingImport ?? null) !== JSON.stringify(current.listing_import ?? null)) write.listing_import = assertEvidenceFits(listingImport);
     }
     // When the snapshot changed, it comes back too, so the open home shows the
     // recorded author without a reload.
@@ -795,8 +799,17 @@ async function updateSharedHomeGuarded(supabase, homeId, home, facts, columns, {
     const { data: current, error: readError } = await supabase.from('homes').select(columns).eq('id', homeId).single();
     if (readError) return { data: null, error: readError };
     const stored = current.listing_import ?? null;
-    let listingImport = mergeListingImport(stored, home.listingImport || null);
-    listingImport = recordAttribution(listingImport, attributedChanges(rowToHomeWithOwner(current), home), { userId, actions });
+    let listingImport;
+    try {
+      // A newer snapshot must be about the address this save gives the home;
+      // stored evidence for an earlier address is kept (read per address,
+      // evidenceForAddress). The result must fit, or nothing is written.
+      listingImport = mergeListingImport(stored, home.listingImport || null, { address: home.address ?? current.address });
+      listingImport = recordAttribution(listingImport, attributedChanges(rowToHomeWithOwner(current), home), { userId, actions });
+      if (JSON.stringify(listingImport ?? null) !== JSON.stringify(stored)) assertEvidenceFits(listingImport);
+    } catch (refused) {
+      return { data: null, error: refused };
+    }
     const write = { ...facts };
     if (JSON.stringify(listingImport ?? null) !== JSON.stringify(stored)) write.listing_import = listingImport;
     const { data, error } = await supabase.from('homes').update(write).eq('id', homeId).eq('updated_at', current.updated_at).select(columns).maybeSingle();

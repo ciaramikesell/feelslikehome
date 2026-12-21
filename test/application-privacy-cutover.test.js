@@ -22,7 +22,7 @@ test('all owner and collaborator personal writes use home_member_state while sha
   // Shared facts go to homes (an UPDATE for an existing home, an INSERT for a new one).
   // (Package 5a: the update is guarded by updated_at; the insert carries the new home's snapshot.)
   assert.match(collaboration, /supabase\.from\('homes'\)\.update\(write\)\.eq\('id', homeId\)\.eq\('updated_at', current\.updated_at\)\.select\(columns\)/);
-  assert.match(collaboration, /\.insert\(Object\.fromEntries\(Object\.entries\(\{ \.\.\.sharedRow, listing_import: listingImport \}\)\.filter\(keep\)\)\)/);
+  assert.match(collaboration, /\.insert\(Object\.fromEntries\(Object\.entries\(\{ \.\.\.sharedRow, listing_import: newListingImport \}\)\.filter\(keep\)\)\)/);
   assert.match(collaboration, /await upsertPersonalState\(supabase, savedHome\.id, userId, personal\)/);
   assert.match(collaboration, /saveHomePersonalState[\s\S]*upsertPersonalState\(supabase, home\.id, userId, personal\)/);
   assert.doesNotMatch(collaboration, /isLegacyOwnerSave|isCollaborativeSearch/);

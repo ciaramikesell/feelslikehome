@@ -32,6 +32,8 @@ import { countListingDetails, groupListingFacts } from '@/lib/listingFacts';
 import { criterionResolution } from '@/lib/matchCriteria';
 import { homeFactContext } from '@/lib/homeFactCriteria';
 import { fieldProvenanceTag, hasImportSnapshot } from '@/lib/homeProvenance';
+import { extractListingEvidence } from '@/lib/extractListing';
+import { evidenceRefusalMessage } from '@/lib/propertyEvidence';
 import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
@@ -1125,7 +1127,11 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         // otherwise clicking Save again on this still-open modal would upsert
         // with no id and create a second, orphaned home.
         if (saveErr?.partialHomeId && !form.id) set('id', saveErr.partialHomeId);
-        setSaveErrorMsg("We couldn't save this home. Please try again — your changes here haven't been lost.");
+        // Our own evidence refusals (propertyEvidence.js) say what was refused;
+        // nothing was saved. Any other failure keeps the plain message.
+        const refusal = evidenceRefusalMessage(saveErr);
+        if (refusal) setSaveErrorMsg(refusal);
+        else setSaveErrorMsg("We couldn't save this home. Please try again — your changes here haven't been lost.");
         setSaving(false);
         return;
       }
@@ -1296,7 +1302,13 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setFactDecisions(Object.fromEntries(Object.keys(facts.used).map((id) => [id, 'used'])));
     // The evidence itself is listing material and is kept on the import snapshot,
     // beside (never instead of) a property lookup that already succeeded.
-    setImportResult(combineImportResults(providerResult, { ...result, fields: result.fieldPatch, suggestions, descriptionFeatures: listingTextEvidence(pasteText), source: 'raw-text' }));
+    // Package 5a: the same text read through the Extraction V2 contract is kept
+    // in memory with the import. At save, only its evidence (facts, claims,
+    // conflicts, status, provenance, quotes of at most 240 characters) is
+    // stored, for the address it was checked against; never the text, and it
+    // applies nothing (Match is unchanged).
+    const extraction = extractListingEvidence(pasteText, { capturedAt: new Date().toISOString(), searchType: priorities.searchType });
+    setImportResult(combineImportResults(providerResult, { ...result, fields: result.fieldPatch, suggestions, descriptionFeatures: listingTextEvidence(pasteText), source: 'raw-text', extraction }));
     setEditDetailsOpen(true);
     const found = canonicalAdditions.length + answers.length + facts.suggestions.length;
     setImportPhase(providerResult ? 'success' : found > 0 ? 'text-success' : importPhase === 'error' ? 'error' : 'empty');

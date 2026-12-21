@@ -67,13 +67,17 @@ export function hasImportSnapshot(importSnapshot) {
  */
 export function fieldProvenanceTag({ field, value, initialValue, snapshot, savedSnapshot = snapshot, viewerId = null }) {
   const base = fieldProvenance(value, snapshot, field);
-  if (!base) return null;
+  const record = attributionFor(savedSnapshot, field, value);
+  const author = record ? { tone: 'you', label: record.userId && record.userId === viewerId ? ATTRIBUTION_LABELS.you : ATTRIBUTION_LABELS.member } : null;
+  // No listing snapshot: a home added by hand (its listing_import may hold only
+  // recorded authors). It is never shown as imported: no "From listing", no
+  // legend. A recorded author is shown; otherwise, as before, nothing is claimed.
+  if (!base) return hasImportSnapshot(savedSnapshot) || hasImportSnapshot(snapshot) ? null : author;
   if (base === 'unknown') return { tone: 'unknown', label: PROVENANCE_LABELS.unknown };
   if (base === 'listing') return { tone: 'listing', label: PROVENANCE_LABELS.listing };
-  const record = attributionFor(savedSnapshot, field, value);
   const editedHere = !sameStored(value, initialValue);
   if (editedHere) return { tone: 'you', label: ATTRIBUTION_LABELS.you };
-  if (record) return { tone: 'you', label: record.userId && record.userId === viewerId ? ATTRIBUTION_LABELS.you : ATTRIBUTION_LABELS.member };
+  if (author) return author;
   return { tone: 'you', label: ATTRIBUTION_LABELS.manual };
 }
 

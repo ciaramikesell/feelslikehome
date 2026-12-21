@@ -384,6 +384,17 @@ Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (
 | `src/lib/homeProvenance.js`, `HomeModal.jsx`, `HomeOverlay.jsx` | `fieldProvenanceTag`; Edit Home shows "Added by you", "Added by a member" or "Entered manually" from records; "From listing" and Unknown unchanged |
 | Tests | `property-evidence-5a.test.js` (14), `property-evidence-5a-db.test.js` (5, real Postgres). Existing tests changed only where they pinned the old source text or compared the raw column; each still asserts its original intent (see the PR) |
 
+### 12.2 Package 5a review corrections
+
+| Review point | Correction |
+|---|---|
+| 1. Add Home paste must persist the full Extraction V2 evidence | `runAutofill` reads the pasted text with `extractListingEvidence` and keeps the reading **in memory** with the import (`combineImportResults` carries it beside a lookup). At save, `capturesFromImportResult` builds the text capture from it: reported facts, subjective claims, conflicts with their quotes, listing status with its quote, extraction version, capture time and author. What the buyer applied or used joins the same capture. Only quotes of at most 240 characters are stored; the text and the reading object are never stored. Nothing is applied: Match and `has_hoa` are unchanged |
+| 2. Property identity on every path | Each capture records `address` and `addressKey`. Identity follows #211's address match, so a ZIP against a city and state is the same property. **Creation:** text naming two properties, text naming another property than the supplied address, a lookup that searched another property, or a lookup whose returned address contradicts its search, all throw `EvidenceIdentityError`. A supplied address never overrides the evidence's own; a vague supplied address takes the text's full identity. **Insert:** `assertSnapshotIdentity` refuses a snapshot with any capture for another property, or an item or conflict pointing at a capture the snapshot doesn't hold. **Replacement and merge:** `mergeListingImport(stored, incoming, { address })` checks a newer snapshot against the address being saved. **Append:** strict key on both sides, and every item of the entry must belong to its capture. **Address change:** earlier captures stay on the home (never lost); `evidenceForAddress` reads only the captures that fit the current address. Later readers (5b+) use it |
+| 3. One 256 KB rule | `assertEvidenceFits` is called by the insert, the Edit Home update, the Home Facts autosave and the append. Each refuses the whole write, so the stored snapshot and the facts stay exactly as they were. Add / Edit Home shows `evidenceRefusalMessage` ("…so nothing was saved"); the autosave shows its usual failed state with Retry |
+| 4. Attribution-only snapshots | `fieldProvenanceTag` now shows a recorded author on a home added by hand ("Added by you" / "Added by a member"); with no record nothing is claimed, as before. It is never "From listing", never welcomed as an import, and the dev preview's `?added=` uses `hasImportSnapshot` |
+
+Regression tests: `property-evidence-5a-review.test.js` (5, pure) and `property-evidence-5a-review-db.test.js` (7, real Postgres, through `saveHomePersonalAndShared`, `saveHomeSharedFields` and `appendListingEvidence`). All 7 DB tests fail against the reviewed head `f2ae8f9`.
+
 Not in 5a: conflicts and confirm-only UI (5b), ordering and dismissals (5c), RentCast changes (5d). No Match, scorer, route, RentCast, SQL, flag or native change.
 
 **Effort:** 3–4 days for 5a–5c and 2–3 days for 5d, per delivery-sequence. These are estimates.
@@ -398,7 +409,7 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [x] **AC-E1 ✅:** a paste produces one capture whose items carry kind, strength, source, `capturedAt` and quote. The raw text is absent from the stored JSON (sentinel test).
 - [ ] **AC-E2:** the four kinds are mapped per §2.1. A test covers each prose rule's kind, and an item is never upgraded.
 - [x] **AC-E3 ✅:** evidence appended by A survives B saving an edit from an older copy. Two concurrent appends both land. *(5a DB tests: "a co-buyer saving an edit from an older copy…", "two evidence writes racing both land…"; removing the `updated_at` guard makes the race test fail.)*
-- [x] **AC-E4 ✅:** a capture for another `addressKey` is refused, and nothing is written. A realtor cannot append.
+- [x] **AC-E4 ✅:** a capture for another `addressKey` is refused, and nothing is written, on creation, insert, replacement, merge and append; mixed snapshots and address changes are covered (§12.2). A realtor cannot append.
 - [x] **AC-E5 ✅ (store; the visible message lands with the first UI caller):** nothing is dropped to fit: repeats merge, the 10-capture fixture stays under 128 KB, and the 256 KB path refuses visibly.
 - [x] **AC-E6 ✅:** every legacy snapshot fixture gives the same provenance as `main` unless attribution exists. A legacy snapshot is never lost or rewritten by an edit, and a newer import keeps its evidence *(5a DB test "a legacy snapshot is never lost…")*.
 
@@ -427,6 +438,6 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [ ] **AC-P4:** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
 
 **Release hygiene**
-- [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a: 2201 tests, 1809 pass, 0 fail, 392 skipped; with Postgres 2177 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
+- [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after review: 2213 tests, 1814 pass, 0 fail, 399 skipped; with Postgres 2189 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
 - [ ] **AC-H2:** browser QA with fixtures at 390 px and on desktop: paste → confirmations ordered by tier, a conflict choice, a historical listing, "Check property records", and two-member independence. Screenshots go in `docs/property-evidence-screenshots/`.
 - [ ] **AC-H3:** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this.

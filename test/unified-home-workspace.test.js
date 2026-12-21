@@ -21,5 +21,5 @@ test('listing provenance is immutable context separate from canonical fields', (
   assert.match(persistence, /listingImport: row\.listing_import/);
   assert.match(persistence, /listing_import: home\.listingImport/);
   // An edit never writes the snapshot from the editor's copy (Package 5a): only a newer import is merged in.
-  assert.match(persistence, /let listingImport = mergeListingImport\(stored, home\.listingImport \|\| null\);/);
+  assert.match(persistence, /listingImport = mergeListingImport\(stored, home\.listingImport \|\| null, \{ address: home\.address \?\? current\.address \}\);/);
 });

@@ -19,7 +19,7 @@
 //     helper recorded at the moment of the write. A value that merely equals a
 //     captured value says nothing about who entered it.
 
-import { propertyAddressKey } from './rentcast.js';
+import { propertyAddressKey, rentCastAddressMatch } from './rentcast.js';
 
 export const EVIDENCE_VERSION = 1;
 export const QUOTE_MAX = 240;
@@ -146,14 +146,72 @@ function makeItem({ concept, value, kind, matchUse, strength, quote: text, desti
   return item;
 }
 
+/* ------------------------------ identity --------------------------------- */
+// Every capture records the property it is about: the address as stated (for
+// a partial address with no strict identity) and its strict key (#211
+// propertyAddressKey). Evidence is only ever attached to, and read for, the
+// home whose address is that property.
+
+const ADDRESS_MAX = 200;
+const cleanAddress = (address) => {
+  const text = String(address ?? '').replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, ADDRESS_MAX) : null;
+};
+
+/**
+ * True when two addresses name different properties, by #211's address match
+ * (number, street, suffix, direction, unit, ZIP or city and state). Missing
+ * parts are not a contradiction: "100 Example Lane, Testville, MI" and
+ * "100 Example Ln, Testville, MI 48000" are the same property.
+ */
+export function addressesContradict(a, b) {
+  const left = cleanAddress(a);
+  const right = cleanAddress(b);
+  if (!left || !right) return false;
+  return rentCastAddressMatch(left, right) === 'mismatch';
+}
+
+// The same rule for two strict keys (number|name|suffix|directions|unit|place),
+// for captures saved with a key only: the street parts must agree, and the
+// place only when both give the same kind (two ZIPs, or two city|state pairs).
+function keysContradict(a, b) {
+  if (!a || !b || a === b) return false;
+  const left = a.split('|');
+  const right = b.split('|');
+  if (left.slice(0, 5).join('|') !== right.slice(0, 5).join('|')) return true;
+  const leftPlace = left.slice(5);
+  const rightPlace = right.slice(5);
+  return leftPlace.length === rightPlace.length && leftPlace.join('|') !== rightPlace.join('|');
+}
+
+// The address a capture is recorded under: the supplied one (the home or
+// draft it is for) unless the evidence names a fuller identity of the same
+// property. A contradiction never gets this far (it is refused first).
+function identityAddress(supplied, stated) {
+  const home = cleanAddress(supplied);
+  const own = cleanAddress(stated);
+  if (home && propertyAddressKey(home)) return home;
+  if (own && propertyAddressKey(own)) return own;
+  return home || own;
+}
+
+/** True when a stored capture names a property other than `address`. */
+export function captureContradictsAddress(capture, address) {
+  if (!capture || typeof capture !== 'object') return false;
+  if (capture.address) return addressesContradict(capture.address, address);
+  return keysContradict(capture.addressKey, propertyAddressKey(cleanAddress(address) || ''));
+}
+
 function makeCapture({ source, capturedAt, addedAt, addedBy, address, extractionVersion = null, extra = {} }) {
   const at = addedAt || new Date().toISOString();
-  const addressKey = address ? propertyAddressKey(address) : null;
+  const stated = cleanAddress(address);
+  const addressKey = stated ? propertyAddressKey(stated) : null;
   const capture = {
     source: CAPTURE_SOURCES.includes(source) ? source : 'pasted_text',
     capturedAt: capturedAt || at,
     addedAt: at,
     addedBy: addedBy || null,
+    address: stated,
     addressKey,
     ...(extractionVersion ? { extractionVersion } : {}),
     ...extra,
@@ -169,16 +227,23 @@ function makeCapture({ source, capturedAt, addedAt, addedBy, address, extraction
  */
 export function captureFromExtraction(extraction, { addedBy = null, addedAt = null, address = null } = {}) {
   if (!extraction || typeof extraction !== 'object') return null;
+  // The text's own identity is checked, never overridden: text naming more
+  // than one property, or another property than the home it is for, is refused.
+  const stated = extraction.address && typeof extraction.address === 'object' ? extraction.address : null;
+  if (stated?.status === 'conflict') throw new EvidenceIdentityError();
+  if (addressesContradict(address, stated?.value)) throw new EvidenceIdentityError();
+  const status = extraction.status && typeof extraction.status === 'object' ? extraction.status : null;
   const capture = makeCapture({
     source: extraction.source || 'pasted_text',
     capturedAt: extraction.capturedAt,
     addedAt,
     addedBy,
-    address: address || extraction.address?.value || null,
+    address: identityAddress(address, stated?.value),
     extractionVersion: extraction.version || null,
     extra: {
-      ...(extraction.status ? { listingStatus: { value: extraction.status.value ?? null, capturedAt: extraction.status.capturedAt ?? extraction.capturedAt ?? null } } : {}),
+      ...(status ? { listingStatus: { value: status.value ?? null, capturedAt: status.capturedAt ?? extraction.capturedAt ?? null, quote: quote(Array.isArray(status.evidence) ? status.evidence[0] : status.evidence) } } : {}),
       ...(extraction.setAside && Object.keys(extraction.setAside).length ? { setAside: { ...extraction.setAside } } : {}),
+      ...(extraction.portalEstimateMentioned ? { portalEstimateMentioned: true } : {}),
     },
   });
   const items = [
@@ -202,10 +267,10 @@ export function captureFromExtraction(extraction, { addedBy = null, addedAt = nu
       quote: claim.evidence || claim.text,
     }, capture)),
   ].filter(Boolean);
-  const conflicts = (extraction.conflicts || []).map((conflict) => ({
+  const conflicts = (extraction.conflicts || []).filter((conflict) => conflict?.concept).map((conflict) => ({
     concept: conflict.concept,
     values: [],
-    quotes: (conflict.evidence || []).map(quote).filter(Boolean),
+    quotes: [...new Set((Array.isArray(conflict.evidence) ? conflict.evidence : [conflict.evidence]).map(quote).filter(Boolean))],
     captureIds: [capture.id],
   }));
   return { capture, items, conflicts };
@@ -241,6 +306,22 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
   const pastedFactFields = new Set((result.pastedFacts || []).map((item) => item?.field));
   const text = !isRentCastResult(result) || result.source === 'pasted_text';
   const sourceOf = (base) => (legacy ? 'legacy_snapshot' : base);
+  // Identity: what the import says it is about. A supplied address (the
+  // draft's or the home's) never overrides it; a contradiction is refused.
+  // A legacy snapshot is only read, never refused (it was saved on this home).
+  const providerAddress = isRentCastResult(result) && result.source !== 'pasted_text' ? (result.searchedAddress || null) : null;
+  const providerReturned = providerAddress ? (fields.address || null) : null;
+  const textAddress = text ? (fields.address || null) : null;
+  if (!legacy) {
+    if ([providerAddress, providerReturned, textAddress].some((stated) => addressesContradict(address, stated))) throw new EvidenceIdentityError();
+    if (addressesContradict(providerAddress, providerReturned)) throw new EvidenceIdentityError();
+  }
+  // Pasted text read through the Extraction V2 contract (Add Home keeps the
+  // reading beside the import): its facts, claims, conflicts, status and
+  // quotes form the text capture, and what the buyer applied or used joins it.
+  const extracted = !legacy && result.extraction && typeof result.extraction === 'object'
+    ? captureFromExtraction(result.extraction, { addedBy, addedAt: at, address: address || textAddress })
+    : null;
 
   const textFields = Object.entries(fields).filter(([key]) => text || pastedFieldSet.has(key));
   const textFacts = [
@@ -249,14 +330,15 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
   ].filter((item) => item && item.field);
   const textFeatures = (result.descriptionFeatures || []).filter((item) => item && (text || item.sourceType === 'listing_text'));
 
-  if (textFields.length || textFacts.length || textFeatures.length) {
-    const capture = makeCapture({ source: sourceOf('pasted_text'), capturedAt: at, addedAt: at, addedBy, address, extra: legacy ? { legacyOrigin: 'pasted_text' } : {} });
+  if (extracted || textFields.length || textFacts.length || textFeatures.length) {
+    const capture = extracted?.capture || makeCapture({ source: sourceOf('pasted_text'), capturedAt: at, addedAt: at, addedBy, address: identityAddress(address, legacy ? (result.searchedAddress || fields.address) : textAddress), extra: legacy ? { legacyOrigin: 'pasted_text' } : {} });
     const items = [
+      ...(extracted?.items || []),
       ...textFields.filter(([key]) => !pastedFactFields.has(key)).map(([concept, value]) => makeItem({ concept, value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.APPLIED, strength: EVIDENCE_STRENGTH.EXPLICIT, quote: null }, capture)),
       ...textFacts.map((item) => makeItem({ concept: item.field, value: item.value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.AFTER_CONFIRMATION, strength: EVIDENCE_STRENGTH.EXPLICIT, quote: item.evidence, destination: { scope: 'shared', field: item.field } }, capture)),
       ...textFeatures.map((item) => makeItem({ concept: item.concept || item.key || item.id, value: item.stated ?? item.value ?? true, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.AFTER_CONFIRMATION, strength: EVIDENCE_STRENGTH.EXPLICIT, quote: item.evidence }, capture)),
     ].filter(Boolean);
-    out.push({ capture, items, conflicts: [] });
+    out.push({ capture, items, conflicts: extracted?.conflicts || [] });
   }
 
   if (isRentCastResult(result) && result.source !== 'pasted_text') {
@@ -270,7 +352,7 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
         capturedAt: at,
         addedAt: at,
         addedBy,
-        address: address || result.searchedAddress || null,
+        address: identityAddress(address, providerAddress || fields.address || null),
         extra: {
           ...(result.sources ? { endpoints: { ...result.sources } } : {}),
           ...(listing ? { listingStatus: { value: listing.status ?? null, capturedAt: at }, lastSeenDate: listing.lastSeenDate ?? null } : {}),
@@ -376,12 +458,23 @@ export class EvidenceIdentityError extends Error {
 }
 
 /**
+ * What Add / Edit Home shows when a save was refused for its evidence, or null
+ * for any other failure. Only this module's own errors are recognised, so no
+ * database detail ever reaches the message.
+ */
+export function evidenceRefusalMessage(error) {
+  if (error instanceof EvidenceIdentityError) return "This listing material is about a different property than this home's address, so nothing was saved. Remove the listing details or correct the address, then save again.";
+  if (error instanceof EvidenceTooLargeError) return "There's too much listing evidence to keep on this home, so nothing was saved. Your changes here haven't been lost.";
+  return null;
+}
+
+/**
  * A capture belongs to a home only when both addresses have a strict identity
  * (#211 propertyAddressKey) and the identities are equal. Anything else is refused.
  */
 export function captureFitsHome(capture, homeAddress) {
   const homeKey = propertyAddressKey(homeAddress || '');
-  return !!(homeKey && capture?.addressKey && capture.addressKey === homeKey);
+  return !!(homeKey && capture?.addressKey && !captureContradictsAddress(capture, homeAddress));
 }
 
 /**
@@ -391,11 +484,60 @@ export function captureFitsHome(capture, homeAddress) {
 export function appendCapture(listingImport, entry, { homeAddress } = {}) {
   if (!entry?.capture) return listingImport ?? null;
   if (!captureFitsHome(entry.capture, homeAddress)) throw new EvidenceIdentityError();
+  // Every item and conflict of the entry must belong to its one capture: an
+  // entry can never smuggle in evidence recorded for another capture.
+  const own = (list) => (list || []).every((entryItem) => !entryItem || ((entryItem.captureIds || []).length > 0 && entryItem.captureIds.every((id) => id === entry.capture.id)));
+  if (!own(entry.items) || !own(entry.conflicts)) throw new EvidenceIdentityError();
   const base = listingImport && typeof listingImport === 'object' ? listingImport : {};
-  const next = { ...base, evidence: mergeCapture(evidenceView(base), entry) };
-  const bytes = evidenceBytes(next);
+  return assertEvidenceFits({ ...base, evidence: mergeCapture(evidenceView(base), entry) });
+}
+
+/**
+ * The one size rule for every write of a snapshot (insert, edit, autosave,
+ * append): a snapshot over the hard limit is refused as a whole, never
+ * trimmed, so what is stored stays exactly as it was. Returns the snapshot.
+ */
+export function assertEvidenceFits(listingImport) {
+  const bytes = evidenceBytes(listingImport);
   if (bytes > EVIDENCE_HARD_LIMIT_BYTES) throw new EvidenceTooLargeError(bytes);
-  return next;
+  return listingImport;
+}
+
+/**
+ * Refuses a snapshot that is about to be written for `homeAddress` when any of
+ * its captures names another property, or when an item or conflict points at
+ * a capture the snapshot doesn't hold (evidence of unknown origin). A capture
+ * with no identity at all (a paste that named no address, on a draft with
+ * none) is accepted: it was made for this draft. Returns the snapshot.
+ */
+export function assertSnapshotIdentity(listingImport, homeAddress) {
+  if (!listingImport || typeof listingImport !== 'object' || !listingImport.evidence) return listingImport;
+  const evidence = cleanEvidence(listingImport.evidence);
+  if (evidence.captures.some((capture) => captureContradictsAddress(capture, homeAddress))) throw new EvidenceIdentityError();
+  const ids = new Set(evidence.captures.map((capture) => capture.id));
+  const known = (entry) => (entry.captureIds || []).length > 0 && entry.captureIds.every((id) => ids.has(id));
+  if (!evidence.items.every(known) || !evidence.conflicts.every(known)) throw new EvidenceIdentityError();
+  return listingImport;
+}
+
+/**
+ * The evidence about the property `address` names: captures recorded for
+ * another property (the home's address was since changed) are kept on the
+ * home, never lost, but are never read as this property's. Items and
+ * conflicts are read only through captures that fit.
+ */
+export function evidenceForAddress(listingImport, address) {
+  const view = evidenceView(listingImport);
+  const captures = view.captures.filter((capture) => !captureContradictsAddress(capture, address));
+  const ids = new Set(captures.map((capture) => capture.id));
+  const fits = (entry) => (entry.captureIds || []).some((id) => ids.has(id));
+  const keepIds = (entry) => ({ ...entry, captureIds: entry.captureIds.filter((id) => ids.has(id)) });
+  return {
+    ...view,
+    captures,
+    items: view.items.filter(fits).map(keepIds),
+    conflicts: view.conflicts.filter(fits).map(keepIds),
+  };
 }
 
 /**
@@ -406,12 +548,15 @@ export function appendCapture(listingImport, entry, { homeAddress } = {}) {
  *    ones, as today, but the stored evidence, including evidence derived from a
  *    legacy snapshot, and attribution are kept and merged, so nothing is lost.
  */
-export function mergeListingImport(stored, incoming) {
+export function mergeListingImport(stored, incoming, { address } = {}) {
   const hasStored = stored && typeof stored === 'object';
   if (!incoming || typeof incoming !== 'object') return hasStored ? stored : null;
-  if (!hasStored) return incoming;
-  const newer = typeof incoming.importedAt === 'string' && (!stored.importedAt || incoming.importedAt > stored.importedAt);
+  const newer = !hasStored || (typeof incoming.importedAt === 'string' && (!stored.importedAt || incoming.importedAt > stored.importedAt));
   if (!newer) return stored;
+  // A snapshot replacing the stored one must be about the property the home
+  // is being saved as; one naming another property is refused, never merged.
+  if (address !== undefined) assertSnapshotIdentity(incoming, address);
+  if (!hasStored) return incoming;
   const evidence = mergeEvidence(evidenceView(stored), evidenceView(incoming));
   return { ...incoming, evidence };
 }

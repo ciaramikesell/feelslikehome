@@ -627,5 +627,7 @@ export function combineImportResults(providerResult, textResult) {
     descriptionFeatures: [...(providerResult.descriptionFeatures || []), ...(textResult?.descriptionFeatures || [])],
     suggestions: textResult?.suggestions || [],
     ...(Object.keys(textFields).length ? { pastedFields: Object.keys(textFields) } : {}),
+    // The text's Extraction V2 reading (in memory only; the snapshot keeps its evidence).
+    ...(textResult?.extraction ? { extraction: textResult.extraction } : {}),
   };
 }
