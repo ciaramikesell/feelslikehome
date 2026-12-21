@@ -112,7 +112,7 @@ test('the card is recognizable: address with location, price, essentials, and th
   assert.match(modal, /\{src \? <HomePhoto src=\{src\} alt="" \/> : <span className="flh-found-placeholder" aria-hidden="true"><House size=\{30\} \/><\/span>\}/);
   // The lookup's detail count stays truthful (lookup only) and lookup data is not dropped from the save.
   assert.match(card, /const count = found \? importedDetailCount\(lookupResult \|\| importResult\) : 0;/);
-  assert.match(submit, /listingImport: listingImportSnapshot\(snapshotSource\)/);
+  assert.match(submit, /listingImport: listingImportSnapshot\(snapshotSource, undefined, \{ addedBy: userId \|\| null, address: form\.address \}\)/);
   assert.match(submit, /importedCoordinatePatch\(form, importResult\)/);
 });
 

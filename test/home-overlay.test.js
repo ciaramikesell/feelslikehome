@@ -62,7 +62,7 @@ test('one continuous scroll: no tabs or section switcher, no Edit or Save button
 test('shared facts autosave as partial updates; personal answers only to the caller\'s own row', () => {
   // Every shared fact: a column-level update. Notes / Pros / Cons: the same,
   // guarded against overwriting someone else's newer text.
-  assert.match(overlay, /if \(Object\.keys\(other\)\.length\) await saveHomeSharedFields\(createClient\(\), serverHome\.id, other\);/);
+  assert.match(overlay, /const saved = await saveHomeSharedFields\(createClient\(\), serverHome\.id, other, \{ userId \}\);/);
   assert.match(overlay, /await saveHomeSharedFields\(createClient\(\), serverHome\.id, notes, \{ expected: /);
   assert.match(overlay, /const autosave = useHomeAutosave\(\{\s*home,\s*applyLocal,\s*writeShared,/);
   assert.match(overlay, /writePersonal: \(snapshot\) => saveHomePersonalState\(createClient\(\), snapshot, userId, searchId\)/);

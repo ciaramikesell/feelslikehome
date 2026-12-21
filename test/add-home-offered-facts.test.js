@@ -161,7 +161,14 @@ dbTest('saved offers survive reload; the co-buyer reviews and adds one; nothing 
   assert.equal(fieldProvenance(asOwner.laundryLocation, asOwner.listingImport, 'laundryLocation'), 'listing');
   assert.deepEqual(pendingOfferedFacts(asOwner).map((item) => item.field), ['hoaFeeMonthly', 'schoolDistrict'], 'the added offer drops off for everyone');
   assert.equal(row().hoa_fee_monthly, null, 'other offers untouched');
-  assert.deepEqual(row().listing_import, home.listingImport, 'the snapshot itself is unchanged');
+  // The listing-derived snapshot is unchanged; the only addition is the recorded
+  // action (Package 5a attribution): the co-buyer saved Laundry.
+  const { evidence: savedEvidence, ...savedListing } = row().listing_import;
+  const { evidence: originalEvidence, ...originalListing } = home.listingImport;
+  assert.deepEqual(savedListing, originalListing, 'the snapshot itself is unchanged');
+  assert.deepEqual([savedEvidence.captures, savedEvidence.items], [originalEvidence.captures, originalEvidence.items], 'its evidence is unchanged');
+  assert.equal(savedEvidence.attribution.laundryLocation.userId, ids.coBuyer);
+  assert.ok(Object.entries(savedEvidence.attribution).filter(([field]) => field !== 'laundryLocation').every(([, record]) => record.userId === ids.owner), 'what the owner saved stays the owner’s');
   assert.equal(db.admin(`select count(*)::int as n from public.home_member_state where home_id = '${saved.id}' and checks <> '{}'::jsonb`)[0].n, 0, 'no Match answers');
 });
 

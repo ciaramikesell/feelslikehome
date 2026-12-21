@@ -7,9 +7,19 @@
 // property-record facts, listing facts and the buyer's own edits apart.
 
 import { addressFingerprint, normalizeAddress, validMapPoint } from './commute.js';
+import { ATTRIBUTION_ACTIONS, capturesFromImportResult, emptyEvidence, mergeCapture, sameValue } from './propertyEvidence.js';
 
-export function listingImportSnapshot(importResult, importedAt = new Date().toISOString()) {
+// The evidence a new snapshot carries (Package 5a, propertyEvidence.js): the
+// same import result read as captures and items, plus who added it. The
+// top-level keys stay exactly as before, so every existing reader is unchanged.
+function snapshotEvidence(importResult, importedAt, { addedBy = null, address = null } = {}) {
+  return capturesFromImportResult(importResult, { addedBy, addedAt: importedAt, address })
+    .reduce((evidence, entry) => mergeCapture(evidence, entry), emptyEvidence());
+}
+
+export function listingImportSnapshot(importResult, importedAt = new Date().toISOString(), { addedBy = null, address = null } = {}) {
   if (!importResult) return null;
+  const evidence = snapshotEvidence(importResult, importedAt, { addedBy, address });
   const snapshot = {
     fields: importResult.fields || {},
     listingFacts: importResult.listingFacts || [],
@@ -25,13 +35,14 @@ export function listingImportSnapshot(importResult, importedAt = new Date().toIS
     ...(Array.isArray(importResult.pastedFields) && importResult.pastedFields.length ? { pastedFields: importResult.pastedFields } : {}),
   };
   // Pasted listing text is the buyer's own material, not a provider lookup.
-  if (importResult.source === 'raw-text') return { ...snapshot, source: 'pasted_text', importedAt };
+  if (importResult.source === 'raw-text') return { ...snapshot, source: 'pasted_text', importedAt, evidence };
   return {
     ...snapshot,
     source: 'rentcast',
     importedAt,
     ...(importResult.listing ? { listing: importResult.listing } : {}),
     ...(importResult.sources ? { sources: importResult.sources } : {}),
+    evidence,
   };
 }
 
@@ -58,4 +69,22 @@ export async function importedCoordinatePatch(form, importResult) {
     // resolves the address later, as it always has.
     return {};
   }
+}
+
+// The actions behind an Add Home save, from what this session recorded, never
+// from comparing values with the listing: `applied` is { field: value } the
+// import itself wrote into the form (lookupSession appliedImportFields), and
+// `usedFacts` holds the Home Facts the buyer tapped Use on. A field still
+// holding the value the import wrote was saved from the listing; a used Home
+// Fact still holding its value was confirmed from it. Anything else the buyer
+// saved defaults to "entered" (see recordAttribution).
+export function importAttributionActions(form = {}, applied = {}, usedFacts = {}) {
+  const actions = {};
+  for (const [field, value] of Object.entries(applied || {})) {
+    if (sameValue(form?.[field], value)) actions[field] = ATTRIBUTION_ACTIONS.FILLED_FROM_LISTING;
+  }
+  for (const item of Object.values(usedFacts || {})) {
+    if (item?.field && sameValue(form?.[item.field], item.value)) actions[item.field] = ATTRIBUTION_ACTIONS.CONFIRMED_FROM_LISTING;
+  }
+  return actions;
 }

@@ -20,8 +20,9 @@ test('home reads combine shared allowlisted facts with caller-owned state and sa
 test('all owner and collaborator personal writes use home_member_state while shared facts use homes', async () => {
   const collaboration = await source('src/lib/supabase/collaboration.js');
   // Shared facts go to homes (an UPDATE for an existing home, an INSERT for a new one).
-  assert.match(collaboration, /from\('homes'\)\.update\(sharedFacts\)\.eq\('id', homeId\)\.select\(HOME_SHARED_COLUMNS\)/);
-  assert.match(collaboration, /from\('homes'\)\.insert\(sharedRow\)\.select\(HOME_SHARED_COLUMNS\)/);
+  // (Package 5a: the update is guarded by updated_at; the insert carries the new home's snapshot.)
+  assert.match(collaboration, /supabase\.from\('homes'\)\.update\(write\)\.eq\('id', homeId\)\.eq\('updated_at', current\.updated_at\)\.select\(columns\)/);
+  assert.match(collaboration, /\.insert\(Object\.fromEntries\(Object\.entries\(\{ \.\.\.sharedRow, listing_import: newListingImport \}\)\.filter\(keep\)\)\)/);
   assert.match(collaboration, /await upsertPersonalState\(supabase, savedHome\.id, userId, personal\)/);
   assert.match(collaboration, /saveHomePersonalState[\s\S]*upsertPersonalState\(supabase, home\.id, userId, personal\)/);
   assert.doesNotMatch(collaboration, /isLegacyOwnerSave|isCollaborativeSearch/);

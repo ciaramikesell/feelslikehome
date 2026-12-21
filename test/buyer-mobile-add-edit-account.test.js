@@ -38,7 +38,7 @@ test('provenance is derived only from the stored import snapshot, never guessed'
 
 test('Add/Edit review wires provenance and the Unknown helper, and the legend only shows with a snapshot', () => {
   assert.match(editor, /const importSnapshot = importResult \|\| form\.listingImport \|\| null;/);
-  assert.match(editor, /provenanceOf = \(field\) => fieldProvenance\(form\[field\], importSnapshot, field\)/);
+  assert.match(editor, /provenanceOf = \(field\) => fieldProvenanceTag\(\{ field, value: form\[field\], initialValue: initial\?\.\[field\], snapshot: importSnapshot, savedSnapshot: form\.listingImport \|\| null, viewerId: userId \}\)/);
   assert.match(editor, /\{snapshotAvailable && <p className="flh-provenance-legend"/);
   for (const field of ['price', 'beds', 'baths', 'sqft', 'lotSize', 'yearBuilt', 'garageSpaces']) assert.match(editor, new RegExp(`provenance=\\{provenanceOf\\('${field}'\\)\\}`));
   assert.match(editor, /Unknown is neutral\. Leave a field alone when the listing doesn’t support a reliable answer\./);

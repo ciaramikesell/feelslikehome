@@ -6,6 +6,7 @@ import HomeModal from '@/components/HomeModal';
 import { emptyHome, normalizePriorities } from '@/lib/constants';
 import { applySearchChoice } from '@/lib/onboarding';
 import { addCriterion } from '@/lib/searchProfile';
+import { hasImportSnapshot } from '@/lib/homeProvenance';
 
 // Fixtures for the development-only Home Facts preview (src/app/dev/home-facts/page.dev.js, never part of a production build).
 // Renders the real <HomeDetail> and <HomeModal> with deterministic data; no
@@ -103,7 +104,7 @@ function AddHomePreview({ state, priorities }) {
     setSaveCalls((count) => count + 1);
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (state === 'error') throw new Error('Simulated save failure');
-    setSaved({ href: `/homes/${HOME_ID}?added=${home.listingImport ? 'import' : 'manual'}`, home });
+    setSaved({ href: `/homes/${HOME_ID}?added=${hasImportSnapshot(home.listingImport) ? 'import' : 'manual'}`, home });
     setOpen(false);
   };
   return <main className="hh-root" style={{ padding: 24 }}>

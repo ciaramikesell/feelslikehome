@@ -16,6 +16,7 @@ const {
   importedDetailCount, normalizeLotSizeInput, garageSpacesChoice, garageSpacesLabel, homeFactSections, homeFactsAvailability,
   homeFactsHeader, homeFactsPatch, homeFactsDraft, homeFactsWelcome, HOME_FACT_GROUP_FIELDS, fromListingLine,
 } = await import('../src/lib/homeFacts.js');
+const { listingContent } = await import('../src/lib/propertyEvidence.js');
 const { computeMatch } = await import('../src/lib/matching.js');
 const { emptyHome, normalizePriorities } = await import('../src/lib/constants.js');
 const { applySearchChoice } = await import('../src/lib/onboarding.js');
@@ -379,7 +380,7 @@ dbTest('Home Facts details persist for everyone; a co-buyer edit reaches the own
   const fresh = await viewOf(ids.owner, added.id);
   assert.deepEqual([fresh.heating, fresh.garageType, fresh.basementCondition, fresh.listingId], ['Forced air', 'attached', 'unfinished', 'MLS-1']);
   assert.equal(fresh.basementStyle, null, 'never set stays Unknown (null)');
-  assert.deepEqual(fresh.listingImport, SNAPSHOT);
+  assert.deepEqual(listingContent(fresh.listingImport), SNAPSHOT);
 
   // Exactly what a Home Facts group save sends: the whole home plus the patch.
   const coBuyerView = await viewOf(ids.coBuyer, added.id);
@@ -396,7 +397,7 @@ dbTest('Home Facts details persist for everyone; a co-buyer edit reaches the own
   assert.equal(ownerView.lotSize, '0.25 acres');
   // Shared fact edits never touch anyone's personal answers; the adder and snapshot are preserved.
   assert.deepEqual(ownerView.checks, { 'features:Finished basement': 'no' });
-  assert.deepEqual(ownerView.listingImport, SNAPSHOT);
+  assert.deepEqual(listingContent(ownerView.listingImport), SNAPSHOT);
   assert.equal(db.admin(`select user_id from public.homes where id = '${added.id}'`)[0].user_id, ids.owner);
 
   // Clearing back to Unknown stores null, not 'none' or ''.
@@ -447,7 +448,7 @@ dbTest('import → Add to My Homes: one home, nothing lost, even when the save i
   // 3. What /homes and /homes/{id} load, with zero edits: the home, every imported value, the snapshot.
   const loaded = await viewOf(ids.owner, saved.id);
   for (const field of ['price', 'beds', 'garageSpaces', 'basementNotes', 'heating', 'garageType', 'basementCondition', 'listingId']) assert.equal(String(loaded[field]), String(SNAPSHOT.fields[field]), field);
-  assert.deepEqual(loaded.listingImport, SNAPSHOT);
+  assert.deepEqual(listingContent(loaded.listingImport), SNAPSHOT);
   assert.equal(rowsOf(loaded)['details.heating'].provenance, 'listing');
   assert.match(homeFactsWelcome(loaded, 'import').body, /10 details/);
 

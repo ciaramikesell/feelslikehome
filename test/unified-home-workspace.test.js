@@ -17,7 +17,9 @@ test('listing provenance is immutable context separate from canonical fields', (
   // Home Facts used from pasted text join the snapshot (listingTextHomeFacts.js); facts offered
   // but not added ride along as offeredFacts (Add Home V3 review), never as values.
   assert.match(modal, /const snapshotSource = importResultWithOfferedFacts\(importResultWithHomeFacts\(importResult, usedFacts, form\), offeredHomeFacts\(factSuggestions, usedFacts, form\)\);/);
-  assert.match(modal, /listingImport: listingImportSnapshot\(snapshotSource\)/);
+  assert.match(modal, /listingImport: listingImportSnapshot\(snapshotSource, undefined, \{ addedBy: userId \|\| null, address: form\.address \}\)/);
   assert.match(persistence, /listingImport: row\.listing_import/);
   assert.match(persistence, /listing_import: home\.listingImport/);
+  // An edit never writes the snapshot from the editor's copy (Package 5a): only a newer import is merged in.
+  assert.match(persistence, /listingImport = mergeListingImport\(stored, home\.listingImport \|\| null, \{ address: home\.address \?\? current\.address \}\);/);
 });

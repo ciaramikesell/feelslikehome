@@ -22,9 +22,14 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 test('existing homes are saved with an UPDATE of their shared facts; new homes with an INSERT', () => {
   const fn = read('src/lib/supabase/collaboration.js').match(/export async function saveHomePersonalAndShared\([\s\S]*?\n\}/)?.[0] || '';
-  assert.match(fn, /const \{ id: homeId, user_id: _adder, search_id: _search, \.\.\.sharedFacts \} = sharedRow;/);
-  assert.match(fn, /\? await supabase\.from\('homes'\)\.update\(sharedFacts\)\.eq\('id', homeId\)\.select\(HOME_SHARED_COLUMNS\)\.single\(\)/);
-  assert.match(fn, /: await supabase\.from\('homes'\)\.insert\(sharedRow\)\.select\(HOME_SHARED_COLUMNS\)\.single\(\);/);
+  assert.match(fn, /const \{ id: homeId, user_id: _adder, search_id: _search, listing_import: _snapshot, \.\.\.sharedFacts \} = sharedRow;/);
+  // An existing home: the guarded UPDATE (never an insert or upsert).
+  assert.match(fn, /if \(homeId\) \{\s*\(\{ data: savedShared, error: sharedError \} = await updateSharedHomeGuarded\(/);
+  const guardedUpdate = read('src/lib/supabase/collaboration.js').match(/async function updateSharedHomeGuarded\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(guardedUpdate, /supabase\.from\('homes'\)\.update\(write\)\.eq\('id', homeId\)\.eq\('updated_at', current\.updated_at\)/);
+  assert.doesNotMatch(guardedUpdate, /\.insert\(|\.upsert\(/);
+  // A new home: an INSERT.
+  assert.match(fn, /await supabase\.from\('homes'\)\s*\.insert\(/);
   assert.doesNotMatch(fn, /\.upsert\(sharedRow\)/);
 });
 

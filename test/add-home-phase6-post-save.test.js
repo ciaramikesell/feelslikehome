@@ -6,6 +6,7 @@
 // nothing is answered for a buyer; answers stay per buyer.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { listingContent } from '../src/lib/propertyEvidence.js';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { register } from 'node:module';
@@ -225,7 +226,7 @@ dbTest('saved and reloaded: shared facts are common, each buyer’s progress is 
   assert.ok(progressFor(asOwner, ownerPriorities()).open.some((item) => item.key === 'features:Fireplace'), 'the co-buyer’s answer settled the owner’s');
   assert.equal((asOwner.checks || {})['features:Fireplace'], undefined);
   // The shared snapshot is untouched by reading or answering.
-  assert.deepEqual(asOwner.listingImport, listingImport);
+  assert.deepEqual(listingContent(asOwner.listingImport), listingContent(listingImport));
 });
 
 dbTest('shared search: a shared Home Fact settles that priority for BOTH buyers; personal answers settle only the buyer who gave them; counts are per viewer', async () => {

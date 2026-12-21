@@ -12,6 +12,7 @@
 // What the buyer typed or changed themselves, 0 and No included, stays theirs.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { listingContent } from '../src/lib/propertyEvidence.js';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
@@ -270,7 +271,8 @@ dbTest('abandoned link lookup, another address typed: saved without A’s link, 
   const [row] = rowAt(b);
   assert.equal(row.id, saved.id);
   assert.ok(!row.listing_url, `no link: ${row.listing_url}`);
-  assert.deepEqual([row.beds, row.listing_import], ['2', null]);
+  // (Package 5a: attribution of the buyer's own entries may share the column; listingContent is everything listing-derived.)
+  assert.deepEqual([row.beds, listingContent(row.listing_import)], ['2', null]);
 });
 
 dbTest('paste and lookup for A, address changed: Remove saves none of A; Keep saves the values as the buyer’s, no snapshot, evidence or point', async () => {
@@ -280,7 +282,7 @@ dbTest('paste and lookup for A, address changed: Remove saves none of A; Keep sa
     const saved = await persist(detach(moved, { url: URL_A, address: A }, { clearValues }));
     const [row] = rowAt(address);
     assert.equal(row.id, saved.id);
-    assert.deepEqual([row.listing_import, row.latitude, row.longitude, row.coordinate_status, !!row.listing_url], [null, null, null, 'unresolved', false]);
+    assert.deepEqual([listingContent(row.listing_import), row.latitude, row.longitude, row.coordinate_status, !!row.listing_url], [null, null, null, 'unresolved', false]);
     assert.deepEqual([row.notes, row.pets_allowed], ['Our notes', false], 'the buyer’s own values');
     const home = await reopen(saved.id);
     if (clearValues) {
@@ -384,7 +386,7 @@ dbTest('journey 1 saved: Remove after the address changed saves no pasted link o
   const saved = await persist(detach({ ...pasted, form: { ...pasted.form, address } }, null, { clearValues: true }));
   const [row] = rowAt(address);
   assert.equal(row.id, saved.id);
-  assert.deepEqual([!!row.listing_url, row.listing_import, row.beds], [false, null, '']);
+  assert.deepEqual([!!row.listing_url, listingContent(row.listing_import), row.beds], [false, null, '']);
 });
 
 dbTest('journey 2 saved: Bring them along then B’s lookup: B’s row holds B’s facts and the buyer’s value, none of A’s text', async () => {
