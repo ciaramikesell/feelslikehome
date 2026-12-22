@@ -20,17 +20,26 @@
 //   - an address already known to be invalid or ambiguous is not geocoded again;
 //   - a request made for another account, search or address than the one
 //     stored now is answered 'stale' and never routed;
-//   - each group is one Routes matrix of only the elements it needs.
-// Logs carry counts only: never an address, label, coordinate or limit.
+//   - each group is one Routes matrix of only the elements it needs, and a
+//     location is geocoded only when it belongs to an eligible, non-stale pair
+//     whose other end is not already known to be unroutable;
+//   - a request holds at most MAX_IDS distinct homes and MAX_IDS distinct
+//     places (the client packs requests to the same limits). Any pair beyond
+//     them is answered 'deferred', never dropped, so the client asks again.
+// Logs carry counts and whitelisted codes only: never a provider or database
+// message, address, label, coordinate, limit or key (safeLogFields).
 
-import { addressFingerprint, coordinatesAreCurrent, normalizeAddress, validMapPoint } from './commute.js';
+import { COMMUTE_REQUEST_LIMITS, addressFingerprint, coordinatesAreCurrent, normalizeAddress, validMapPoint } from './commute.js';
 import { isAddressEstablished } from './propertyEvidence.js';
 import { isPrivateDestinationId, privateDestinations } from './personalDestinations.js';
 
 export const ROUTES_URL = 'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix';
 export const GEOCODING_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
-export const MAX_IDS = 25;
-export const MAX_GROUPS = 8;
+export const MAX_IDS = COMMUTE_REQUEST_LIMITS.homes;
+export const MAX_GROUPS = COMMUTE_REQUEST_LIMITS.groups;
+// A sanity bound on what is read from one request at all (our client sends at
+// most MAX_IDS of each); pairs past MAX_IDS are deferred, not dropped.
+const MAX_PARSED = 200;
 const SETTLED_BAD = new Set(['invalid', 'ambiguous']);
 
 function durationSeconds(value) {
@@ -38,11 +47,25 @@ function durationSeconds(value) {
   return match ? Number(match[1]) : null;
 }
 
-function safeProviderError(body) {
+// Only enumerated codes ever reach a log line. Provider and database messages
+// can echo the request (an address, a coordinate, a key), so they are dropped.
+const SAFE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const SAFE_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+const SAFE_DB_CODE = /^[0-9A-Z]{5}$|^PGRST[0-9]{3}$/;
+export function safeLogFields(error) {
+  const providerCode = error?.error?.status ?? error?.status;
+  const dbCode = error?.code;
   return {
-    code: body?.error?.status || body?.status || null,
-    message: body?.error?.message || body?.error_message || null,
+    errorName: typeof error?.name === 'string' && SAFE_NAME.test(error.name) ? error.name : 'Error',
+    code: typeof providerCode === 'string' && SAFE_CODE.test(providerCode) ? providerCode
+      : typeof dbCode === 'string' && SAFE_DB_CODE.test(dbCode) ? dbCode : null,
+    httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
   };
+}
+
+function safeProviderError(body) {
+  const { code } = safeLogFields(body);
+  return { code };
 }
 
 function statusCounts(locations) {
@@ -82,7 +105,7 @@ async function geocode(address, apiKey, fetchImpl, log) {
     return { status: 'resolved', latitude: location.lat, longitude: location.lng };
   } catch (error) {
     // Do not log the thrown request object: it can contain the URL and API key.
-    log.error('Commute geocoding request failed', { errorName: error?.name || 'Error' });
+    log.error('Commute geocoding request failed', { errorName: safeLogFields(error).errorName });
     return { status: 'unavailable' };
   }
 }
@@ -109,8 +132,26 @@ async function resolveStored(supabase, table, record, ctx) {
     coordinate_source: result.status === 'resolved' ? 'google_geocoding' : null,
   };
   const { error } = await supabase.from(table).update(update).eq('id', record.id);
-  if (error) ctx.log.error('Could not save coordinate provenance', { table, code: error.code || null, message: error.message || null });
+  if (error) ctx.log.error('Could not save coordinate provenance', { table, code: safeLogFields(error).code });
   return result;
+}
+
+// What is already known about a location without any provider request, or
+// null when only a geocode could tell.
+async function peekStored(record) {
+  const fingerprint = await addressFingerprint(record.address);
+  if (coordinatesAreCurrent(record, fingerprint)) return { status: 'resolved', latitude: Number(record.latitude), longitude: Number(record.longitude) };
+  if (record.coordinate_address_fingerprint === fingerprint && SETTLED_BAD.has(record.coordinate_status)) return { status: record.coordinate_status };
+  return null;
+}
+
+async function peekPrivate(destination, ctx) {
+  const sent = ctx.points[destination.id];
+  const sentPoint = sent && normalizeAddress(sent.address) === normalizeAddress(destination.address)
+    ? validMapPoint({ lat: Number(sent.latitude), lng: Number(sent.longitude) }) : null;
+  if (sentPoint) return { status: 'resolved', latitude: sentPoint.lat, longitude: sentPoint.lng };
+  const cached = ctx.privateCache.get(`${ctx.userId}:${await addressFingerprint(destination.address)}`);
+  return cached && (cached.status === 'resolved' || SETTLED_BAD.has(cached.status)) ? cached : null;
 }
 
 // Private destinations are never written anywhere. A point the caller already
@@ -150,8 +191,8 @@ export function parseCommuteRequest(body) {
   const raw = Array.isArray(body?.groups) ? body.groups.slice(0, MAX_GROUPS)
     : [{ homes: body?.homeIds, destinations: body?.destinationIds }];
   const groups = raw.map((group) => ({
-    homeIds: idsOf(group?.homes).slice(0, MAX_IDS),
-    destinationIds: idsOf(group?.destinations).slice(0, MAX_IDS),
+    homeIds: idsOf(group?.homes).slice(0, MAX_PARSED),
+    destinationIds: idsOf(group?.destinations).slice(0, MAX_PARSED),
     homeAddresses: addressesOf(group?.homes),
     destinationAddresses: addressesOf(group?.destinations),
   })).filter((group) => group.homeIds.length && group.destinationIds.length);
@@ -175,15 +216,28 @@ export async function computeCommute(body, deps) {
   // A page left open from another account or search: answer nothing at all.
   if (scope !== null && scope !== `${user.id}:${search?.id || ''}`) return { status: 200, body: { results: {}, stale: true } };
 
-  const allHomeIds = [...new Set(groups.flatMap((g) => g.homeIds))].slice(0, MAX_IDS);
-  const allDestinationIds = [...new Set(groups.flatMap((g) => g.destinationIds))];
-  // Private ids are honoured only while confirmed destinations are released.
-  const privateIds = includePrivate ? allDestinationIds.filter(isPrivateDestinationId).slice(0, MAX_IDS) : [];
-  const legacyIds = allDestinationIds.filter((id) => !isPrivateDestinationId(id)).slice(0, MAX_IDS);
+  // Within the request limits, in the order asked. Private ids are honoured
+  // only while confirmed destinations are released.
+  const allHomeIds = [...new Set(groups.flatMap((g) => g.homeIds))];
+  const acceptedHomes = new Set(allHomeIds.slice(0, MAX_IDS));
+  const allDestinationIds = [...new Set(groups.flatMap((g) => g.destinationIds))]
+    .filter((id) => includePrivate || !isPrivateDestinationId(id));
+  const acceptedDestinations = new Set(allDestinationIds.slice(0, COMMUTE_REQUEST_LIMITS.destinations));
+  const privateIds = [...acceptedDestinations].filter(isPrivateDestinationId);
+  const legacyIds = [...acceptedDestinations].filter((id) => !isPrivateDestinationId(id));
+  const deferredResults = () => {
+    const deferred = {};
+    groups.forEach((group) => group.homeIds.forEach((homeId) => group.destinationIds.forEach((destinationId) => {
+      if (!allDestinationIds.includes(destinationId)) return;
+      if (!acceptedHomes.has(homeId) || !acceptedDestinations.has(destinationId)) setResult(deferred, homeId, destinationId, { minutes: null, status: 'deferred' });
+    })));
+    return deferred;
+  };
+  if (!legacyIds.length && !privateIds.length) return { status: 200, body: { results: deferredResults() } };
 
   const [homesRead, legacyRead, privateRead] = await Promise.all([
     supabase.from('homes').select('id,address,latitude,longitude,coordinate_address_fingerprint,coordinate_status')
-      .eq('search_id', search.id).in('id', allHomeIds),
+      .eq('search_id', search.id).in('id', [...acceptedHomes]),
     legacyIds.length
       ? supabase.from('commute_destinations').select('*').eq('search_id', search.id)
         .eq('user_id', user.id).in('id', legacyIds)
@@ -201,9 +255,9 @@ export async function computeCommute(body, deps) {
     ...(legacyRead.data || []).map((row) => [row.id, { ...row, private: false }]),
     ...privateRows.map((row) => [row.id, { ...row, private: true }]),
   ]);
-  if (!homes.size || !destinations.size) return { status: 200, body: { results: {} } };
+  const results = deferredResults();
+  if (!homes.size || !destinations.size) return { status: 200, body: { results } };
 
-  const results = {};
   // Late or crossed requests: an address that changed since the page asked is
   // answered 'stale' (the client keeps nothing) and never geocoded or routed.
   const currentAddress = (expected, actual) => expected === undefined || normalizeAddress(expected) === normalizeAddress(actual);
@@ -219,10 +273,13 @@ export async function computeCommute(body, deps) {
       if (destination) destinationOk.set(id, (destinationOk.get(id) ?? true) && currentAddress(group.destinationAddresses.get(id), destination.address));
     });
   });
+  // Eligible pairs: both ends read, both addresses current.
+  const eligible = [];
   groups.forEach((group) => group.homeIds.forEach((homeId) => group.destinationIds.forEach((destinationId) => {
     if (!homes.has(homeId) || !destinations.has(destinationId)) return;
     const stale = !homeOk.get(homeId) || !destinationOk.get(destinationId);
     setResult(results, homeId, destinationId, { minutes: null, status: stale ? 'stale' : 'unavailable' });
+    if (!stale) eligible.push([homeId, destinationId]);
   })));
 
   const routesKey = env.GOOGLE_ROUTES_API_KEY;
@@ -239,21 +296,35 @@ export async function computeCommute(body, deps) {
   const ctx = { geocodingKey, fetchImpl, log, counts, points, privateCache, userId: user.id };
   const homeLocations = new Map();
   const destinationLocations = new Map();
+  // 1. What is known without a provider request, for every location in an
+  //    eligible pair. An unestablished home is settled here too.
+  const pairHomes = new Set(eligible.map(([homeId]) => homeId));
+  const pairDestinations = new Set(eligible.map(([, destinationId]) => destinationId));
   await Promise.all([
-    ...[...homes.values()].filter((home) => homeOk.get(home.id)).map(async (home) => {
+    ...[...pairHomes].map(async (id) => {
+      const home = homes.get(id);
+      const known = await peekStored(home);
       // Package 5's contract: a saved home is established when its address
-      // identifies one property. Coordinates already current for this exact
-      // address are reused either way; an unestablished address is never sent.
-      const current = coordinatesAreCurrent(home, await addressFingerprint(home.address));
-      const established = isAddressEstablished({ address: home.address, saved: true });
-      homeLocations.set(home.id, current || established ? await resolveStored(supabase, 'homes', home, ctx) : { status: 'unestablished' });
+      // identifies one property; current coordinates are reused either way.
+      if (known) homeLocations.set(id, known);
+      else if (!isAddressEstablished({ address: home.address, saved: true })) homeLocations.set(id, { status: 'unestablished' });
     }),
-    ...[...destinations.values()].filter((d) => destinationOk.get(d.id)).map(async (destination) => {
-      destinationLocations.set(destination.id, destination.private
-        ? await resolvePrivate(destination, ctx)
-        : await resolveStored(supabase, 'commute_destinations', destination, ctx));
+    ...[...pairDestinations].map(async (id) => {
+      const destination = destinations.get(id);
+      const known = destination.private ? await peekPrivate(destination, ctx) : await peekStored(destination);
+      if (known) destinationLocations.set(id, known);
     }),
   ]);
+  // 2. Geocode a home only for a pair whose place is not already unroutable,
+  //    then a place only for a pair whose home resolved.
+  const routable = (location) => !location || location.status === 'resolved';
+  const homesToGeocode = [...new Set(eligible.filter(([h, d]) => !homeLocations.has(h) && routable(destinationLocations.get(d))).map(([h]) => h))];
+  await Promise.all(homesToGeocode.map(async (id) => homeLocations.set(id, await resolveStored(supabase, 'homes', homes.get(id), ctx))));
+  const destinationsToGeocode = [...new Set(eligible.filter(([h, d]) => !destinationLocations.has(d) && homeLocations.get(h)?.status === 'resolved').map(([, d]) => d))];
+  await Promise.all(destinationsToGeocode.map(async (id) => {
+    const destination = destinations.get(id);
+    destinationLocations.set(id, destination.private ? await resolvePrivate(destination, ctx) : await resolveStored(supabase, 'commute_destinations', destination, ctx));
+  }));
   log.info('Commute coordinates resolved', { homes: statusCounts([...homeLocations.values()]), destinations: statusCounts([...destinationLocations.values()]) });
 
   const coordinates = { homes: {}, destinations: {} };
@@ -302,7 +373,7 @@ export async function computeCommute(body, deps) {
       }
       rows = await response.json();
     } catch (error) {
-      log.error('Google Routes request failed', { errorName: error?.name || 'Error' });
+      log.error('Google Routes request failed', { errorName: safeLogFields(error).errorName });
       providerStatus = 'unavailable';
       continue;
     }

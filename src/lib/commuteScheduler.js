@@ -13,10 +13,12 @@
 // Failures are cached as unavailable for the session (no retry storm).
 
 import { isAddressEstablished } from './propertyEvidence.js';
+import { COMMUTE_REQUEST_LIMITS } from './commute.js';
 import { isPrivateDestinationId } from './personalDestinations.js';
 
-const MAX_PER_GROUP = 25;
-const MAX_GROUPS = 8;
+// The server's own limits (commute.js), so no requested pair is ever cut off.
+const { homes: MAX_HOMES, destinations: MAX_DESTINATIONS, groups: MAX_GROUPS } = COMMUTE_REQUEST_LIMITS;
+const MAX_DEFERRALS = 3;
 
 // Whether a saved home may be routed at all (Package 5's established-address
 // contract). Coordinates already resolved count too; the server checks they
@@ -36,6 +38,7 @@ export function createCommuteScheduler({ fetchImpl = (...args) => fetch(...args)
   const inFlight = new Set();
   const privatePoints = new Map(); // private id -> { address, latitude, longitude }
   const listeners = new Set();
+  const deferrals = new Map(); // cacheKey -> times the server deferred it
   let pending = new Map(); // cacheKey -> { home, destination }
   let timer = null;
 
@@ -90,16 +93,29 @@ export function createCommuteScheduler({ fetchImpl = (...args) => fetch(...args)
       // Split groups at the server's limits, then pack them into requests.
       const groups = [];
       bySet.forEach((group) => {
-        for (let h = 0; h < group.homes.length; h += MAX_PER_GROUP) {
-          for (let d = 0; d < group.destinations.length; d += MAX_PER_GROUP) {
-            const homesPart = group.homes.slice(h, h + MAX_PER_GROUP);
-            const destinationsPart = group.destinations.slice(d, d + MAX_PER_GROUP);
+        for (let h = 0; h < group.homes.length; h += MAX_HOMES) {
+          for (let d = 0; d < group.destinations.length; d += MAX_DESTINATIONS) {
+            const homesPart = group.homes.slice(h, h + MAX_HOMES);
+            const destinationsPart = group.destinations.slice(d, d + MAX_DESTINATIONS);
             groups.push({ homes: homesPart, destinations: destinationsPart });
           }
         }
       });
-      for (let i = 0; i < groups.length; i += MAX_GROUPS) {
-        const chunk = groups.slice(i, i + MAX_GROUPS);
+      // Pack groups into requests whose distinct homes, places and groups all
+      // stay within the server's limits.
+      const chunks = [];
+      groups.forEach((group) => {
+        const last = chunks.at(-1);
+        const fits = last && last.groups.length < MAX_GROUPS
+          && new Set([...last.homeIds, ...group.homes.map((h) => h.id)]).size <= MAX_HOMES
+          && new Set([...last.destinationIds, ...group.destinations.map((d) => d.id)]).size <= MAX_DESTINATIONS;
+        const target = fits ? last : { groups: [], homeIds: new Set(), destinationIds: new Set() };
+        if (!fits) chunks.push(target);
+        target.groups.push(group);
+        group.homes.forEach((h) => target.homeIds.add(h.id));
+        group.destinations.forEach((d) => target.destinationIds.add(d.id));
+      });
+      for (const { groups: chunk } of chunks) {
         const privateIds = new Set(chunk.flatMap((g) => g.destinations.map((d) => d.id)).filter(isPrivateDestinationId));
         const points = Object.fromEntries([...privateIds].filter((id) => privatePoints.has(id)).map((id) => [id, privatePoints.get(id)]));
         bodies.push({
@@ -121,6 +137,7 @@ export function createCommuteScheduler({ fetchImpl = (...args) => fetch(...args)
 
   async function send({ chunk, body }) {
     const pairs = chunk.flatMap((g) => g.homes.flatMap((home) => g.destinations.map((destination) => ({ home, destination, key: commuteCacheKey(home, destination) }))));
+    const retry = [];
     try {
       const res = await fetchImpl('/api/commute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = res.ok ? await res.json() : { results: {} };
@@ -134,12 +151,23 @@ export function createCommuteScheduler({ fetchImpl = (...args) => fetch(...args)
         if (!inFlight.has(key)) return;
         inFlight.delete(key);
         const result = data.stale ? { status: 'stale' } : results[home.id]?.[destination.id];
+        if (result?.status !== 'deferred') deferrals.delete(key);
         if (result?.status === 'stale') return; // never kept: the next view asks again for what is current
+        // Past the server's per-request limits: asked again in the next batch,
+        // never cached as unavailable (a bounded number of times).
+        if (result?.status === 'deferred') {
+          const tries = (deferrals.get(key) || 0) + 1;
+          deferrals.set(key, tries);
+          if (tries <= MAX_DEFERRALS) { retry.push({ home, destination }); return; }
+          resultCache.set(key, { minutes: null, status: 'unavailable' });
+          return;
+        }
         const destinationCoordinates = coordinates.destinations?.[destination.id] || data.privatePoints?.[destination.id] || null;
         resultCache.set(key, result
           ? { minutes: result.status === 'ok' ? result.minutes : null, status: result.status || 'unavailable', homeCoordinates: coordinates.homes?.[home.id] || null, destinationCoordinates }
           : { minutes: null, status: 'unavailable' });
       });
+      retry.forEach(({ home, destination }) => schedule(home, [destination]));
     } catch (error) {
       onError(error);
       pairs.forEach(({ key }) => {

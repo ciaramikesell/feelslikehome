@@ -486,3 +486,139 @@ test('privacy: only the participant’s own pages load private places; shared an
   // No migration, and nothing here writes the private table.
   assert.doesNotMatch(read('src/lib/commuteRouting.js'), /from\('home_discovery_private_context'\)\.(update|insert|upsert|delete)/);
 });
+
+/* ------------------------- review fixes (PR #231 at e651b17) ------------------------- */
+
+test('review 1: a stale home never causes a geocode for its otherwise valid, uncached private place', async () => {
+  const supabase = fakeSupabase(await tablesFor());
+  const p = provider();
+  const out = await computeCommute(request([{ id: workId, address: V9[0].address }], [{ id: 'h1', address: '1 Moved Rd, Columbus, OH 43206' }]), {
+    supabase, user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, privateCache: new Map(), includePrivate: true,
+  });
+  assert.equal(out.body.results.h1[workId].status, 'stale');
+  assert.deepEqual(p.calls.geocode, []);
+  assert.deepEqual(p.calls.routes, []);
+  assert.deepEqual(supabase.updates, []);
+});
+
+test('review 1: only locations of eligible pairs are resolved; a known-unroutable end saves the other end’s geocode', async () => {
+  const tables = await tablesFor();
+  const fresh = { id: 'fresh', search_id: SEARCH, address: '8 Elm St, Columbus, OH 43206', coordinate_status: 'unresolved' };
+  tables.homes.push(fresh);
+  tables.commute_destinations.push({ id: 'bad', search_id: SEARCH, user_id: USER, label: 'Bad', address: '0 Nowhere', coordinate_status: 'invalid', coordinate_address_fingerprint: await addressFingerprint('0 Nowhere') });
+  const supabase = fakeSupabase(tables);
+  const p = provider();
+  const deps = { supabase, user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, privateCache: new Map(), includePrivate: true };
+  // An unresolved home whose only place is known invalid: no geocode at all.
+  let out = await computeCommute(request([{ id: 'bad', address: '0 Nowhere' }], [{ id: 'fresh', address: fresh.address }]), deps);
+  assert.equal(out.body.results.fresh.bad.status, 'destination_invalid');
+  assert.equal(p.calls.geocode.length, 0);
+  // A home that is unestablished: its uncached private place is not geocoded.
+  tables.homes.push({ id: 'vague', search_id: SEARCH, address: '12 Pine St', coordinate_status: 'unresolved' });
+  out = await computeCommute(request([{ id: workId, address: V9[0].address }], [{ id: 'vague', address: '12 Pine St' }]), deps);
+  assert.equal(out.body.results.vague[workId].status, 'home_unestablished');
+  assert.equal(p.calls.geocode.length, 0);
+  // Positive control: an eligible pair still geocodes each end once.
+  out = await computeCommute(request([{ id: workId, address: V9[0].address }], [{ id: 'fresh', address: fresh.address }]), deps);
+  assert.deepEqual(out.body.results.fresh[workId], ok(10));
+  assert.deepEqual(p.calls.geocode.sort(), [fresh.address, V9[0].address].sort());
+});
+
+async function manyHomes(n) {
+  return Promise.all(Array.from({ length: n }, (_, i) => resolvedHome(`m${i + 1}`, `${i + 1} Maple St, Columbus, OH 43206`)));
+}
+
+test('review 2: 26 homes in one batch are all answered — requests stay within the server’s limits', async () => {
+  const tables = await tablesFor();
+  const many = await manyHomes(26);
+  tables.homes = many;
+  const p = provider();
+  const timer = manual();
+  const sent = [];
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    sent.push(body);
+    const out = await computeCommute(body, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, privateCache: new Map(), includePrivate: true });
+    return { ok: true, json: async () => out.body };
+  };
+  const scheduler = createCommuteScheduler({ fetchImpl, ...timer });
+  const place = scoped([{ id: 'legacy-1', label: 'Office', address: '1 Main St, Columbus, OH 43215', maxDriveMinutes: 30 }]);
+  const asHomes = many.map((h) => ({ id: h.id, address: h.address, coordinateStatus: 'resolved' }));
+  asHomes.forEach((home) => scheduler.schedule(home, place));
+  await timer.run();
+  for (const body of sent) {
+    assert.ok(new Set(body.groups.flatMap((g) => g.homes.map((h) => h.id))).size <= 25);
+  }
+  assert.equal(sent.length, 2);
+  asHomes.forEach((home) => assert.deepEqual(scheduler.read(home, place[0]).status, 'ok', home.id));
+  assert.equal(scheduler._state().inFlight, 0);
+});
+
+test('review 2: the server defers (never drops) pairs past its limits, and the browser asks again', async () => {
+  const tables = await tablesFor();
+  tables.homes = await manyHomes(26);
+  const body = { scope: `${USER}:${SEARCH}`, groups: [
+    { homes: tables.homes.slice(0, 25).map((h) => ({ id: h.id, address: h.address })), destinations: [{ id: 'legacy-1', address: '1 Main St, Columbus, OH 43215' }] },
+    { homes: [{ id: 'm26', address: tables.homes[25].address }], destinations: [{ id: 'legacy-1', address: '1 Main St, Columbus, OH 43215' }] },
+  ] };
+  const p = provider();
+  const out = await computeCommute(body, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, includePrivate: true });
+  assert.equal(out.body.results.m26['legacy-1'].status, 'deferred');
+  assert.deepEqual(out.body.results.m25['legacy-1'], ok(10));
+  // A deferred pair is asked again (not cached); repeated deferral ends as Unknown.
+  for (const always of [false, true]) {
+    const timer = manual();
+    let n = 0;
+    const server = fakeServer((b) => {
+      n += 1;
+      const deferred = always || n === 1;
+      return { results: { [b.groups[0].homes[0].id]: { [b.groups[0].destinations[0].id]: deferred ? { status: 'deferred', minutes: null } : ok(7) } } };
+    });
+    const scheduler = createCommuteScheduler({ fetchImpl: server.fetchImpl, ...timer });
+    scheduler.schedule(homes[0], [places[0]]);
+    for (let i = 0; i < 6; i += 1) await timer.run();
+    const state = scheduler.read(homes[0], places[0]);
+    if (always) { assert.equal(state.status, 'unavailable'); assert.equal(server.calls.length, 4); } else { assert.equal(state.minutes, 7); assert.equal(server.calls.length, 2); }
+  }
+});
+
+test('review 3: provider, database and route errors never put an address, label, coordinate, limit or key in a log', async () => {
+  const tables = await tablesFor();
+  tables.homes.push({ id: 'fresh', search_id: SEARCH, address: '8 Elm St, Columbus, OH 43206', coordinate_status: 'unresolved' });
+  const secrets = ['Market', '100 Market St', 'Elm St', 'geo-test', 'routes-test', '39.9', '-83', 'Work', 'limit 25', 'Invalid request'];
+  const echo = `Invalid request for 100 Market St, Columbus, OH 43215 (8 Elm St) at 39.9,-83 key=geo-test routes-test Work limit 25`;
+  const fetchImpl = async (url) => {
+    if (url.startsWith('https://maps.googleapis.com')) {
+      if (url.includes('Elm')) return { ok: true, status: 200, json: async () => ({ status: 'OK', results: [{ geometry: { location: { lat: 39.95, lng: -82.99 } } }] }) };
+      return { ok: false, status: 400, json: async () => ({ status: 'INVALID_REQUEST', error_message: echo }) };
+    }
+    return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: echo } }) };
+  };
+  const supabase = fakeSupabase(tables);
+  const update = supabase.from;
+  supabase.from = (table) => {
+    const builder = update(table);
+    const original = builder.update;
+    builder.update = (values) => { original(values); return { eq: () => Promise.resolve({ error: { code: '42501', message: echo } }) }; };
+    return builder;
+  };
+  const { log, lines } = silent();
+  await computeCommute(request([{ id: workId, address: V9[0].address }, { id: 'legacy-1', address: '1 Main St, Columbus, OH 43215' }], [{ id: 'fresh', address: '8 Elm St, Columbus, OH 43206' }]), {
+    supabase, user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl, log, privateCache: new Map(), includePrivate: true,
+  });
+  // A thrown request error (its message can hold the URL and key).
+  const thrower = async () => { const e = new TypeError(echo); e.code = echo; throw e; };
+  await computeCommute(request([{ id: workId, address: V9[0].address }]), { supabase: fakeSupabase(await tablesFor()), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: thrower, log, privateCache: new Map(), includePrivate: true });
+  const logged = JSON.stringify(lines);
+  assert.match(logged, /INVALID_REQUEST/);
+  assert.match(logged, /42501/);
+  for (const secret of secrets) assert.ok(!logged.includes(secret), `log leaked ${secret}`);
+  // The route's own catch uses the same sanitizer.
+  const { safeLogFields } = await import('../src/lib/commuteRouting.js');
+  const fields = safeLogFields(Object.assign(new Error(echo), { code: echo, status: echo }));
+  assert.deepEqual(fields, { errorName: 'Error', code: null, httpStatus: null });
+  assert.deepEqual(safeLogFields({ name: 'PostgrestError', code: 'PGRST116', message: echo }), { errorName: 'PostgrestError', code: 'PGRST116', httpStatus: null });
+  const route = read('src/app/api/commute/route.js');
+  assert.match(route, /console\.error\('Commute route failed', safeLogFields\(error\)\);/);
+  assert.doesNotMatch(read('src/lib/commuteRouting.js'), /message: (body|error|errorBody)\??\./);
+});

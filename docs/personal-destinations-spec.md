@@ -80,9 +80,23 @@ The browser half is `src/lib/commuteScheduler.js`. The server half is
     example 3 elements, not 4.
   - Pairs already cached or in flight are never requested again.
   - A limit-only edit makes no request.
+- **Only eligible pairs are geocoded.** A home or place is geocoded only
+  when it belongs to an eligible, non-stale pair. It is also skipped when the
+  other end of the pair is already known to be unroutable (unestablished,
+  invalid or ambiguous). A home is geocoded before its places, and a place
+  only once a home it pairs with has resolved.
+- **Shared request limits.** The browser and server use the same limits
+  (`COMMUTE_REQUEST_LIMITS` in `commute.js`): 25 distinct homes, 25 distinct
+  places and 8 groups per request. The browser packs requests to fit them.
+  - If a request still exceeds a limit, the server answers `deferred` for
+    every pair past it. It never drops a pair silently.
+  - The browser asks again for a deferred pair, up to 3 times. After that the
+    pair shows as Unknown.
 - **Failures** are cached as unavailable for the session.
-- **Logs** contain counts only. They never contain an address, label,
-  coordinate or limit.
+- **Logs** contain counts and allow-listed codes only (`safeLogFields`).
+  - A provider, database or route error message is never logged, because it
+    can echo an address, coordinate or key.
+  - Logs never contain an address, label, coordinate, limit or API key.
 
 ## Privacy
 

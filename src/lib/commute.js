@@ -1,3 +1,8 @@
+// One /api/commute request: at most this many distinct homes and distinct
+// places, in at most this many groups. The browser packs requests to these
+// limits and the server defers (never drops) anything past them.
+export const COMMUTE_REQUEST_LIMITS = Object.freeze({ homes: 25, destinations: 25, groups: 8 });
+
 export function normalizeAddress(address) {
   return String(address || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
