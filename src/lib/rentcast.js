@@ -288,6 +288,25 @@ export function rentCastListingStatus(listing) {
   return status === 'active' ? 'active' : status === 'inactive' ? 'inactive' : 'unknown';
 }
 
+// Package 5d (spec §5.4, PI-0 §13): a listing RentCast last saw more than
+// this long before the request is history, whatever its status says.
+export const LISTING_FRESH_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a listing (raw or snapshot) is history only at `now`: Inactive, or
+ * last seen more than LISTING_FRESH_DAYS before `now`. Without `now` only the
+ * status decides (callers that predate 5d). An unreported status is not
+ * current either, but it is not called history: it is simply not current.
+ */
+export function rentCastListingIsHistorical(listing, now = null) {
+  if (!listing) return false;
+  if (rentCastListingStatus(listing) === 'inactive') return true;
+  const at = now === null || now === undefined ? null : new Date(now).getTime();
+  const seen = typeof listing.lastSeenDate === 'string' ? new Date(listing.lastSeenDate).getTime() : NaN;
+  return at !== null && Number.isFinite(at) && Number.isFinite(seen) && at - seen > LISTING_FRESH_DAYS * DAY_MS;
+}
+
 function isoDateOnly(value) {
   if (typeof value !== 'string') return null;
   const date = new Date(value);
@@ -337,7 +356,7 @@ export function rentCastListingHistory(history, kind = 'sale') {
   return out.sort((a, b) => (a.listedDate < b.listedDate ? 1 : -1)).slice(0, 10);
 }
 
-function listingSnapshot(listing, kind = 'sale') {
+function listingSnapshot(listing, kind = 'sale', stale = false) {
   if (!listing) return null;
   const status = rentCastListingStatus(listing);
   const price = num(listing.price);
@@ -353,12 +372,14 @@ function listingSnapshot(listing, kind = 'sale') {
   };
   const listingType = rentCastListingType(listing.listingType);
   if (listingType) snapshot.listingType = listingType;
+  // 5d: an Active listing RentCast has not seen for over a week is history only.
+  if (stale) snapshot.stale = true;
   const history = rentCastListingHistory(listing.history, kind);
   if (history.length) snapshot.history = history;
   return snapshot;
 }
 
-const LISTING_STATUS_LABELS = { active: 'Active', inactive: 'Inactive (no longer listed)', unknown: 'Not reported' };
+const LISTING_STATUS_LABELS = { active: 'Active', inactive: 'Inactive (no longer listed)', unknown: 'Not reported', stale: 'Not current (last seen over a week ago)' };
 
 function formatUsd(value) {
   return `$${Math.round(value).toLocaleString('en-US')}`;
@@ -370,7 +391,7 @@ function formatUsd(value) {
  *   /v1/listings/rental/long-term, or null
  * @param {{ apartmentCommunity?: boolean, requestedAddress?: string }} options
  */
-export function normalizeRentCastFields(rawProperty, rawListing, { apartmentCommunity = false, requestedAddress = '', listingKind = 'sale' } = {}) {
+export function normalizeRentCastFields(rawProperty, rawListing, { apartmentCommunity = false, requestedAddress = '', listingKind = 'sale', now = null } = {}) {
   // A result for a different address is dropped, never merged.
   const addressCheck = {
     property: rawProperty ? rentCastAddressMatch(requestedAddress, rawProperty.formattedAddress) : null,
@@ -379,86 +400,112 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
   const property = addressCheck.property === 'mismatch' ? null : rawProperty;
   const listing = addressCheck.listing === 'mismatch' ? null : rawListing;
   const fields = {};
-
-  const address = apartmentCommunity
-    ? property?.formattedAddress || listing?.formattedAddress
-    : listing?.formattedAddress || property?.formattedAddress;
-  if (address) fields.address = address;
+  // Package 5d review: which endpoint supplied each field ('property' or
+  // 'listing'), so each endpoint's capture holds only its own statements.
+  const fieldSources = {};
+  const from = (key, source) => { if (fields[key] !== undefined && fields[key] !== null && fields[key] !== '') fieldSources[key] = source; };
 
   // A community address can return one arbitrary advertised unit. In apartment
   // mode that listing is not evidence about the option the user is considering.
   const optionListing = apartmentCommunity ? null : listing;
   const listingStatus = optionListing ? rentCastListingStatus(optionListing) : null;
-  // Only an Active listing's price is an asking price (or current rent), and only
-  // an Active listing is still accumulating days on market. An Inactive or
-  // unreported listing's last price stays in the snapshot, labelled as such.
-  const activeListing = listingStatus === 'active' ? optionListing : null;
+  // Package 5d: `now` is the request time. An Active listing last seen more
+  // than 7 days before it is history only, exactly like an Inactive one.
+  const staleListing = listingStatus === 'active' && rentCastListingIsHistorical(optionListing, now);
+  // Only a CURRENT listing (Active, and seen within the last week) supplies
+  // anything applied: its asking price (or current rent), days on market, and
+  // its statements about the home. An Inactive, stale or unreported listing is
+  // history: it stays in the snapshot as dated context (status, last price,
+  // dates, MLS number), never as a value, so it never reaches Home Facts or
+  // Match. Values the county record supplied stay exactly as they are.
+  const activeListing = listingStatus === 'active' && !staleListing ? optionListing : null;
+
+  const listingAddress = apartmentCommunity ? listing?.formattedAddress : activeListing?.formattedAddress;
+  const address = apartmentCommunity
+    ? property?.formattedAddress || listingAddress
+    : listingAddress || property?.formattedAddress;
+  const addressFrom = apartmentCommunity ? (property?.formattedAddress ? 'property' : 'listing') : (listingAddress ? 'listing' : 'property');
+  if (address) { fields.address = address; from('address', addressFrom); }
+
   const price = activeListing?.price;
-  if (price !== undefined && price !== null) fields.price = formatPrice(price);
+  if (price !== undefined && price !== null) { fields.price = formatPrice(price); from('price', 'listing'); }
 
-  // Size: a current listing first, then the property record, then the last known
-  // attributes of an inactive listing. Apartment communities take none of them.
-  const sized = (key) => (apartmentCommunity ? null : activeListing?.[key] ?? property?.[key] ?? optionListing?.[key]);
-  const beds = sized('bedrooms');
-  if (beds !== undefined && beds !== null) fields.beds = formatDecimal(beds);
+  // Size: a current listing first, then the property record. Apartment
+  // communities take none of them.
+  const sized = (key) => {
+    if (apartmentCommunity) return [null, null];
+    if (activeListing?.[key] !== undefined && activeListing?.[key] !== null) return [activeListing[key], 'listing'];
+    return [property?.[key], 'property'];
+  };
+  const [beds, bedsFrom] = sized('bedrooms');
+  if (beds !== undefined && beds !== null) { fields.beds = formatDecimal(beds); from('beds', bedsFrom); }
 
-  const baths = sized('bathrooms');
-  if (baths !== undefined && baths !== null) fields.baths = formatDecimal(baths);
+  const [baths, bathsFrom] = sized('bathrooms');
+  if (baths !== undefined && baths !== null) { fields.baths = formatDecimal(baths); from('baths', bathsFrom); }
 
-  const sqft = sized('squareFootage');
-  if (sqft !== undefined && sqft !== null) fields.sqft = formatInt(sqft);
+  const [sqft, sqftFrom] = sized('squareFootage');
+  if (sqft !== undefined && sqft !== null) { fields.sqft = formatInt(sqft); from('sqft', sqftFrom); }
 
   // Documented in square feet. Zero or negative is not a lot size.
-  const lotSize = num(property?.lotSize ?? optionListing?.lotSize);
-  if (lotSize !== null && lotSize > 0) fields.lotSize = formatLotSize(lotSize);
+  const lotFromRecord = num(property?.lotSize);
+  const lotSize = lotFromRecord ?? num(activeListing?.lotSize);
+  if (lotSize !== null && lotSize > 0) { fields.lotSize = formatLotSize(lotSize); from('lotSize', lotFromRecord !== null ? 'property' : 'listing'); }
 
   const yearBuilt = property?.yearBuilt;
-  if (yearBuilt !== undefined && yearBuilt !== null) fields.yearBuilt = formatInt(yearBuilt);
+  if (yearBuilt !== undefined && yearBuilt !== null) { fields.yearBuilt = formatInt(yearBuilt); from('yearBuilt', 'property'); }
 
-  const propertyType = canonicalPropertyType(optionListing?.propertyType ?? property?.propertyType);
-  if (propertyType) fields.propertyType = propertyType;
+  const listingType = canonicalPropertyType(activeListing?.propertyType);
+  const propertyType = listingType || canonicalPropertyType(property?.propertyType);
+  if (propertyType) { fields.propertyType = propertyType; from('propertyType', listingType ? 'listing' : 'property'); }
 
   const features = (!apartmentCommunity && property?.features && typeof property.features === 'object') ? property.features : {};
 
   const garageSpaces = num(features.garageSpaces);
-  if (garageSpaces !== null && garageSpaces >= 0) fields.garageSpaces = formatInt(garageSpaces);
+  if (garageSpaces !== null && garageSpaces >= 0) { fields.garageSpaces = formatInt(garageSpaces); from('garageSpaces', 'property'); }
 
   // Home Facts details: only the documented descriptive fields. The documented
   // features.heating / features.cooling are presence flags; a flag says nothing
   // about the kind of system, so it never becomes a heating or cooling value.
   const heating = descriptiveText(features.heatingType);
-  if (heating) fields.heating = heating;
+  if (heating) { fields.heating = heating; from('heating', 'property'); }
   const cooling = descriptiveText(features.coolingType);
-  if (cooling) fields.cooling = cooling;
+  if (cooling) { fields.cooling = cooling; from('cooling', 'property'); }
   const exterior = descriptiveText(features.exteriorType);
-  if (exterior) fields.exterior = exterior;
+  if (exterior) { fields.exterior = exterior; from('exterior', 'property'); }
   const roof = descriptiveText(features.roofType);
-  if (roof) fields.roof = roof;
+  if (roof) { fields.roof = roof; from('roof', 'property'); }
   const garageType = canonicalGarageType(features.garageType);
-  if (garageType) fields.garageType = garageType;
+  if (garageType) { fields.garageType = garageType; from('garageType', 'property'); }
 
-  // The MLS number is the listing's own ID; RentCast's internal record id is not.
-  const listingId = descriptiveText(optionListing?.mlsNumber == null ? null : String(optionListing.mlsNumber));
-  if (listingId) fields.listingId = listingId;
+  // The MLS number is the listing's own ID; RentCast's internal record id is
+  // not. A historical listing's number stays in its dated context only.
+  const listingId = descriptiveText(activeListing?.mlsNumber == null ? null : String(activeListing.mlsNumber));
+  if (listingId) { fields.listingId = listingId; from('listingId', 'listing'); }
 
   const daysOnMarket = activeListing?.daysOnMarket;
-  if (daysOnMarket !== undefined && daysOnMarket !== null) fields.daysOnMarket = formatInt(daysOnMarket);
+  if (daysOnMarket !== undefined && daysOnMarket !== null) { fields.daysOnMarket = formatInt(daysOnMarket); from('daysOnMarket', 'listing'); }
 
   // Coordinates only from a result whose address matched the one we asked for,
   // so the point can be trusted for this exact address (see HomeModal submit).
+  // A historical listing supplies none.
   const coordinates = rentCastCoordinates(
     addressCheck.property === 'match' ? property : null,
-    addressCheck.listing === 'match' ? optionListing : null,
+    addressCheck.listing === 'match' ? activeListing : null,
   );
   if (coordinates) {
     fields.latitude = coordinates.latitude;
     fields.longitude = coordinates.longitude;
+    const pointFrom = addressCheck.property === 'match' && rentCastCoordinates(property, null) ? 'property' : 'listing';
+    from('latitude', pointFrom);
+    from('longitude', pointFrom);
   }
 
   // HOA fee: documented on both the property record and the listing as the
   // MONTHLY fee. 0 is a confirmed $0/mo, not "no HOA"; absent stays Unknown.
-  const hoaFee = num(property?.hoa?.fee ?? optionListing?.hoa?.fee);
-  if (hoaFee !== null && hoaFee >= 0) fields.hoaFeeMonthly = hoaFee;
+  // Only a current listing's fee counts.
+  const recordHoa = num(property?.hoa?.fee);
+  const hoaFee = recordHoa ?? num(activeListing?.hoa?.fee);
+  if (hoaFee !== null && hoaFee >= 0) { fields.hoaFeeMonthly = hoaFee; from('hoaFeeMonthly', recordHoa !== null ? 'property' : 'listing'); }
 
   // Property tax: factual annual amount only — never turned into a monthly/escrow
   // estimate, and always paired with the year it actually applies to.
@@ -466,11 +513,13 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
   if (recentTax) {
     fields.propertyTaxAnnual = recentTax.total;
     fields.propertyTaxYear = recentTax.year;
+    from('propertyTaxAnnual', 'property');
+    from('propertyTaxYear', 'property');
   }
 
   // Drop any keys that ended up null/empty after formatting.
   Object.keys(fields).forEach((k) => {
-    if (fields[k] === null || fields[k] === undefined || fields[k] === '') delete fields[k];
+    if (fields[k] === null || fields[k] === undefined || fields[k] === '') { delete fields[k]; delete fieldSources[k]; }
   });
 
   const findings = findingsFromFields(fields, {
@@ -479,7 +528,7 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
     evidenceStrength: EVIDENCE_STRENGTH.AUTHORITATIVE,
   });
   const { resolutions, fieldPatch } = resolveImport(findings);
-  const listingMeta = listingSnapshot(optionListing, listingKind);
+  const listingMeta = listingSnapshot(optionListing, listingKind, staleListing);
   // A presence flag is shown only when it says the system exists and no type
   // was given. false is not shown: it is not documented as "has none".
   const systemFact = (type, flag) => descriptiveText(type) || (flag === true ? true : null);
@@ -501,9 +550,9 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
     fact('viewType', 'View', descriptiveText(features.viewType), 'features'),
     fact('heating', 'Heating', systemFact(features.heatingType, features.heating), 'utilities'),
     fact('cooling', 'Cooling', systemFact(features.coolingType, features.cooling), 'utilities'),
-    listingMeta && fact('status', 'Listing status', LISTING_STATUS_LABELS[listingMeta.status], 'listing'),
+    listingMeta && fact('status', 'Listing status', LISTING_STATUS_LABELS[listingMeta.stale ? 'stale' : listingMeta.status], 'listing'),
     listingMeta?.listingType && listingMeta.listingType !== 'Standard' && fact('listingType', 'Listing type', listingMeta.listingType, 'listing'),
-    listingMeta && listingMeta.status !== 'active' && listingMeta.lastKnownPrice !== null
+    listingMeta && (listingMeta.status !== 'active' || listingMeta.stale) && listingMeta.lastKnownPrice !== null
       && fact('lastKnownPrice', 'Last listed price', `${formatUsd(listingMeta.lastKnownPrice)} (not a current asking price)`, 'listing'),
     listingMeta && fact('listedDate', 'Listed', listingMeta.listedDate, 'listing'),
     listingMeta && fact('removedDate', 'Removed from market', listingMeta.removedDate, 'listing'),
@@ -517,6 +566,7 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
   return {
     fields: fieldPatch, findings, resolutions, listingFacts, descriptionFeatures,
     listing: listingMeta, addressCheck,
+    fieldSources: Object.fromEntries(Object.keys(fieldPatch).filter((key) => fieldSources[key]).map((key) => [key, fieldSources[key]])),
     foundAny: Object.keys(fieldPatch).length > 0 || listingFacts.length > 0,
   };
 }

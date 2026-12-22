@@ -182,7 +182,9 @@ test('wiring: Home Facts shows dated context and hints only for Unknown fields; 
   assert.match(facts, /Subdivision: \{record\.subdivision\} · county records/);
   assert.doesNotMatch(facts.slice(facts.indexOf('function ListingContext'), facts.indexOf('function Row')), /<details/, 'listing context stays in its review sheet');
   const modal = read('src/components/HomeModal.jsx');
-  assert.match(modal, /importResult\.listing\?\.status === 'active' && \['New Construction', 'Foreclosure', 'Short Sale'\]\.includes\(importResult\.listing\?\.listingType\)/);
+  // Package 5d review: a stale Active listing is not current (listingStatusNow).
+  assert.match(modal, /listingStatusNow\(importResult\.listing\) === 'active' && \['New Construction', 'Foreclosure', 'Short Sale'\]\.includes\(importResult\.listing\?\.listingType\)/);
+  assert.match(modal, /const listingStatusNow = \(listing\) => \(listing\?\.status === 'active' && listing\.stale \? 'inactive' : listing\?\.status\);/);
   const criteria = read('src/components/MatchCriteria.jsx');
   assert.match(criteria, /Records can be out of date\. Choose Yes or No yourself\./);
 });

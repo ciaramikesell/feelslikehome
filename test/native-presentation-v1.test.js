@@ -114,13 +114,13 @@ test('HomeModal.jsx (Add Home) was deliberately left off the Sheet primitive in 
 
 /* ---------------------------- Share-to-FLH preparation ---------------------------- */
 
-test('/homes?url=<listing URL> opens Add Home pre-filled and auto-looked-up, reusing the existing Find-a-home flow', () => {
+test('/homes?url=<listing URL> opens Add Home pre-filled, reusing the existing Find-a-home flow (5d: looked up when the buyer presses the button naming its address)', () => {
   assert.match(homesBoard, /searchParams\.get\('url'\)/);
   assert.match(homesBoard, /openHomeModal\(validUrl \? \{ \.\.\.emptyHome\(\), listingUrl: rawUrl\.trim\(\) \} : emptyHome\(\), \{ autoFind: validUrl \}\)/);
   assert.match(homesBoard, /autoFindOnMount=\{modalAutoFind\}/);
 
   assert.match(homeModal, /autoFindOnMount = false/);
-  assert.match(homeModal, /if \(autoFindOnMount && findInput\.trim\(\)\) handleFind\(\);/);
+  assert.match(homeModal, /if \(autoFindOnMount && findInput\.trim\(\) && isLikelyListingUrl\(findInput\.trim\(\)\) && !extractAddressFromListingUrl\(findInput\.trim\(\)\)\?\.address\) handleFind\(\);/);
   assert.match(homeModal, /see \/homes\?url= in HomesBoard\.jsx/);
 });
 

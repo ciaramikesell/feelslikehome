@@ -17,6 +17,10 @@ const factOf = (result, key) => result.listingFacts.find((item) => item.key === 
 
 /* --------------------------- complete and partial --------------------------- */
 
+// Package 5d: a listing is current only within 7 days of when RentCast last
+// saw it. These lookups run at the documented fixtures' own time.
+const FIXTURE_NOW = Date.parse('2026-10-19T12:00:00.000Z');
+
 test('complete property record + active listing: documented fields map, nothing else is guessed', () => {
   const result = normalizeRentCastFields(documentedProperty(), documentedSaleListing(), { requestedAddress: ASKED });
   assert.deepEqual(result.fields, {
@@ -67,8 +71,11 @@ test('inactive listing: its last price is never the asking price, and is labelle
   assert.equal(factOf(result, 'lastKnownPrice'), '$289,000 (not a current asking price)');
   assert.equal(factOf(result, 'removedDate'), '2026-08-01');
   assert.equal(result.listing.lastKnownPrice, 289000);
-  // With no property record, the inactive listing's own attributes still fill size.
-  assert.equal(normalizeRentCastFields(null, inactive, { requestedAddress: ASKED }).fields.beds, '4');
+  // Package 5d review: an inactive listing is history only. With no property
+  // record it fills nothing at all (its attributes stay as dated context).
+  const alone = normalizeRentCastFields(null, inactive, { requestedAddress: ASKED });
+  assert.deepEqual(alone.fields, {});
+  assert.equal(factOf(alone, 'status'), 'Inactive (no longer listed)');
 });
 
 test('missing or unrecognized status is "Not reported", never treated as active', () => {
@@ -281,21 +288,21 @@ const KEY = 'test-key-not-real';
 
 test('lookup: exactly two requests, to the documented endpoints, with the key only in a header', async () => {
   const { status, body, calls } = await withFetch(answer({ property: () => json([documentedProperty()]), listing: () => json([documentedSaleListing()]) }),
-    () => lookupRentCast(ASKED, 'sale', KEY));
+    () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   assert.equal(status, 200);
   assert.equal(body.found, true);
   assert.deepEqual(body.sources, { property: 'ok', listing: 'ok' });
   assert.equal(body.partial, undefined);
   assert.deepEqual(calls.map(({ url }) => new URL(url).pathname).sort(), ['/v1/listings/sale', '/v1/properties']);
   assert.ok(calls.every(({ url, options }) => !url.includes(KEY) && options.headers['X-Api-Key'] === KEY));
-  const rental = await withFetch(answer({ property: () => json([]), listing: () => json([documentedRentalListing()]) }), () => lookupRentCast(ASKED, 'rental', KEY));
+  const rental = await withFetch(answer({ property: () => json([]), listing: () => json([documentedRentalListing()]) }), () => lookupRentCast(ASKED, 'rental', KEY, { now: FIXTURE_NOW }));
   assert.ok(rental.calls.some(({ url }) => new URL(url).pathname === '/v1/listings/rental/long-term'));
   assert.equal(rental.body.fields.price, '2150');
 });
 
 test('lookup: listing fails, property found — keep the property facts and say listing details are missing', async () => {
   const { status, body, logs } = await withFetch(answer({ property: () => json([documentedProperty()]), listing: () => json({ message: 'boom' }, 503) }),
-    () => lookupRentCast(ASKED, 'sale', KEY));
+    () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   assert.equal(status, 200);
   assert.equal(body.partial, 'listing_unavailable');
   assert.equal(body.fields.price, undefined);
@@ -308,13 +315,13 @@ test('lookup: listing fails, property found — keep the property facts and say 
 
 test('lookup: property fails, listing found — keep the listing, say property records are missing', async () => {
   const { body } = await withFetch(answer({ property: () => { throw new TypeError('network'); }, listing: () => json([documentedSaleListing()]) }),
-    () => lookupRentCast(ASKED, 'sale', KEY));
+    () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   assert.equal(body.partial, 'property_unavailable');
   assert.equal(body.fields.price, '289000');
 });
 
 test('lookup: failures are told apart — rate limit, timeout, refused address, outage — never "not found"', async () => {
-  const run = (property, listing) => withFetch(answer({ property, listing }), () => lookupRentCast(ASKED, 'sale', KEY));
+  const run = (property, listing) => withFetch(answer({ property, listing }), () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   const limited = await run(() => json({}, 429), () => json({}, 429));
   assert.deepEqual([limited.status, limited.body.reason], [429, 'rate_limited']);
   const abort = () => { throw new DOMException('Aborted', 'AbortError'); };
@@ -332,12 +339,12 @@ test('lookup: failures are told apart — rate limit, timeout, refused address, 
 });
 
 test('lookup: genuinely nothing found, or only another address, says so calmly', async () => {
-  const none = await withFetch(answer({ property: () => json([], 200), listing: () => new Response('', { status: 404 }) }), () => lookupRentCast(ASKED, 'sale', KEY));
+  const none = await withFetch(answer({ property: () => json([], 200), listing: () => new Response('', { status: 404 }) }), () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   assert.equal(none.status, 200);
   assert.equal(none.body.found, false);
   assert.match(none.body.message, /No property data was found/);
   const other = await withFetch(answer({ property: () => json([documentedProperty({ formattedAddress: '9 Other Rd, Testville, MI 48000' })]), listing: () => json([]) }),
-    () => lookupRentCast(ASKED, 'sale', KEY));
+    () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   assert.equal(other.body.found, false);
   assert.equal(other.body.sources.property, 'mismatch');
   assert.match(other.body.message, /exact address/);
@@ -351,7 +358,7 @@ test('Add Home shows reason-specific, non-technical failure notes and the partia
   assert.match(modal, /PARTIAL_NOTES\[importResult\.partial\]/);
   assert.match(modal, /importedCoordinatePatch\(form, importResult\)/);
   // The found card's price line (src/lib/addHomeSave.js) never shows an inactive listing's last price as asking.
-  assert.match(modal, /foundHomePriceLine\(form, priorities\.searchType, importResult\.listing\?\.status\)/);
+  assert.match(modal, /foundHomePriceLine\(form, priorities\.searchType, listingStatusNow\(importResult\.listing\)\)/);
   assert.match(readFileSync(new URL('../src/lib/addHomeSave.js', import.meta.url), 'utf8'), /'No current asking price'/);
   const notes = modal.slice(modal.indexOf('const LOOKUP_FAILURE_NOTES'), modal.indexOf('function ImportFoundCard'));
   assert.doesNotMatch(notes, /RentCast|429|502|504|rate limit|API/i);
@@ -360,8 +367,10 @@ test('Add Home shows reason-specific, non-technical failure notes and the partia
 test('listing bookkeeping is shown but not counted as a home detail', () => {
   const active = normalizeRentCastFields(null, documentedSaleListing(), { requestedAddress: ASKED });
   const inactive = normalizeRentCastFields(null, documentedSaleListing({ status: 'Inactive', removedDate: '2026-08-01T00:00:00.000Z' }), { requestedAddress: ASKED });
-  // The inactive import loses price and days on market and gains only bookkeeping.
-  assert.equal(importedDetailCount(inactive), importedDetailCount(active) - 2);
+  // Package 5d review: the inactive import supplies no detail at all (history
+  // only); its bookkeeping is shown, never counted.
+  assert.deepEqual(inactive.fields, {});
+  assert.ok(importedDetailCount(inactive) <= importedDetailCount(active) - 2);
 });
 
 /* --------------------------- final review (PR #161) --------------------------- */
@@ -440,7 +449,7 @@ test('owner, agent, office, sale history and assessments never reach the client 
     listingAgent: { name: 'Agent Example', phone: '5550100', email: 'agent@example.test' },
     listingOffice: { name: 'Office Example', phone: '5550101' }, history: { '2026-09-20': { price: 289000 } },
   });
-  const { body } = await withFetch(answer({ property: () => json([property]), listing: () => json([listing]) }), () => lookupRentCast(ASKED, 'sale', KEY));
+  const { body } = await withFetch(answer({ property: () => json([property]), listing: () => json([listing]) }), () => lookupRentCast(ASKED, 'sale', KEY, { now: FIXTURE_NOW }));
   const snapshot = listingImportSnapshot({ ...body, searchedAddress: ASKED });
   for (const text of [JSON.stringify(body), JSON.stringify(snapshot)]) {
     for (const secret of ['Pat Example', '9 Private Rd', '201000', 'Agent Example', 'agent@example.test', '5550100', 'Office Example', 'LOT 12', '12-34-567', '150000', 'owner', 'listingAgent', 'listingOffice']) {

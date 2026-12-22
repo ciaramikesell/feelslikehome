@@ -107,7 +107,8 @@ test('everything optional sits below Save Home, folded, and the Smart Paste revi
 test('the card is recognizable: address with location, price, essentials, and the photo or a neutral placeholder', () => {
   assert.match(card, /<h2 id="found-home-title" className="hh-serif">\{line1 \|\| form\.address\}<\/h2>/);
   assert.match(card, /<MapPin size=\{13\} aria-hidden="true" \/> \{line2\}/);
-  assert.match(card, /foundHomePriceLine\(form, priorities\.searchType, importResult\.listing\?\.status\)/);
+  // Package 5d review: a stale Active listing reads as no longer listed (listingStatusNow).
+  assert.match(card, /foundHomePriceLine\(form, priorities\.searchType, listingStatusNow\(importResult\.listing\)\)/);
   assert.match(card, /const facts = foundHomeEssentials\(form\);/);
   assert.match(modal, /\{src \? <HomePhoto src=\{src\} alt="" \/> : <span className="flh-found-placeholder" aria-hidden="true"><House size=\{30\} \/><\/span>\}/);
   // The lookup's detail count stays truthful (lookup only) and lookup data is not dropped from the save.
@@ -209,7 +210,9 @@ test('My Homes keeps the saved home and the Router Cache fix; the overlay opens 
 test('entry paths are unchanged: Share Extension / universal link intake, duplicate redirect, Find and lookup', () => {
   assert.match(board, /openHomeModal\(validUrl \? \{ \.\.\.emptyHome\(\), listingUrl: rawUrl\.trim\(\) \} : emptyHome\(\), \{ autoFind: validUrl \}\)/);
   assert.match(board, /const existing = findHomeByListingUrl\(homes, rawUrl\);\s*if \(existing\) \{/);
-  assert.match(modal, /if \(autoFindOnMount && findInput\.trim\(\)\) handleFind\(\);/);
+  // Package 5d (F-5): a shared link opens Add Home filled in, but makes no
+  // request until the buyer presses the button that names its address.
+  assert.match(modal, /if \(autoFindOnMount && findInput\.trim\(\) && isLikelyListingUrl\(findInput\.trim\(\)\) && !extractAddressFromListingUrl\(findInput\.trim\(\)\)\?\.address\) handleFind\(\);/);
   // One lookup per Find, never in the background; the compact line only reopens the input.
   assert.equal((modal.match(/fetch\('\/api\/import-listing'/g) || []).length, 1);
   assert.match(modal, /onClick=\{\(\) => setFindOpen\(true\)\} aria-label="Change the listing link or address">Change<\/button>/);

@@ -171,8 +171,11 @@ test('per-user limit: allows the limit, then refuses until the window passes; us
 });
 
 test('route: signed-in only; the limit is checked before any RentCast request; nothing personal in the response or logs', () => {
-  assert.ok(route.indexOf('auth.getUser()') < route.indexOf('limiter.take(user.id)'));
-  assert.ok(route.indexOf('limiter.take(user.id)') < route.indexOf('await lookupRentCast('));
+  assert.ok(route.indexOf('auth.getUser()') < route.indexOf('limiter.take(user.id'));
+  assert.ok(route.indexOf('limiter.take(user.id') < route.indexOf('await lookupRentCast('));
+  // Package 5d: the limit counts requests (the parts asked for), checked after `parts` is validated.
+  assert.ok(route.indexOf('const parts = lookupParts(body.parts);') < route.indexOf('limiter.take(user.id, Date.now(), { units: parts.length })'));
+  assert.ok(route.indexOf("budgetDecision(currentRentCastUsage()) === 'stop'") < route.indexOf('await lookupRentCast('));
   assert.match(route, /\{ error: 'You’ve looked up a lot of addresses in a short time\.', reason: 'user_limit' \},\s*\{ status: 429, headers: \{ 'Retry-After':/);
   assert.match(route, /console\.warn\('import-listing: per-user lookup limit reached'\);/);
   assert.doesNotMatch(route, /console\.\w+\([^)]*(?:user\.id|address|apiKey)/);
@@ -188,11 +191,13 @@ test('Add Home: duplicates and the session cache come before any request; failur
   const lookup = modal.match(/const lookupAddress = async \(rawAddress, opts = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
   const at = (needle) => lookup.indexOf(needle);
   assert.ok(at('findHomeByAddress(existingHomes, address)') > 0 && at('findHomeByAddress(existingHomes, address)') < at("fetch('/api/import-listing'"));
-  assert.ok(at('lookupCache.current.get(cacheKey)') < at("fetch('/api/import-listing'"));
-  assert.ok(at('Date.now() < cooldownUntil.current') < at("fetch('/api/import-listing'"));
-  assert.ok(at('networkLookups.current >= SESSION_LOOKUP_LIMIT') < at("fetch('/api/import-listing'"));
-  // Only a successful response is cached.
-  assert.ok(at('lookupCache.current.set(cacheKey, data)') > at('if (!res.ok) {'));
+  assert.ok(at('sessionParts(lookupCache.current, address, lookupMode)') < at("fetch('/api/import-listing'"));
+  // Package 5d: the session limit counts requests (sessionGate), before any request.
+  assert.ok(at('sessionGate({ parts: plan.parts, requestsMade: networkRequests.current, cooldownUntil: cooldownUntil.current })') < at("fetch('/api/import-listing'"));
+  assert.ok(at('enrichmentPlan(') < at("fetch('/api/import-listing'"), 'each endpoint is decided before any request');
+  assert.ok(at('isAddressEstablished(') < at('enrichmentPlan('), 'no request for an address that is not established');
+  // Only a successful response is cached, per endpoint.
+  assert.ok(at('rememberParts(lookupCache.current, address, lookupMode, body.records)') > at('if (!res.ok) {'));
   assert.match(lookup, /if \(res\.status === 429\) \{[\s\S]*?cooldownUntil\.current = Date\.now\(\)/);
   assert.match(lookup, /if \(!address \|\| importPhase === 'loading' \|\| lookupInFlight\.current \|\| address === lastLookupAddress\) return;/, 'repeated clicks and the same address make no request');
   assert.ok(at('lookupInFlight.current = true;') < at("fetch('/api/import-listing'"), 'set before the first await');
@@ -201,7 +206,7 @@ test('Add Home: duplicates and the session cache come before any request; failur
   // A lookup never decides property isolation itself (handleFind does, before it).
   assert.match(lookup, /setForm\(\(f\) => \(\{ \.\.\.f, address, \.\.\.\(opts\.listingUrl !== undefined/);
   assert.match(lookup, /importApplied\.current = nextAppliedFields\(importApplied\.current, f, applied\.form, applied\.cleared\);/);
-  assert.match(modal, /lookupAddress\(raw, \{ listingUrl: '' \}\);/, 'a plain address drops an earlier find’s link');
+  assert.match(modal, /lookupAddress\(raw, \{ listingUrl: '', fresh: plan !== 'keep' \}\);/, 'a plain address drops an earlier find’s link');
   // The manual path stays: every no-request safeguard ends on the address card.
   for (const reason of ['user_limit', 'session_limit', 'cooldown']) assert.match(modal, new RegExp(`${reason}: '[^']*Add (?:the address|this home by its address)`));
   // Save re-checks both URL and address duplicates.
@@ -231,7 +236,7 @@ test('Add Home: every Find decides isolation first; a different property is a fr
     assert.ok(fresh.includes(reset), reset);
   }
   // The session's cache, request count and cooldown are not the property's: they stay.
-  for (const kept of ['lookupCache', 'networkLookups', 'cooldownUntil']) assert.ok(!fresh.includes(kept), kept);
+  for (const kept of ['lookupCache', 'networkRequests', 'cooldownUntil']) assert.ok(!fresh.includes(kept), kept);
   // The question: Bring them along / Start fresh replay the same find, confirmed; Keep changes nothing.
   assert.match(modal, /const confirmSwitch = \(\{ keep = false \} = \{\}\) => \{ const input = pendingSwitch\?\.input; setPendingSwitch\(null\); if \(input\) handleFind\(input, \{ confirmed: true, keep \}\); \};/);
   assert.match(modal, /onBringAlong=\{\(\) => confirmSwitch\(\{ keep: true \}\)\} onStartFresh=\{\(\) => confirmSwitch\(\)\}/);

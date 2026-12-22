@@ -2866,6 +2866,12 @@ body:has(.rl-root) { --flh-status-bar-bg: #f8f4ec; }
 .flh-found-note strong { color: #3f4b39; font-size: 13.5px; }
 .flh-found-note p { margin: 2px 0 0; color: #4f5a48; font-size: 12px; line-height: 1.45; }
 .flh-found-status { margin: 0; color: var(--ink-soft); font-size: 12px; }
+/* Package 5d: no current listing on file (§5.4), and the address a link names (F-5). */
+.flh-no-listing { display: grid; gap: 8px; justify-items: start; margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--paper); border: 1px solid rgba(138,124,110,.25); }
+.flh-no-listing p { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.45; }
+.flh-no-listing .hh-btn { min-height: 44px; }
+.flh-link-address { margin: 8px 0 0; color: var(--ink-soft); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.flh-link-address b { color: var(--ink); font-weight: 600; }
 .flh-found-actions { display: grid; gap: 8px; }
 .flh-found-actions .hh-btn { justify-content: center; min-height: 48px; }
 .flh-found-actions .hh-btn-ghost { color: var(--brick); border-color: rgba(185,83,50,.4); }

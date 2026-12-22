@@ -15,7 +15,10 @@ const PROPERTY = {
 };
 const LISTING = {
   formattedAddress: PROPERTY.formattedAddress, latitude: 42.68, longitude: -82.73, price: 335000, bedrooms: 5, bathrooms: 2, squareFootage: 2080,
-  status: process.env.QA_RENTCAST_LISTING_STATUS || 'Active', listedDate: '2026-09-26T00:00:00.000Z', removedDate: null, lastSeenDate: '2026-10-18T00:00:00.000Z',
+  status: process.env.QA_RENTCAST_LISTING_STATUS || 'Active', listedDate: '2026-09-26T00:00:00.000Z', removedDate: null,
+  // Package 5d (§5.4): a listing last seen over a week before the lookup is
+  // history only, so the fixture is seen yesterday unless QA asks otherwise.
+  lastSeenDate: process.env.QA_RENTCAST_LISTING_LAST_SEEN || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
   daysOnMarket: 23, mlsName: 'QA MLS', mlsNumber: '20261076983',
 };
 // QA_RENTCAST_FAIL=listing|property|both answers that lookup with HTTP 503 (or 429 with QA_RENTCAST_FAIL_STATUS).

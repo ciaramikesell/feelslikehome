@@ -323,7 +323,8 @@ test('Add Home and Home Facts call these helpers; buyer-facing UI uses the Desig
   assert.match(modal, /const kept = importAfterLookup\(\{ address, pasted: pastedResultRef\.current, previous, answer \}\);/);
   assert.match(modal, /keepAfterLookup\(address, previousLookup, lookup\);/);
   assert.match(modal, /const kept = keepAfterLookup\(address, previousLookup, \{ found: false \}\);/);
-  assert.equal((modal.match(/lookupFailed\([^)]*, address, previousLookup\)/g) || []).length, 4);
+  // 5d: an unclear address, the session's own limits (one gate), a refused or failed request, and a combined failure.
+  assert.equal((modal.match(/lookupFailed\([^)]*, address, previousLookup\)/g) || []).length, 5);
   assert.match(modal, /textOwnRef\.current = pastedResultRef\.current\?\.sourceFields\?\.text \|\| null;/);
   assert.doesNotMatch(modal, /current\?\.source === 'raw-text' \? combineImportResults/);
   assert.match(modal, /draftConflicts\(\{ recordFields: allowlistedPatch\(providerResult\?\.fields \|\| \{\}, 'record'\), textFields: textOwnRef\.current \|\| \{\}, form, chosen: conflictChoices \}\)/);
