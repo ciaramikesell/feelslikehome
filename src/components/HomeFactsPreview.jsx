@@ -122,8 +122,8 @@ function AddHomePreview({ state, priorities }) {
     {saved && <p role="status" data-testid="preview-saved" data-save-calls={saveCalls} data-address={saved.home.address} data-price={saved.home.price} data-garage={saved.home.garageSpaces} data-snapshot-facts={saved.home.listingImport?.listingFacts?.length ?? 0} data-listing-url={saved.home.listingUrl} data-beds={saved.home.beds ?? ''} data-actions={JSON.stringify(saved.home.attributionActions || {})}>Saved. Opening Home Facts at {saved.href}</p>}
     {!open && !saved && <p role="status">Closed without saving.</p>}
     {open && <HomeModal
-      initial={{ ...emptyHome(), listingUrl: state === 'manual' ? '' : LISTING_URL }} priorities={priorities} userId={USER_ID}
-      onSave={onSave} onClose={() => setOpen(false)} autoFindOnMount={state !== 'manual'} existingHomes={existingHomes} importLanding
+      initial={{ ...emptyHome(), listingUrl: state === 'manual' || state === 'plain' ? '' : LISTING_URL }} priorities={priorities} userId={USER_ID}
+      onSave={onSave} onClose={() => setOpen(false)} autoFindOnMount={state !== 'manual' && state !== 'plain'} existingHomes={existingHomes} importLanding
     />}
   </main>;
 }
@@ -236,7 +236,9 @@ function EvidencePreview({ state }) {
 
 export default function HomeFactsPreview({ view = 'detail', state = 'full', section = 'facts' }) {
   const priorities = previewPriorities();
-  if (view === 'add') return <AddHomePreview state={state} priorities={priorities} />;
+  // Package 5d: `state=plain` is a buyer with no layout, garage, budget or No
+  // HOA criterion, so only the card essentials make the property record relevant.
+  if (view === 'add') return <AddHomePreview state={state} priorities={state === 'plain' ? applySearchChoice(normalizePriorities({}), 'home_buy') : priorities} />;
   if (view === 'evidence') return <EvidencePreview state={state} />;
   const fixture = HOME_STATES[state] || HOME_STATES.full;
   return <div className="hh-root" style={{ paddingTop: 24 }}>

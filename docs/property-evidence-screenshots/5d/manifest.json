@@ -1,0 +1,323 @@
+{
+  "baseUrl": "local dev (fixtures)",
+  "results": [
+    {
+      "journey": "link",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "1-link-names-the-address-320.png",
+        "2-link-looked-up-320.png"
+      ]
+    },
+    {
+      "journey": "history",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "3-history-no-current-listing-320.png",
+        "4-history-paste-the-listing-320.png"
+      ]
+    },
+    {
+      "journey": "stale",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "5-stale-listing-is-history-320.png"
+      ]
+    },
+    {
+      "journey": "paste",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property"
+        ]
+      ],
+      "shots": [
+        "6-paste-then-find-record-only-320.png"
+      ]
+    },
+    {
+      "journey": "complete",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "7-complete-paste-no-request-320.png"
+      ]
+    },
+    {
+      "journey": "unclear",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "8-unclear-address-no-request-320.png"
+      ]
+    },
+    {
+      "journey": "budget",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "9-budget-stop-manual-path-320.png"
+      ]
+    },
+    {
+      "journey": "saved",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "10-saved-home-no-request-320.png"
+      ]
+    },
+    {
+      "journey": "link",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "1-link-names-the-address-mobile.png",
+        "2-link-looked-up-mobile.png"
+      ]
+    },
+    {
+      "journey": "history",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "3-history-no-current-listing-mobile.png",
+        "4-history-paste-the-listing-mobile.png"
+      ]
+    },
+    {
+      "journey": "stale",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "5-stale-listing-is-history-mobile.png"
+      ]
+    },
+    {
+      "journey": "paste",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property"
+        ]
+      ],
+      "shots": [
+        "6-paste-then-find-record-only-mobile.png"
+      ]
+    },
+    {
+      "journey": "complete",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "7-complete-paste-no-request-mobile.png"
+      ]
+    },
+    {
+      "journey": "unclear",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "8-unclear-address-no-request-mobile.png"
+      ]
+    },
+    {
+      "journey": "budget",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "9-budget-stop-manual-path-mobile.png"
+      ]
+    },
+    {
+      "journey": "saved",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "10-saved-home-no-request-mobile.png"
+      ]
+    },
+    {
+      "journey": "link",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "1-link-names-the-address-desktop.png",
+        "2-link-looked-up-desktop.png"
+      ]
+    },
+    {
+      "journey": "history",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "3-history-no-current-listing-desktop.png",
+        "4-history-paste-the-listing-desktop.png"
+      ]
+    },
+    {
+      "journey": "stale",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "5-stale-listing-is-history-desktop.png"
+      ]
+    },
+    {
+      "journey": "paste",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property"
+        ]
+      ],
+      "shots": [
+        "6-paste-then-find-record-only-desktop.png"
+      ]
+    },
+    {
+      "journey": "complete",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "7-complete-paste-no-request-desktop.png"
+      ]
+    },
+    {
+      "journey": "unclear",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "8-unclear-address-no-request-desktop.png"
+      ]
+    },
+    {
+      "journey": "budget",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [
+        [
+          "property",
+          "listing"
+        ]
+      ],
+      "shots": [
+        "9-budget-stop-manual-path-desktop.png"
+      ]
+    },
+    {
+      "journey": "saved",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "requests": [],
+      "shots": [
+        "10-saved-home-no-request-desktop.png"
+      ]
+    }
+  ]
+}

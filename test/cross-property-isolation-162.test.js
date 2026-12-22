@@ -269,7 +269,7 @@ test('HomeModal: the switch question, the Kept notice and the held save', () => 
   assert.match(modal, /else if \(!clearValues\) setQueuedSave\(\{ quickSave: !!hold\.quickSave \}\);/);
   assert.match(modal, /setProviderResult\(null\); setImportResult\(null\); setLastLookupAddress\(''\); bindPasted\(''\);/);
   assert.match(modal, /answerReview=\{answerReview\} factReview=\{factReview\} notice=\{staleNotice\}/);
-  assert.match(modal, /photo=\{foundPhoto\} notice=\{staleNotice\} \/>/);
+  assert.match(modal, /photo=\{foundPhoto\} notice=\{staleNotice\} noCurrentListing=\{/);
 });
 
 test('HomesBoard: every Add / Edit open is its own session', () => {

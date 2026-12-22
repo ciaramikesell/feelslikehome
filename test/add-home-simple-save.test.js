@@ -209,7 +209,9 @@ test('My Homes keeps the saved home and the Router Cache fix; the overlay opens 
 test('entry paths are unchanged: Share Extension / universal link intake, duplicate redirect, Find and lookup', () => {
   assert.match(board, /openHomeModal\(validUrl \? \{ \.\.\.emptyHome\(\), listingUrl: rawUrl\.trim\(\) \} : emptyHome\(\), \{ autoFind: validUrl \}\)/);
   assert.match(board, /const existing = findHomeByListingUrl\(homes, rawUrl\);\s*if \(existing\) \{/);
-  assert.match(modal, /if \(autoFindOnMount && findInput\.trim\(\)\) handleFind\(\);/);
+  // Package 5d (F-5): a shared link opens Add Home filled in, but makes no
+  // request until the buyer presses the button that names its address.
+  assert.match(modal, /if \(autoFindOnMount && findInput\.trim\(\) && isLikelyListingUrl\(findInput\.trim\(\)\) && !extractAddressFromListingUrl\(findInput\.trim\(\)\)\?\.address\) handleFind\(\);/);
   // One lookup per Find, never in the background; the compact line only reopens the input.
   assert.equal((modal.match(/fetch\('\/api\/import-listing'/g) || []).length, 1);
   assert.match(modal, /onClick=\{\(\) => setFindOpen\(true\)\} aria-label="Change the listing link or address">Change<\/button>/);

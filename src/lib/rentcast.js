@@ -288,6 +288,25 @@ export function rentCastListingStatus(listing) {
   return status === 'active' ? 'active' : status === 'inactive' ? 'inactive' : 'unknown';
 }
 
+// Package 5d (spec §5.4, PI-0 §13): a listing RentCast last saw more than
+// this long before the request is history, whatever its status says.
+export const LISTING_FRESH_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a listing (raw or snapshot) is history only at `now`: Inactive, or
+ * last seen more than LISTING_FRESH_DAYS before `now`. Without `now` only the
+ * status decides (callers that predate 5d). An unreported status is not
+ * current either, but it is not called history: it is simply not current.
+ */
+export function rentCastListingIsHistorical(listing, now = null) {
+  if (!listing) return false;
+  if (rentCastListingStatus(listing) === 'inactive') return true;
+  const at = now === null || now === undefined ? null : new Date(now).getTime();
+  const seen = typeof listing.lastSeenDate === 'string' ? new Date(listing.lastSeenDate).getTime() : NaN;
+  return at !== null && Number.isFinite(at) && Number.isFinite(seen) && at - seen > LISTING_FRESH_DAYS * DAY_MS;
+}
+
 function isoDateOnly(value) {
   if (typeof value !== 'string') return null;
   const date = new Date(value);
@@ -337,7 +356,7 @@ export function rentCastListingHistory(history, kind = 'sale') {
   return out.sort((a, b) => (a.listedDate < b.listedDate ? 1 : -1)).slice(0, 10);
 }
 
-function listingSnapshot(listing, kind = 'sale') {
+function listingSnapshot(listing, kind = 'sale', stale = false) {
   if (!listing) return null;
   const status = rentCastListingStatus(listing);
   const price = num(listing.price);
@@ -353,12 +372,14 @@ function listingSnapshot(listing, kind = 'sale') {
   };
   const listingType = rentCastListingType(listing.listingType);
   if (listingType) snapshot.listingType = listingType;
+  // 5d: an Active listing RentCast has not seen for over a week is history only.
+  if (stale) snapshot.stale = true;
   const history = rentCastListingHistory(listing.history, kind);
   if (history.length) snapshot.history = history;
   return snapshot;
 }
 
-const LISTING_STATUS_LABELS = { active: 'Active', inactive: 'Inactive (no longer listed)', unknown: 'Not reported' };
+const LISTING_STATUS_LABELS = { active: 'Active', inactive: 'Inactive (no longer listed)', unknown: 'Not reported', stale: 'Not current (last seen over a week ago)' };
 
 function formatUsd(value) {
   return `$${Math.round(value).toLocaleString('en-US')}`;
@@ -370,7 +391,7 @@ function formatUsd(value) {
  *   /v1/listings/rental/long-term, or null
  * @param {{ apartmentCommunity?: boolean, requestedAddress?: string }} options
  */
-export function normalizeRentCastFields(rawProperty, rawListing, { apartmentCommunity = false, requestedAddress = '', listingKind = 'sale' } = {}) {
+export function normalizeRentCastFields(rawProperty, rawListing, { apartmentCommunity = false, requestedAddress = '', listingKind = 'sale', now = null } = {}) {
   // A result for a different address is dropped, never merged.
   const addressCheck = {
     property: rawProperty ? rentCastAddressMatch(requestedAddress, rawProperty.formattedAddress) : null,
@@ -389,10 +410,13 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
   // mode that listing is not evidence about the option the user is considering.
   const optionListing = apartmentCommunity ? null : listing;
   const listingStatus = optionListing ? rentCastListingStatus(optionListing) : null;
+  // Package 5d: `now` is the request time. An Active listing last seen more
+  // than 7 days before it is history only, exactly like an Inactive one.
+  const staleListing = listingStatus === 'active' && rentCastListingIsHistorical(optionListing, now);
   // Only an Active listing's price is an asking price (or current rent), and only
   // an Active listing is still accumulating days on market. An Inactive or
   // unreported listing's last price stays in the snapshot, labelled as such.
-  const activeListing = listingStatus === 'active' ? optionListing : null;
+  const activeListing = listingStatus === 'active' && !staleListing ? optionListing : null;
   const price = activeListing?.price;
   if (price !== undefined && price !== null) fields.price = formatPrice(price);
 
@@ -479,7 +503,7 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
     evidenceStrength: EVIDENCE_STRENGTH.AUTHORITATIVE,
   });
   const { resolutions, fieldPatch } = resolveImport(findings);
-  const listingMeta = listingSnapshot(optionListing, listingKind);
+  const listingMeta = listingSnapshot(optionListing, listingKind, staleListing);
   // A presence flag is shown only when it says the system exists and no type
   // was given. false is not shown: it is not documented as "has none".
   const systemFact = (type, flag) => descriptiveText(type) || (flag === true ? true : null);
@@ -501,9 +525,9 @@ export function normalizeRentCastFields(rawProperty, rawListing, { apartmentComm
     fact('viewType', 'View', descriptiveText(features.viewType), 'features'),
     fact('heating', 'Heating', systemFact(features.heatingType, features.heating), 'utilities'),
     fact('cooling', 'Cooling', systemFact(features.coolingType, features.cooling), 'utilities'),
-    listingMeta && fact('status', 'Listing status', LISTING_STATUS_LABELS[listingMeta.status], 'listing'),
+    listingMeta && fact('status', 'Listing status', LISTING_STATUS_LABELS[listingMeta.stale ? 'stale' : listingMeta.status], 'listing'),
     listingMeta?.listingType && listingMeta.listingType !== 'Standard' && fact('listingType', 'Listing type', listingMeta.listingType, 'listing'),
-    listingMeta && listingMeta.status !== 'active' && listingMeta.lastKnownPrice !== null
+    listingMeta && (listingMeta.status !== 'active' || listingMeta.stale) && listingMeta.lastKnownPrice !== null
       && fact('lastKnownPrice', 'Last listed price', `${formatUsd(listingMeta.lastKnownPrice)} (not a current asking price)`, 'listing'),
     listingMeta && fact('listedDate', 'Listed', listingMeta.listedDate, 'listing'),
     listingMeta && fact('removedDate', 'Removed from market', listingMeta.removedDate, 'listing'),

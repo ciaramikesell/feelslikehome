@@ -42,8 +42,8 @@ export const EVIDENCE_STRENGTH = Object.freeze({ AUTHORITATIVE: 'authoritative',
 export const CAPTURE_SOURCES = Object.freeze([
   'pasted_text', 'share_url', 'share_text', 'typed_address',
   'rentcast_property', 'rentcast_listing',
-  // Today's lookup asks both RentCast endpoints at once and merges them; until
-  // Package 5d splits the request, its capture names both endpoints.
+  // A lookup that asked both RentCast endpoints at once (every lookup before
+  // Package 5d, and a 5d lookup needing both) names both in `endpoints`.
   'rentcast',
   // Derived from a snapshot saved before Package 5a (never written as new).
   'legacy_snapshot',
@@ -423,6 +423,9 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
         extra: {
           ...(result.sources ? { endpoints: { ...result.sources } } : {}),
           ...(listing ? { listingStatus: { value: listing.status ?? null, capturedAt: at }, lastSeenDate: listing.lastSeenDate ?? null } : {}),
+          // Package 5d (§5.4): an Inactive listing, or one last seen over a week
+          // before the lookup, is history only: never a current price or status.
+          ...(listing && (listing.status !== 'active' || listing.stale) ? { historicalListing: true } : {}),
           ...(legacy ? { legacyOrigin: 'rentcast' } : {}),
         },
       });

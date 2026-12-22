@@ -1,6 +1,6 @@
 # Package 5: Property Evidence & Match integration (technical specification, revision 3)
 
-**Status:** founder decisions F-1 to F-5 are recorded (§0, §11). **Package 5a (Evidence Store and Attribution) is implemented** in a draft PR for independent review (§12.1). 5b, 5c and 5d are not started.
+**Status:** founder decisions F-1 to F-5 are recorded (§0, §11). Packages 5a, 5b and 5c are merged (§12.1–§12.5). **Package 5d (Conditional RentCast) is implemented** in a draft PR for independent review (§12.6).
 **Base:** `main` at `4ea4394` (Extraction V2 #224 and import reliability #211 both merged).
 **Authoritative sources:** read from branch `claude/adoring-meitner-ywmw55` (commit `b2e2c1a`, not merged):
 - `docs/property-intelligence/share-once-implementation-plan.md` (the **plan**): §R7 conditional RentCast enrichment, §R8 Property Evidence integration, §R9 destination intelligence, §R10 minimising confirmations;
@@ -169,7 +169,7 @@ Never established:
 
 The 250 m rule is unchanged. It applies when a RentCast result is accepted (`normalizeRentCastFields` address match and coordinate agreement). Package 6 also uses it for destinations.
 
-**Behaviour change:** a URL alone makes **0** requests until the buyer presses the import action that names its address; then 2, as today (plan A-R1). **As built in 5a:** `isAddressEstablished({ saved, confirmedByBuyer, text, url, autocomplete }, same)` exists and is tested; nothing calls it yet. 5d wires it into the import action.
+**Behaviour change:** a URL alone makes **0** requests until the buyer presses the import action that names its address; then 2, as today (plan A-R1). **As built in 5a:** `isAddressEstablished({ saved, confirmedByBuyer, text, url, autocomplete }, same)` exists and is tested. **As built in 5d (§12.6):** every lookup goes through it, with the import action as the confirmation.
 
 ---
 
@@ -372,7 +372,7 @@ Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (
 | **5a: Evidence store and attribution** | `propertyEvidence.js` (`captureFromExtraction`, `captureFromRentCast`, `mergeEvidence`, `evidenceView`, kind mapping, `isAddressEstablished`); `appendListingEvidence`; remove `listing_import` from update writes; attribution recorded in the same guarded UPDATE; `factProvenance` | `src/lib/propertyEvidence.js` (new), `importSnapshot.js`, `homeProvenance.js`, `supabase/collaboration.js` |
 | **5b: Conflicts, the allowlist and confirm-only** | Frozen allowlist; shown conflicts (replaces the silent pick in `combineImportResults`); `ConflictChoice`; `EXTRACTED_FACTS_AUTO_APPLY`; `hasHoa`, stories and layout, and garage presence offered | `listingTextHomeFacts.js`, `listingTextAnswers.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
 | **5c: Ordering and private dismissals** | `orderConfirmations`; next cards + Review more + More we found; device-local dismissals (§8) | as built (§12.5): `confirmationOrder.js` (new), `evidenceDismissals.js` (new), `PropertyEvidenceReview.jsx`, `HomeFacts.jsx`, `HomeOverlay.jsx`, `HomeModal.jsx` |
-| **5d: Conditional RentCast** | `enrichmentPlan`; `parts` in the route and `lookupRentCast`; request-unit limits; historical listings; import action as address confirmation (F-5); inert, unenforced `budgetDecision` hook; saved-home check logic only, **not activated** (F-1) | `api/import-listing/route.js`, `rentcastLookup.js`, `lookupRateLimit.js`, `lookupSession.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
+| **5d: Conditional RentCast** | `enrichmentPlan`; `parts` in the route and `lookupRentCast`; request-unit limits; historical listings; import action as address confirmation (F-5); inert, unenforced `budgetDecision` hook; saved-home check logic only, **not activated** (F-1) | as built (§12.6): `rentcastEnrichment.js`, `rentcastParts.js`, `rentcastBudget.js` (new), `api/import-listing/route.js`, `rentcastLookup.js`, `rentcast.js`, `lookupRateLimit.js`, `lookupSession.js`, `HomeModal.jsx` (no `HomeFacts.jsx` change: the saved-home check is not activated) |
 
 ### 12.1 Package 5a as built (draft PR)
 
@@ -537,6 +537,86 @@ Match Criteria keeps its small "Listing suggests / County records suggest" note 
 
 Not in 5c: RentCast changes (5d), Packages 6 and 7.
 
+### 12.6 Package 5d as built (draft PR)
+
+Base: Production `main` at `224f02a` (5c merged). Fixtures only: no live RentCast request was made while building or testing.
+
+**Eligibility per endpoint (§5.1).** `src/lib/rentcastEnrichment.js` (new, pure) holds `enrichmentPlan`. It decides the property record and the listing separately, for one established address.
+- **Property record.** Skipped when any of these holds:
+  - this session already holds it;
+  - this property's evidence answered it within 180 days, a no-record answer included;
+  - a saved home in the search has a record for the same address key (`savedHomeWithRecord`);
+  - nothing relevant is missing.
+
+  "Relevant" is the card essentials plus stories, garage, or HOA and tax, as the **requesting member's own** priorities select them (`relevantRecordNeeds`). A co-buyer's priorities are never an input.
+- **Listing.** Asked when price or status is missing or older than 7 days, for a link with no listing text, or for "Check for the latest" (supported by the plan; no control ships). Skipped when the session holds it, or when any non-error listing answer is under 7 days old.
+- **Plan output.** `{ parts, reasons, missing }`. Every reason is named and tested.
+
+**Address established (§4, F-5).**
+- A listing link fills in Add Home but makes **no request**. The Find button names the address the link reads ("Look up 51613 Sass Rd"), with "From the link: …" beneath it. Pressing it is the buyer's confirmation and the one lookup.
+- The share entry (`/homes?url=`) opens the same way. It still opens a home the search already holds straight away, which needs no request.
+- An address FLH cannot identify strictly (`propertyAddressKey`), or one in conflict, makes no request. The buyer is asked for the full address and can add the home by address.
+
+**Route and limits (§5.2).**
+- `POST /api/import-listing` accepts `parts`: a valid, non-empty subset of `['property', 'listing']`, defaulting to both. Anything else is a 400.
+- `lookupRentCast` asks only those parts.
+- The per-user limiter counts **requests**: 40 per 10 minutes, the same as 20 two-request lookups. A request takes `parts.length` units, all or none. `IMPORT_LOOKUP_USER_LIMIT` still names lookups.
+- The Add Home session limit is **16 requests** (`SESSION_REQUEST_LIMIT`, checked by `sessionGate`).
+- The session cache is per endpoint (`kind|addr|part`). A no-record answer is kept, so the same 404 is not paid for twice.
+- One pure composer, `src/lib/rentcastParts.js` `lookupResponse`, builds the response from whichever parts exist. The route uses it for what it fetched, and Add Home uses it to combine a part fetched now with one it already holds. A split lookup therefore gives exactly what one lookup gives (tested with `deepEqual`). The response also carries each part's record, limited to the documented keys the normaliser reads.
+
+**Requests never exceed `main` (AC-R4).** A seeded property test runs 400 random Add Home sessions of 14 import actions each. Each action uses one of 4 addresses, pasted text (none, partial, rich or complete), links, and endpoint answers (ok, no record or error), under the same rules as `main`. After every action it asserts that cumulative 5d requests are at most `main`'s.
+- The test found one way to exceed `main`. 5d asks one endpoint, that request fails, and 5d retries it on every later lookup of the property. `main` gets a 200 from its other endpoint, keeps the whole answer, and never retries.
+- Fix (`rememberFailure`): a failed request for only some parts is kept for the session, just as `main` keeps a partial answer. A failure of every part is still never kept, so it can be retried as before.
+- Disabling the fix makes the test fail at the same step.
+- The busy cooldown is the same rule in both and only removes requests, so the model leaves it out.
+
+**Historical listings (§5.4).** A listing is history only when it is Inactive, or Active but last seen more than 7 days before the request. `rentCastListingIsHistorical` and `normalizeRentCastFields(…, { now })` handle this.
+- No current price, days on market or status comes from it. The status fact reads "Not current (last seen over a week ago)", and the last price is shown as "not a current asking price".
+- Its capture is marked `historicalListing`, so it never counts as a current status for §5.1.
+- Add Home says plainly "There's no current listing on file for this address." and offers **Paste the listing**, which opens the paste box and focuses it. It does the same when no listing is on file at all.
+
+**Budget guard (§5.3, F-1).** `src/lib/rentcastBudget.js`.
+- `budgetDecision({ used, allowance })` returns ok, alert (≥ 80%) or stop (≥ 100%).
+- `currentRentCastUsage()` is `{ used: null, allowance: null, enforced: false }`, so the decision is always ok. **The guard is unenforced**, and the code, the route and this spec say so.
+- The route calls it before the limiter and before any request. A stop answers 503 `{ reason: 'budget' }` and Add Home shows the manual path.
+
+**Saved-home check (§5.6): logic only, not activated.** `savedHomeLookupPlan({ home, canEdit, priorities, now })`:
+- reads the saved address as established;
+- reuses the property record (a no-record answer included) for **180 days** (F-3) and the listing for 7;
+- applies only to decision-makers;
+- builds the button text ("Checked 3 days ago", "Property record checked on Dec 2; listing will be checked") and the disabled reason.
+
+No component calls it, and there is no "Check property records" control. A static test pins three things:
+- `HomeModal.jsx` is the only caller of `/api/import-listing`;
+- nothing outside Add Home imports `rentcastEnrichment`;
+- Home Facts, the overlay and the queue make no request.
+
+**Safeguards kept.**
+- `EXTRACTED_FACTS_AUTO_APPLY === false`.
+- A lookup in parts becomes evidence through the same capture path. Its `endpoints` name what was asked (`skipped` for the other part).
+- 5a–5c identity, attribution, confirmation, dismissal and Match paths are unchanged.
+- No scorer change, migration, flag or native change.
+
+**Tests.**
+- `test/property-evidence-5d.test.js`: 17 tests covering AC-R1–R6.
+- `test/property-evidence-5d-db.test.js`: 3 tests on Postgres:
+  - a property-only lookup saved and read back by owner, co-buyer and realtor;
+  - a historical listing saved as history for both members;
+  - a co-buyer edit keeping the record checks.
+- Pins updated for the intended changes: route and Add Home lookup order, session limit in requests, the share entry, a fresh draft on Find, and the composer's failure count.
+- The documented-fixture lookups in `rentcast-import-accuracy.test.js` now run at the fixtures' own date, because their listing was last seen on 2026-10-18.
+
+**Browser QA.** `scripts/visual/property-evidence-5d.mjs` runs 8 journeys at 320, 390 and 1440 px: link, history, stale, paste, complete, unclear, budget and saved. All 24 pass. Screenshots are in `docs/property-evidence-screenshots/5d/`. The 5b and 5c visual runs still pass (10/10 and 36/36), with 5b now pressing "Look up". The full-stack fixture `scripts/qa/rentcast-fixture.mjs` sees its listing yesterday by default, and `QA_RENTCAST_LISTING_LAST_SEEN` sets the date for history.
+
+**Known limitations.**
+- **Not found at all.** A lookup that finds nothing at all (both parts empty) still leaves no capture on the saved home, as before 5d. The session never pays twice for it, but once the saved-home check is activated it would ask once for such a home.
+- **The share entry needs one tap.** Opening Add Home from a shared link now needs the press that names the address (F-5); it no longer looks up on open.
+- **Short addresses.** An address without a city and state or a ZIP is no longer looked up (§4).
+- **Paste reading.** The paste reader does not read lot sizes written with a thousands separator ("12,632 sq ft"), so such text still leaves the lot size to the record. Extraction is unchanged here.
+
+Not in 5d: Packages 6 and 7, activating the saved-home check, a durable usage counter.
+
 **Effort:** 3–4 days for 5a–5c and 2–3 days for 5d, per delivery-sequence. These are estimates.
 
 **Not in this package:** migrations, SQL function, policy or comment changes, new routes, realtime, flags or environment variables, Package 6 destinations, OCR, native code, AI, the `property_evidence` table, attached/detached garage.
@@ -560,12 +640,12 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [x] **AC-A3 ✅ (5b):** no non-allowlisted item changes any member's Match without a buyer action, and `EXTRACTED_FACTS_AUTO_APPLY === false` *(the constant is pinned in 5a; the rest lands in 5b)*.
 
 **RentCast (§R7)**
-- [ ] **AC-R1:** a decision-table test gives: a single URL before the import action = 0, and = 2 once the import action naming its address is pressed (F-5); rich text with address, price and status within 7 days = 0–1 (property record only when a relevant field is missing); low-confidence or conflicting address = 0.
-- [ ] **AC-R2:** the property and listing endpoints are decided independently. A test covers each skip reason, including dedup against a saved home and a cached `no_record`.
-- [ ] **AC-R3:** Inactive, or `lastSeenDate` older than 7 days, means history only. No current price or status comes from it, and "Paste the listing" is offered.
-- [ ] **AC-R4:** a property test shows requests ≤ `main` for every import input. The limits count requests (40 per 10 min per user, 16 per session).
-- [ ] **AC-R5:** `budgetDecision` gives alert at ≥ 80% and stop at ≥ 100%. A stop makes zero requests and leads to the manual path. With `used = null` it is inert, and the code and docs call it unenforced (F-1).
-- [ ] **AC-R6:** "Check property records" on a saved home obeys the same rules, and **no control for it ships** until a budget guard is approved (F-1); a test asserts there is no such caller. Opening a home or Home Facts, a co-buyer viewing, or a realtor makes no request. No test or QA script sends a live RentCast request.
+- [x] **AC-R1 ✅ (5d):** a decision-table test gives: a single URL before the import action = 0, and = 2 once the import action naming its address is pressed (F-5); rich text with address, price and status within 7 days = 0–1 (property record only when a relevant field is missing); low-confidence or conflicting address = 0.
+- [x] **AC-R2 ✅ (5d):** the property and listing endpoints are decided independently. A test covers each skip reason, including dedup against a saved home and a cached `no_record`.
+- [x] **AC-R3 ✅ (5d):** Inactive, or `lastSeenDate` older than 7 days, means history only. No current price or status comes from it, and "Paste the listing" is offered.
+- [x] **AC-R4 ✅ (5d; seeded property test, 400 sessions):** a property test shows requests ≤ `main` for every import input. The limits count requests (40 per 10 min per user, 16 per session).
+- [x] **AC-R5 ✅ (5d):** `budgetDecision` gives alert at ≥ 80% and stop at ≥ 100%. A stop makes zero requests and leads to the manual path. With `used = null` it is inert, and the code and docs call it unenforced (F-1).
+- [x] **AC-R6 ✅ (5d; static test: one caller of the route, no saved-home control):** "Check property records" on a saved home obeys the same rules, and **no control for it ships** until a budget guard is approved (F-1); a test asserts there is no such caller. Opening a home or Home Facts, a co-buyer viewing, or a realtor makes no request. No test or QA script sends a live RentCast request.
 
 **Ordering (§R10)**
 - [x] **AC-O1 ✅ (5c):** the ordering is Must Have, Important, Nice to Have, then decision impact, with deterministic ties *("AC-O1: …" tests: different priorities give different orders for the same home; tier; impact on copies; ties independent of input order)*.
@@ -578,6 +658,6 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [x] **AC-P4 ✅ (5b, `property-evidence-5b-db.test.js`):** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
 
 **Release hygiene**
-- [x] **AC-H1 ✅ (5c):** `npm test` passes. With 5c: 2289 tests, 1868 pass, 0 fail, 421 skipped without Postgres; with Postgres 2265 pass, 0 fail, 24 skipped (PostgREST-only); `next build` passes. Earlier: On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after the second review: 2218 tests, 1817 pass, 0 fail, 401 skipped; with Postgres 2194 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
-- [ ] **AC-H2:** browser QA with fixtures at 390 px and on desktop: paste → confirmations ordered by tier, a conflict choice, a historical listing, "Check property records", and two-member independence. Screenshots go in `docs/property-evidence-screenshots/`.
-- [ ] **AC-H3:** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this. *(5c: `git diff --name-only main` lists no `supabase/`, `ios/`, `.env*` or flag file.)*
+- [x] **AC-H1 ✅ (5d):** `npm test` passes. With 5d: 2317 tests, 1889 pass, 0 fail, 428 skipped without Postgres; with Postgres 2293 pass, 0 fail, 24 skipped (PostgREST-only); `next build` passes. With 5c: 2289 tests, 1868 pass, 0 fail, 421 skipped without Postgres; with Postgres 2265 pass, 0 fail, 24 skipped (PostgREST-only); `next build` passes. Earlier: On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after the second review: 2218 tests, 1817 pass, 0 fail, 401 skipped; with Postgres 2194 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
+- [x] **AC-H2 ✅ (5b–5d; 5d: 8 journeys × 320/390/1440 px, 24/24, including a historical listing, a stale one and no "Check property records" control, F-1):** browser QA with fixtures at 390 px and on desktop: paste → confirmations ordered by tier, a conflict choice, a historical listing, "Check property records", and two-member independence. Screenshots go in `docs/property-evidence-screenshots/`.
+- [x] **AC-H3 ✅ (5d):** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this. *(5c and 5d: `git diff --name-only` against the base lists no `supabase/`, `ios/`, `.env*` or flag file, and no scorer.)*

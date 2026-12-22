@@ -145,7 +145,7 @@ test('the original listing URL is preserved exactly and matched exactly', () => 
   const homes = [{ id: 'a', listingUrl: url }];
   assert.equal(findHomeByListingUrl(homes, url)?.id, 'a');
   assert.equal(findHomeByListingUrl(homes, 'https://www.zillow.com/homedetails/1-Oak-St/123_zpid/'), null, 'no fuzzy guess');
-  assert.match(modal, /lookupAddress\(result\.address, \{ listingUrl: raw \}\)/);
+  assert.match(modal, /lookupAddress\(result\.address, \{ listingUrl: raw, fresh: plan !== 'keep' \}\)/);
   assert.match(modal, /listingUrl: raw,/);
   assert.match(modal, /href=\{form\.listingUrl\} target="_blank" rel="noreferrer">View original listing/);
 });

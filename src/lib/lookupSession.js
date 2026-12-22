@@ -7,8 +7,11 @@ import { emptyHome } from './constants.js';
 import { propertyAddressKey } from './rentcast.js';
 
 // Network lookups one Add Home session may make before the buyer is asked to
-// add the home by address instead (each lookup is 2 RentCast requests).
+// add the home by address instead (each lookup was 2 RentCast requests).
 export const SESSION_LOOKUP_LIMIT = 8;
+// Package 5d (spec §5.2): the session limit counts RentCast REQUESTS: 16, the
+// same ceiling as 8 two-request lookups. A one-endpoint lookup takes one.
+export const SESSION_REQUEST_LIMIT = SESSION_LOOKUP_LIMIT * 2;
 // After the provider or FLH says "busy" (HTTP 429), no request for this long.
 export const BUSY_COOLDOWN_MS = 60 * 1000;
 
@@ -17,10 +20,67 @@ export const BUSY_COOLDOWN_MS = 60 * 1000;
  * strict address identity. An address FLH can't identify strictly keys on its
  * exact normalized text, so two different addresses never share a result.
  */
-export function lookupCacheKey(address, mode = 'sale') {
+export function lookupCacheKey(address, mode = 'sale', part = null) {
   const kind = mode === 'apartment' || mode === 'rental' ? mode : 'sale';
   const key = propertyAddressKey(address);
-  return `${kind}|${key ? `addr:${key}` : `text:${String(address || '').trim().replace(/\s+/g, ' ').toLowerCase()}`}`;
+  const base = `${kind}|${key ? `addr:${key}` : `text:${String(address || '').trim().replace(/\s+/g, ' ').toLowerCase()}`}`;
+  // Package 5d: one entry per endpoint, `kind|addr|part`.
+  return part ? `${base}|${part}` : base;
+}
+
+/* ---------------- Package 5d: the session cache, one entry per endpoint ---------------- */
+
+const PARTS = ['property', 'listing'];
+
+/** What this session already holds for each endpoint of this property: { property, listing } (null when nothing). */
+export function sessionParts(cache, address, mode = 'sale') {
+  return Object.fromEntries(PARTS.map((part) => [part, cache?.get?.(lookupCacheKey(address, mode, part)) || null]));
+}
+
+/**
+ * Keep a successful response's parts for the session. As before 5d, a 200
+ * answer is kept whole, so the half of a partial answer that failed is not
+ * asked again in this session (requests never exceed what the lookup before
+ * 5d made); a failed response (not 200) keeps nothing. Each part is kept
+ * under its own key: a no-record answer too, so the same 404 is never paid
+ * for twice. An error is never saved as evidence.
+ */
+export function rememberParts(cache, address, mode, records = {}) {
+  for (const part of PARTS) {
+    const entry = records?.[part];
+    if (entry && entry.status !== 'skipped') cache.set(lookupCacheKey(address, mode, part), entry);
+  }
+}
+
+/**
+ * A failed request (not 200) for only SOME of the parts: kept for the session
+ * as that failure, so it is not asked again in this Add Home. The lookup
+ * before 5d asked both parts at once and kept the whole answer whenever the
+ * other part came back, so it never asked a failed half twice either; this is
+ * what keeps 5d's requests at or below it (spec §5.2, AC-R4). A request for
+ * every part that fails keeps nothing and can be retried, exactly as before.
+ * Never saved as evidence.
+ */
+export function rememberFailure(cache, address, mode, parts = [], reason = 'unavailable') {
+  if (!parts.length || parts.length >= PARTS.length) return;
+  for (const part of parts) cache.set(lookupCacheKey(address, mode, part), { status: 'error', reason: reason || 'unavailable' });
+}
+
+/** The parts the session can combine now: what it holds, else not asked. */
+export function sessionEntries(held = {}) {
+  return Object.fromEntries(PARTS.map((part) => [part, held?.[part] || { status: 'skipped' }]));
+}
+
+/**
+ * The session's own limits, before any request: busy (a 429 cooldown) or
+ * the session's request limit. `parts` is what this lookup would request.
+ * Returns the reason a request may not be made, or null.
+ */
+export function sessionGate({ parts = [], requestsMade = 0, cooldownUntil = 0, now = Date.now() } = {}) {
+  if (!parts.length) return null;
+  if (now < cooldownUntil) return 'cooldown';
+  if (requestsMade + parts.length > SESSION_REQUEST_LIMIT) return 'session_limit';
+  return null;
 }
 
 /**

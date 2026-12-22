@@ -55,6 +55,9 @@ async function overflow(page) {
 
 const JOURNEYS = [
   { name: 'add', query: 'view=add&state=found', act: async (page, shot) => {
+    // Package 5d (F-5): a shared link makes no request until the buyer presses
+    // the button that names its address.
+    await page.getByRole('button', { name: /^Look up 51613 Sass Rd/ }).click();
     await page.getByText('We found your home').waitFor();
     await page.locator('summary', { hasText: 'Add more from the listing' }).click();
     await page.locator('#flh-listing-paste-text').fill(PASTE);
