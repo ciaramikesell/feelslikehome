@@ -27,3 +27,37 @@
 .flh-evidence-readonly-title { font-weight: 700; color: var(--flh-color-ink); }
 .flh-evidence-twice { display: grid; gap: var(--flh-space-2); font-size: var(--flh-text-small); color: var(--flh-color-ink-soft); }
 .flh-evidence-twice p { margin: 0; }
+
+/* Package 5c: one ordered confirmation queue per member (next three, Review
+ * more, More we found, the listing's words, Dismissed on this device). */
+.flh-cq-list { display: grid; gap: var(--flh-space-3); margin: 0; padding: 0; list-style: none; }
+.flh-cq-item { display: grid; gap: var(--flh-space-1); min-width: 0; }
+.flh-cq-item > .fdn-btn { justify-self: start; }
+.flh-cq-group {
+  display: grid;
+  gap: var(--flh-space-2);
+  border-top: var(--flh-border-width) solid var(--flh-color-line);
+  padding-top: var(--flh-space-2);
+}
+.flh-cq-dismissed-head { margin: 0; font-weight: 700; color: var(--flh-color-ink); }
+.flh-cq-more { display: flex; flex-wrap: wrap; gap: var(--flh-space-2); }
+.flh-cq-note,
+.flh-cq-suggests,
+.flh-cq-dismissed-label {
+  margin: 0;
+  font-size: var(--flh-text-small);
+  color: var(--flh-color-ink-soft);
+}
+.flh-cq-info { display: grid; gap: var(--flh-space-2); margin: 0; padding: 0; list-style: none; font-size: var(--flh-text-small); }
+.flh-cq-info li { overflow-wrap: anywhere; }
+.flh-cq-info-label { font-weight: 700; color: var(--flh-color-ink); }
+.flh-cq-quote { display: block; color: var(--flh-color-ink-soft); }
+.flh-cq-claim { display: grid; gap: var(--flh-space-1); margin-bottom: var(--flh-space-2); }
+.flh-cq-dismissed-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--flh-space-2);
+  overflow-wrap: anywhere;
+}
+.flh-cq-dismissed-title { flex: 1 1 100%; color: var(--flh-color-ink); }

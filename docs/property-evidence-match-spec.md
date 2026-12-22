@@ -371,7 +371,7 @@ Already settled by the documents and not reopened: D9 (7 days), D10 thresholds (
 |---|---|---|
 | **5a: Evidence store and attribution** | `propertyEvidence.js` (`captureFromExtraction`, `captureFromRentCast`, `mergeEvidence`, `evidenceView`, kind mapping, `isAddressEstablished`); `appendListingEvidence`; remove `listing_import` from update writes; attribution recorded in the same guarded UPDATE; `factProvenance` | `src/lib/propertyEvidence.js` (new), `importSnapshot.js`, `homeProvenance.js`, `supabase/collaboration.js` |
 | **5b: Conflicts, the allowlist and confirm-only** | Frozen allowlist; shown conflicts (replaces the silent pick in `combineImportResults`); `ConflictChoice`; `EXTRACTED_FACTS_AUTO_APPLY`; `hasHoa`, stories and layout, and garage presence offered | `listingTextHomeFacts.js`, `listingTextAnswers.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
-| **5c: Ordering and private dismissals** | `orderConfirmations`; next cards + Review more + More we found; device-local dismissals (§8) | `propertyEvidence.js`, `evidenceDismissals.js` (new), `lookupSession.js`, `HomeFacts.jsx`, `HomeOverlay.jsx` |
+| **5c: Ordering and private dismissals** | `orderConfirmations`; next cards + Review more + More we found; device-local dismissals (§8) | as built (§12.5): `confirmationOrder.js` (new), `evidenceDismissals.js` (new), `PropertyEvidenceReview.jsx`, `HomeFacts.jsx`, `HomeOverlay.jsx`, `HomeModal.jsx` |
 | **5d: Conditional RentCast** | `enrichmentPlan`; `parts` in the route and `lookupRentCast`; request-unit limits; historical listings; import action as address confirmation (F-5); inert, unenforced `budgetDecision` hook; saved-home check logic only, **not activated** (F-1) | `api/import-listing/route.js`, `rentcastLookup.js`, `lookupRateLimit.js`, `lookupSession.js`, `HomeModal.jsx`, `HomeFacts.jsx` |
 
 ### 12.1 Package 5a as built (draft PR)
@@ -450,6 +450,93 @@ Not in 5b: ordering and dismissals (5c), RentCast changes (5d), Packages 6 and 7
 
 Not in 5a: conflicts and confirm-only UI (5b), ordering and dismissals (5c), RentCast changes (5d). No Match, scorer, route, RentCast, SQL, flag or native change.
 
+### 12.5 Package 5c as built (draft PR)
+
+**Ordering (§7).** `src/lib/confirmationOrder.js` (new; kept out of `propertyEvidence.js` so the save path does not pull `computeMatch` into its bundle) is pure and per member. Nothing about the order is stored.
+- `confirmationItems(home, { rental, listingAnswers })` builds one list for this property only (`evidenceForAddress`):
+  - unresolved disagreements (5b) and the No HOA / fee disagreement;
+  - offered shared facts (No HOA, layout);
+  - Home Facts the pasted listing offered when the home was added that nobody added yet. Each needs its own statement for this property (see Review corrections below);
+  - the member's own suggestions (pasted text, property record, garage presence, First-Floor Primary), exactly as HomeOverlay reads them;
+  - "More we found" evidence that asks nothing. Listing metadata (status, dates, MLS ids) and lines a card already quotes are left out;
+  - the listing's subjective claims, kept apart.
+- `orderConfirmations({ home, priorities, items, info, claims, dismissed, setAside, target = 3 })`:
+  - **Tier.** Each item gets the highest tier among the selected criteria it can change. A disagreement takes the tier of the criterion it affects; an item that changes none goes to More we found.
+  - **Impact.** The largest change in the member's exact Match score (the same weights, read from `computeMatch` rows) over every possible answer, each applied to a copy of the home.
+  - **Ties.** A possible must-have change first, then catalogue order (`computeMatch`'s order), then kind, then key.
+  - **Output.** Every item comes out exactly once, in next (3), Review more, More we found or Dismissed. Items set aside this visit (Not sure, Decide later) go to the end of Review more.
+  - Answered criteria and settled disagreements are never asked again.
+- It recomputes every render, so a change to priorities, facts, evidence or answers re-orders it.
+
+**One queue, no duplicate confirmations.** Home Facts shows one queue per member (`PropertyEvidenceReview`, Design Foundation only):
+- the next three cards (`ConflictChoice` with nothing preselected, `ConfirmCard` with tier chip, source and date, plus `ListingSaysNote` quotes);
+- then buttons that open the shared `Sheet` for Review more (n), More we found (n), "The listing describes it as…" (n) and Dismissed (n). Home Facts keeps the founder decision of no inline fold-outs.
+
+The earlier separate row "From the listing · N details not added yet" and its sheet are retired: each offered fact is now a card in this queue. Yes goes through the guarded 5b confirmation (see Review corrections below), only into an empty field, with a value that still fits.
+
+Match Criteria keeps its small "Listing suggests / County records suggest" note on each unanswered row. It is the row's evidence, not a second card. Answering in either place writes the same `checks`, and both then disappear.
+
+**Answers versus dismissals.**
+- A personal card's Yes or No is the member's own explicit Match answer (their checks only, the same path as Match Criteria). Not sure sets the card aside.
+- A shared offer's or fact's No declines the suggestion. It is dismissed on this device and never writes a negative fact.
+- "Dismiss suggestion" on any card declines it. The criterion stays Unknown, and the message says so.
+
+**Private dismissals (§8, F-2).** `src/lib/evidenceDismissals.js` (new).
+- **Storage.** `localStorage` key `flh:evidence-dismissals:v1:<userId>:<homeId>`, value `{ [itemKey]: { at, captureId, address } }`. A disagreement's key includes its values, so a new disagreement is asked again.
+- **Property identity.** An entry applies only while the home's address names the same property (`sameProperty`): an explicit unit is a different property, and the same property written differently still matches.
+- **Failure handling.** Unavailable, full or corrupt storage dismisses nothing and never throws. The item is set aside for the visit and stays listed, with a message.
+- **Accounts.** Sign-out leaves the keys under that user id. Another account on the device reads its own key.
+- **Read-only views** (realtors) cannot dismiss.
+- **Add Home** keeps draft dismissals of disagreements in memory (`createDraftDismissals`):
+  - Only after `onSave` resolves are they written under the saved home id, and only those for the property saved.
+  - A failed save keeps them in memory.
+  - Letting go of the listing material, or starting a fresh draft, clears them.
+- **No network.** Imports only `lookupSession.js` (no network). A static test pins that it, and everything it imports, reaches no network, Supabase, API route or analytics, and that no scorer, save path or snapshot code names it.
+- `lookupSession.js` is unchanged. `sameProperty` was already there.
+
+**Review corrections (PR #229 review).**
+- **Offered facts need their own provenance.** `src/lib/offeredFactEvidence.js` (new), `offeredFactsHere(home)`:
+  - With stored evidence, an offered fact is shown only if an evidence item on a pasted-text capture for this address has the same concept (its field) and value, and that capture's quote is the offer's sentence.
+  - Its source, date and capture come from that capture (the latest one that states it). Before, any pasted capture for the current address was enough, and its source and date were borrowed. So Property A's "Laundry: Basement" came back after the home moved to Property B and B's own text (Fireplace only) was appended, shown with B's capture and date.
+  - Historical evidence stays stored, so the same home naming A again offers it again from A's capture. A same-property restatement gives one card.
+  - Legacy snapshots, and attribution-only ones (stored evidence holding only attribution), are read through their legacy captures, as `savedListingAnswers` reads them: kept for their own property, never offered on another one.
+- **Offered facts use the guarded confirmation.** Yes calls `chooseShared` (`saveHomeSharedFields`) with:
+  - `actions: { [field]: 'confirmed_from_listing' }`;
+  - `unchanged: { [field]: <as seen> }`;
+  - `basis: { address, claim: { type: 'fact', field, value } }`.
+
+  At save time, on the row read inside the `updated_at`-guarded loop, the server-side helper checks three things:
+  - the same property (refusal reason `property`);
+  - the fact still offered from this property's evidence, via `evidenceBasisHolds` (reason `evidence`);
+  - the field unchanged (`FLH_SHARED_FACT_CHANGED`).
+
+  The confirming member's action is recorded in the attribution. "Saved. Match uses it now." shows only after the save resolves, and a refusal saves nothing and shows why. The ordinary-save `onAddFact` path is removed.
+- **Tests.**
+  - Four unit regressions: the reviewer's A → B reproduction; concept, value and quote matching plus same-property dedupe; legacy and attribution-only snapshots; the guarded wiring.
+  - Four Postgres journeys: a confirmation recorded for the confirming member; a concurrent address change refused (property, then evidence); a concurrent field change refused; the A → B reproduction on the database.
+  - Two browser journeys: `fact`, confirmed with its basis and action; `fact-moved`, refused after a concurrent move, with no success message.
+
+**Safeguards kept.** 5a and 5b paths are unchanged:
+- Every shared write still goes through `chooseShared` with `unchanged` and `basis`.
+- Attribution actions are unchanged.
+- The allowlist is frozen and `EXTRACTED_FACTS_AUTO_APPLY === false`.
+- Legacy snapshots read through their legacy captures.
+- No migration, scorer, route, RentCast request, flag or native change.
+
+**Tests.**
+- `test/property-evidence-5c.test.js`: 24 tests.
+- `test/property-evidence-5c-db.test.js`: 8 tests on Postgres. Two members sharing a search; a dismissal leaves rows, JS Match and the SQL Compare projection byte-identical; personal and shared answers from the queue; draft dismissals under the saved home only for the property saved.
+- Updated pins: `property-evidence-5b.test.js` (No now dismisses; four member writes), `property-evidence-5b-review.test.js` (four claims; `evidenceBasisHolds`) and `add-home-offered-facts.test.js` (offered facts in the queue, through the guarded save).
+
+**Browser QA.** `scripts/visual/property-evidence-5c.mjs` runs 9 journeys at 320, 375, 390 and 1440 px, 36 of 36 passing. Screenshots are in `docs/property-evidence-screenshots/5c/`. `property-evidence-5b.mjs` is updated to find a card in the next three or under Review more, and still passes 10 of 10.
+
+**Known limitations.**
+- The A-U3 median is from a 9-home local fixture corpus (documented RentCast shapes and listing text). There are no live captures.
+- The Supabase-backed QA script `scripts/qa/add-home-listing-review-e2e.mjs` is updated for the queue but was not run here (it needs the local Supabase stack).
+- With browser storage fully blocked, the existing `InstallPrompt` reads `localStorage` unguarded and the app does not render. That predates 5c and is outside it. The 5c QA therefore blocks only this module's keys.
+
+Not in 5c: RentCast changes (5d), Packages 6 and 7.
+
 **Effort:** 3–4 days for 5a–5c and 2–3 days for 5d, per delivery-sequence. These are estimates.
 
 **Not in this package:** migrations, SQL function, policy or comment changes, new routes, realtime, flags or environment variables, Package 6 destinations, OCR, native code, AI, the `property_evidence` table, attached/detached garage.
@@ -481,16 +568,16 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [ ] **AC-R6:** "Check property records" on a saved home obeys the same rules, and **no control for it ships** until a budget guard is approved (F-1); a test asserts there is no such caller. Opening a home or Home Facts, a co-buyer viewing, or a realtor makes no request. No test or QA script sends a live RentCast request.
 
 **Ordering (§R10)**
-- [ ] **AC-O1:** the ordering is Must Have, Important, Nice to Have, then decision impact, with deterministic ties.
-- [ ] **AC-O2:** every unresolved item stays reachable (next cards + Review more + More we found + Dismissed); a test counts items in against items out. Median confirmations on the fixture corpus are reported.
+- [x] **AC-O1 ✅ (5c):** the ordering is Must Have, Important, Nice to Have, then decision impact, with deterministic ties *("AC-O1: …" tests: different priorities give different orders for the same home; tier; impact on copies; ties independent of input order)*.
+- [x] **AC-O2 ✅ (5c):** every unresolved item stays reachable (next cards + Review more + More we found + Dismissed); a test counts items in against items out. Median confirmations on the fixture corpus are reported *(9 local fixtures: [0, 3, 4, 2, 1, 1, 4, 0, 1], median 1)*.
 
 **Privacy, attribution and independence**
-- [ ] **AC-P1:** a dismissal is written only to device-local storage under the member's and home's key, and to nothing on the server (static test). Another account on the same device, a co-buyer and a realtor cannot see it. Neither scorer reads it, and it never carries to another home's draft.
+- [x] **AC-P1 ✅ (5c):** a dismissal is written only to device-local storage under the member's and home's key, and to nothing on the server (static test). Another account on the same device, a co-buyer and a realtor cannot see it. Neither scorer reads it, and it never carries to another home's draft *(unit, Postgres and browser: the database rows, JS Match and SQL projection are byte-identical after dismissing everything)*.
 - [x] **AC-P2 ✅ (names deferred, §6):** attribution is written in the same update as the field. An author shows only when the attributed value equals the current value; otherwise none is named. A matching captured value never produces an author *(5a tests "attribution follows recorded writes only…", "the Edit Home tag names an author only from a recorded action")*.
-- [ ] **AC-P3 (I-1, I-2, I-4):** the Unknown property test passes; a two-member test shows independence in both JS and SQL; existing Match tests pass unedited.
+- [x] **AC-P3 ✅ (I-1, I-2, I-4; 5c):** the Unknown property test passes; a two-member test shows independence in both JS and SQL; existing Match tests pass unedited *(no Match, scorer or Match test file changed in 5c)*.
 - [x] **AC-P4 ✅ (5b, `property-evidence-5b-db.test.js`):** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
 
 **Release hygiene**
-- [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after the second review: 2218 tests, 1817 pass, 0 fail, 401 skipped; with Postgres 2194 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
+- [x] **AC-H1 ✅ (5c):** `npm test` passes. With 5c: 2289 tests, 1868 pass, 0 fail, 421 skipped without Postgres; with Postgres 2265 pass, 0 fail, 24 skipped (PostgREST-only); `next build` passes. Earlier: On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after the second review: 2218 tests, 1817 pass, 0 fail, 401 skipped; with Postgres 2194 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
 - [ ] **AC-H2:** browser QA with fixtures at 390 px and on desktop: paste → confirmations ordered by tier, a conflict choice, a historical listing, "Check property records", and two-member independence. Screenshots go in `docs/property-evidence-screenshots/`.
-- [ ] **AC-H3:** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this.
+- [ ] **AC-H3:** the diff contains no file under `supabase/`, nothing under `ios/`, and no flag or environment change; a script checks this. *(5c: `git diff --name-only main` lists no `supabase/`, `ios/`, `.env*` or flag file.)*

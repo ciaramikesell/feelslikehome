@@ -19,10 +19,8 @@ import { homeIdentity } from '@/lib/homePresentation';
 import { isUnitlessLotSize } from '@/lib/lotSize';
 import { parseNum } from '@/lib/matching';
 import { searchIntentCapabilities } from '@/lib/searchIntent';
-import { pendingOfferedFacts } from '@/lib/listingTextHomeFacts';
 import { countyRecordContext, formatShortDate, listingContextSummary, listingSnapshotContext, listingSnapshotLines, listingTypeYearNote } from '@/lib/listingContext';
 import Sheet from '@/components/Sheet';
-import { OfferedFactsSheet } from '@/components/FactChecklist';
 import PropertyEvidenceReview from '@/components/PropertyEvidenceReview';
 import { createClient } from '@/lib/supabase/client';
 import { QuietInput, SelectField } from '@/components/FactFields';
@@ -223,24 +221,7 @@ function ListingLink({ home, readOnly, editor }) {
   </div>;
 }
 
-// Facts the pasted listing offered when this home was added that nobody added
-// yet (homes.listing_import.offeredFacts): one quiet row, not an inline
-// fold-out (Home Facts has none). Review opens the shared checklist in a sheet
-// (OfferedFactsSheet). The row is gone once every offered field is filled.
-function OfferedFactsEntry({ home, onAdd }) {
-  const count = pendingOfferedFacts(home).length;
-  const [open, setOpen] = useState(false);
-  if (!count) return null;
-  return <>
-    <p className="flh-offered-row">
-      <span>From the listing · {count} detail{count === 1 ? '' : 's'} not added yet</span>
-      <button type="button" className="flh-offered-review" onClick={() => setOpen(true)} aria-haspopup="dialog">Review</button>
-    </p>
-    <OfferedFactsSheet home={home} open={open} onClose={() => setOpen(false)} onAdd={onAdd} />
-  </>;
-}
-
-export default function HomeFacts({ home, priorities, vocabulary, readOnly = false, editor = null, userId = null, onEditAll = null, showHeading = true, isCollaborative = false, matchShortcut = null, matchOverview = null, priorityFields = [], compact = false, sheet = null, onSheet = null, onOpenTour = null }) {
+export default function HomeFacts({ home, priorities, vocabulary, readOnly = false, editor = null, userId = null, onEditAll = null, showHeading = true, isCollaborative = false, matchShortcut = null, matchOverview = null, priorityFields = [], compact = false, sheet = null, onSheet = null, onOpenTour = null, confirmations = null }) {
   const isReadOnly = readOnly || !editor;
   const apartment = vocabulary.apartment;
   const available = homeFactsAvailability(priorities, { apartment });
@@ -249,6 +230,16 @@ export default function HomeFacts({ home, priorities, vocabulary, readOnly = fal
   const priorityIds = new Set(priorityFields);
   const failed = (field) => editor?.failed.includes(field) || false;
   const save = (patch) => editor.saveShared(patch);
+  // Package 5c: what the ordered confirmation queue needs for THIS member: their
+  // priorities, their own suggestions and answer path (HomeOverlay), and their
+  // id for device-local dismissals. Every shared confirmation (pasted facts
+  // included) goes through editor.chooseShared, the guarded 5b path.
+  const queueProps = (canEdit) => ({
+    priorities,
+    userId,
+    listingAnswers: canEdit ? confirmations?.listingAnswers || [] : [],
+    onAnswerCriterion: canEdit ? confirmations?.onAnswerCriterion || null : null,
+  });
   const record = countyRecordContext(home.listingImport);
   const text = (field, label, { parse = parseText, ...rest } = {}) => <QuietInput id={`hf-${field}`} label={label} value={home[field]} readOnly={isReadOnly} failed={failed(field)} registerDraft={editor?.registerDraft} parse={parse} onCommit={(value) => save({ [field]: value })} className={`is-boxed${priorityIds.has(`hf-${field}`) ? ' is-priority-unknown' : ''}`} {...rest} />;
   const select = (field, label, choices, onCommit = (value) => save({ [field]: value })) => <SelectField id={`hf-${field}`} label={label} value={home[field]} choices={choices} readOnly={isReadOnly} failed={failed(field)} priority={priorityIds.has(`hf-${field}`)} onCommit={onCommit} />;
@@ -407,8 +398,8 @@ export default function HomeFacts({ home, priorities, vocabulary, readOnly = fal
         </header>
         {/* Phase 6: what the warm Unknown fields mean, said once. */}
         {!isReadOnly && <p className="flh-hf2-legend">Unknown isn’t No. Terracotta outlines mark unanswered priorities. All details are optional.</p>}
-        {!isReadOnly && <OfferedFactsEntry home={home} onAdd={save} />}
-        <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={!isReadOnly} onChoose={editor?.chooseShared || null} />
+        {/* Package 5c: one ordered queue for this member (facts offered from pasted text included). */}
+        <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={!isReadOnly} onChoose={editor?.chooseShared || null} {...queueProps(!isReadOnly)} />
         {factGroups}
       </section>
       <div className="flh-hf-evaluation">
@@ -538,8 +529,7 @@ function CompactProfile({ home, priorities, vocabulary, isReadOnly, editor, user
         <h2 id="hf-title">Home Facts</h2>
         {editable && <button type="button" className="flh-hd-edit" onClick={() => openFacts()}>Edit <Pencil size={13} aria-hidden="true" /><span className="sr-only"> Home Facts</span></button>}
       </div>
-      {editable && <OfferedFactsEntry home={home} onAdd={save} />}
-      <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={editable} onChoose={editor?.chooseShared || null} />
+      <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={editable} onChoose={editor?.chooseShared || null} {...queueProps(editable)} />
       {cards.length > 0 && <ul className="flh-hd-cards">
         {cards.map((fact) => <FactCard key={fact.key} icon={fact.icon} label={fact.label} value={fact.value || 'Unknown'} unknown={!fact.value} field={fact.field} onOpen={openFacts} />)}
       </ul>}

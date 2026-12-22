@@ -13,7 +13,7 @@ import { deriveSharedFactPriorityAwareness } from '@/lib/sharedFactPriorityAware
 import { hasOutstandingWantToTour } from '@/lib/lifecycle';
 import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 import { RECORD_COLUMNS, recordFromRow } from '@/lib/clientRecords';
-import { evidenceClaimFields, evidenceSupports } from '@/lib/evidenceConflicts';
+import { evidenceBasisFields, evidenceBasisHolds } from '@/lib/offeredFactEvidence';
 import { sameProperty } from '@/lib/lookupSession';
 import { ATTRIBUTED_FIELDS, ATTRIBUTION_ACTIONS, appendCapture, assertEvidenceFits, assertSnapshotIdentity, attributedChanges, isBlankValue, mergeListingImport, recordAttribution, sameValue } from '@/lib/propertyEvidence';
 
@@ -744,7 +744,7 @@ export async function saveHomeSharedFields(supabase, homeId, patch, { expected =
   // fields that carry no author (notes, photo), nothing extra is read or written.
   const attributed = userId ? Object.keys(patch).filter((field) => ATTRIBUTED_FIELDS.includes(field)) : [];
   const held = unchanged ? Object.keys(unchanged).filter((field) => SHARED_FIELDS.includes(field)) : [];
-  const based = basis && typeof basis === 'object' ? ['address', ...evidenceClaimFields(basis.claim)] : [];
+  const based = basis && typeof basis === 'object' ? ['address', ...evidenceBasisFields(basis.claim)] : [];
   if (!guarded.length && !attributed.length && !held.length && !based.length) {
     const { data, error } = await supabase.from('homes').update(row).eq('id', homeId).select('id,updated_at').single();
     if (error) throw error;
@@ -769,7 +769,7 @@ export async function saveHomeSharedFields(supabase, homeId, patch, { expected =
     }
     if (based.length) {
       const home = rowToHomeWithOwner(current);
-      const reason = !sameProperty(home.address, basis.address) ? 'property' : !evidenceSupports(home, basis.claim) ? 'evidence' : null;
+      const reason = !sameProperty(home.address, basis.address) ? 'property' : !evidenceBasisHolds(home, basis.claim) ? 'evidence' : null;
       if (reason) throw new EvidenceBasisChangedError(reason, { address: home.address, listingImport: home.listingImport });
     }
     const write = { ...row };

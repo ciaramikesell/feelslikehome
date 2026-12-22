@@ -198,44 +198,34 @@ async function run() {
       await owner.locator('.flh-overlay[role="dialog"]:not(.is-loading)').waitFor({ timeout: 30000 });
     }, open);
 
-    await step(`[${label}] Home Facts: one quiet row (no inline fold-out); Review opens the sheet, unchecked; adding one writes only that field`, async () => {
-      const entry = owner.locator('.flh-offered-row');
-      await entry.waitFor({ timeout: 15000 });
-      assert(/From the listing · 2 details not added yet/.test(await entry.innerText()), `entry: ${await entry.innerText()}`);
+    await step(`[${label}] Home Facts (5c): each offered fact is one card in the ordered queue, unchecked; no inline fold-out; Yes writes only that field`, async () => {
+      const queue = owner.locator('[data-testid="property-evidence-review"]');
+      await queue.waitFor({ timeout: 15000 });
+      const offerCard = (name) => queue.locator('.flh-cq-item').filter({ hasText: new RegExp(`Add ${name}:`) });
+      await offerCard('Primary bedroom').waitFor({ timeout: 15000 });
+      assert(await offerCard('School district').count() === 1, 'school district offer');
       // Home Facts itself (not the Match view below it) renders no inline fold-out.
       assert(await owner.locator('.flh-overlay .flh-hf2').count() === 1, 'Home Facts not found');
       assert(!(await owner.locator('.flh-overlay .flh-hf2 details').count()), 'Home Facts has an inline fold-out');
-      await entry.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await shot(owner, `after-${label}-4a-offered-row`);
-      await entry.getByRole('button', { name: 'Review' }).click();
-      const sheet = owner.locator('.flh-offered-sheet[role="dialog"]');
+      await queue.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shot(owner, `after-${label}-4a-offered-queue`);
+      assert(!(await offerCard('Primary bedroom').locator('input:checked').count()) && !(await offerCard('School district').locator('input:checked').count()), 'an offer was preselected');
+      assert(/FLH hasn.t verified it/.test(await offerCard('School district').innerText()), 'school attribution');
+      assert(/Primary suite on the first floor\./.test(await offerCard('Primary bedroom').innerText()), 'the listing’s sentence');
+      // Not sure adds nothing (set aside for this visit).
+      await offerCard('Primary bedroom').getByText('Not sure', { exact: true }).click();
+      assert(homeRow(url).primary_bedroom_location === '' || homeRow(url).primary_bedroom_location === null, 'Not sure added a fact');
+      await queue.getByRole('button', { name: /^Review more/ }).click();
+      const sheet = owner.locator('.fdn-sheet[role="dialog"]');
       await sheet.waitFor();
-      const box = await sheet.boundingBox();
-      const view = owner.viewportSize();
-      assert(box.x >= 0 && box.x + box.width <= view.width + 1, 'the sheet overflows the screen');
-      const offerRow = (name) => sheet.locator('.flh-fact-checklist-rows > li').filter({ has: owner.locator('.flh-fact-check-text b', { hasText: new RegExp(`^${name}$`) }) });
-      assert(!(await offerRow('Primary bedroom').locator('input').isChecked()) && !(await offerRow('School district').locator('input').isChecked()), 'an offer was preselected');
-      assert(/FLH hasn.t verified it/.test(await offerRow('School district').innerText()), 'school attribution');
-      await offerRow('Primary bedroom').locator('.flh-fact-why > summary').click();
-      assert(/Primary suite on the first floor\./.test(await offerRow('Primary bedroom').innerText()), 'Why? evidence');
-      assert(await sheet.getByRole('button', { name: /Check a fact to add it/ }).isDisabled(), 'Add enabled with nothing checked');
-      await shot(owner, `after-${label}-4b-offered-sheet`);
-      // Escape closes without adding anything.
-      await owner.keyboard.press('Escape');
-      await sheet.waitFor({ state: 'detached' });
-      assert(homeRow(url).primary_bedroom_location === '' || homeRow(url).primary_bedroom_location === null, 'closing the sheet added a fact');
-      await entry.getByRole('button', { name: 'Review' }).click();
-      await sheet.waitFor();
-      assert(!(await offerRow('Primary bedroom').locator('input').isChecked()), 'reopened with a fact checked');
-      await offerRow('Primary bedroom').locator('input').check();
-      await sheet.getByRole('button', { name: /Add 1 fact/ }).click();
-      await sheet.waitFor({ state: 'detached' });
+      await sheet.locator('.flh-cq-item').filter({ hasText: /Add Primary bedroom:/ }).getByText('Yes', { exact: true }).click();
       const id = homeRow(url).id;
       for (let i = 0; i < 20 && homeRow(url).primary_bedroom_location !== 'Main Floor'; i += 1) await owner.waitForTimeout(250);
       const after = homeRow(url);
       assert(after.primary_bedroom_location === 'Main Floor' && after.school_district_name === null && after.laundry_location === 'first_floor', `after add: ${JSON.stringify(after).slice(0, 200)}`);
       assert(!Object.keys(checksOf(id, info.users.owner.id)).length, 'adding a fact wrote a Match answer');
-      await owner.locator('.flh-offered-row').filter({ hasText: '1 detail not added yet' }).waitFor({ timeout: 10000 });
+      await owner.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'detached' });
     }, open);
 
     await step(`[${label}] owner's Match view: Fireplace shows "Listing suggests Yes" (unanswered); answering it is the owner's own and hides the pointer`, async () => {
@@ -266,27 +256,26 @@ async function run() {
       await fireRow.locator('.flh-mc2-listing').waitFor({ timeout: 15000 });
       assert(/Listing suggests\s*Yes/.test(await fireRow.innerText()), 'co-buyer pointer');
       // The co-buyer sees the same remaining shared offer (the district), unchecked.
-      assert(/1 detail not added yet/.test(await coBuyer.locator('.flh-offered-row').innerText()), 'co-buyer offers');
+      const coQueue = coBuyer.locator('[data-testid="property-evidence-review"]');
+      const district = coQueue.locator('.flh-cq-item').filter({ hasText: /Add School district:/ });
+      await district.waitFor({ timeout: 15000 });
+      assert(!(await coQueue.locator('.flh-cq-item').filter({ hasText: /Add Primary bedroom:/ }).count()), 'an added fact is offered again');
       await fireRow.scrollIntoViewIfNeeded();
       await shot(coBuyer, `after-${label}-5-cobuyer-hint`);
       await fireRow.locator('label.is-yes').click();
       for (let i = 0; i < 20 && checksOf(id, info.users.coBuyer.id)['features:Fireplace'] !== true; i += 1) await coBuyer.waitForTimeout(250);
       assert(checksOf(id, info.users.coBuyer.id)['features:Fireplace'] === true, 'co-buyer answer');
       assert(checksOf(id, info.users.owner.id)['features:Fireplace'] === 'no', 'the owner’s answer changed');
-      // The co-buyer can review and add it too (shared fact), through the same sheet.
-      await coBuyer.locator('.flh-offered-row').getByRole('button', { name: 'Review' }).click();
-      const coSheet = coBuyer.locator('.flh-offered-sheet[role="dialog"]');
-      await coSheet.locator('.flh-fact-checklist-rows input').first().check();
-      await coSheet.getByRole('button', { name: /Add 1 fact/ }).click();
-      await coSheet.waitFor({ state: 'detached' });
+      // The co-buyer can add it too (shared fact), from the same queue.
+      await district.getByText('Yes', { exact: true }).click();
       for (let i = 0; i < 20 && homeRow(url).school_district_name !== 'Rochester Community Schools'; i += 1) await coBuyer.waitForTimeout(250);
       assert(homeRow(url).school_district_name === 'Rochester Community Schools', 'co-buyer add not saved');
-      assert(!(await coBuyer.locator('.flh-offered-row').count()), 'the row stays after every offer was added');
+      await district.waitFor({ state: 'detached', timeout: 10000 });
       // Shared facts persisted for both; neither buyer's personal answers changed.
       assert(checksOf(id, info.users.coBuyer.id)['features:Fireplace'] === true && checksOf(id, info.users.owner.id)['features:Fireplace'] === 'no', 'adding a shared fact changed a personal answer');
       await owner.goto(`${base}/homes/${id}`, { waitUntil: 'networkidle' });
       await owner.locator('.flh-overlay[role="dialog"]:not(.is-loading)').waitFor({ timeout: 30000 });
-      assert(!(await owner.locator('.flh-offered-row').count()), 'the owner still sees offers after all were added');
+      assert(!(await owner.locator('[data-testid="property-evidence-review"] .flh-cq-item').filter({ hasText: /^Add / }).count()), 'the owner still sees offers after all were added');
       assert(await owner.locator('#hf-schoolDistrict').inputValue() === 'Rochester Community Schools', 'the owner does not see the co-buyer’s added fact');
       await coBuyer.context().close(); coBuyer = null;
     }, open);

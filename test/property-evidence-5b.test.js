@@ -335,7 +335,8 @@ test('Add Home and Home Facts call these helpers; buyer-facing UI uses the Desig
   assert.match(review, /from '@\/components\/foundation\/Foundation'/);
   assert.match(review, /actions: \{ \[conflict\.field\]: 'chose_in_conflict' \},\s*unchanged: \{ \[conflict\.field\]: conflict\.current \?\? null \},\s*claim: \{ type: 'conflict', field: conflict\.field, value: option\.value \}/);
   assert.match(review, /actions: \{ \[offer\.field\]: 'confirmed_from_listing' \},\s*unchanged: \{ \[offer\.field\]: home\[offer\.field\] \?\? null \},\s*claim: \{ type: 'offer', id: offer\.id, rental \}/);
-  assert.match(review, /if \(answer !== 'yes'\) \{ setLater/, 'No and Not sure write nothing');
+  // 5c: No declines the suggestion on this device and Not sure sets it aside; neither writes.
+  assert.match(review, /if \(answer !== 'yes'\) \{ if \(answer === 'no'\) dismiss\(item\); else setAside\(item\.key\); return; \}/, 'No and Not sure write nothing');
   // 5b review: every write names the property and evidence it rests on.
   assert.match(review, /await onChoose\(patch, \{ actions, unchanged, basis: \{ address: home\.address, claim \} \}\)/);
   const facts = read('src/components/HomeFacts.jsx');
@@ -353,7 +354,7 @@ test('I-3: no write of checks or a shared fact from evidence without a member ac
   const review = read('src/components/PropertyEvidenceReview.jsx');
   // onChoose is called only from the three member actions.
   assert.equal((review.match(/onChoose\(/g) || []).length, 1);
-  assert.equal((review.match(/\bwrite\(/g) || []).length, 3, 'three member actions');
+  assert.equal((review.match(/\bwrite\(/g) || []).length, 4, 'four member actions (5c: an offered Home Fact)');
   const answers = read('src/lib/listingTextAnswers.js');
   assert.match(answers, /export function recordPresenceAnswers[\s\S]*?answer: true, evidence, sourceType: 'county_record'/);
   assert.doesNotMatch(answers.slice(answers.indexOf('export function recordPresenceAnswers'), answers.indexOf('const isBlankText')), /checks\[[^\]]+\]\s*=|saveHome/);

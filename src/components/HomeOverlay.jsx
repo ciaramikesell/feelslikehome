@@ -282,6 +282,9 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
     const patch = criterionAnswerPatch(homeRef.current, item.key, next, priorities.searchType);
     if (patch.shared) autosave.saveShared(patch.shared); else autosave.savePersonal(patch.personal);
   };
+  // Package 5c: the ordered confirmation queue in Home Facts gets this
+  // member's own suggestions and the same answer path as Match (their checks).
+  const confirmations = { listingAnswers, onAnswerCriterion: (key, next) => answerCriterion({ key }, next) };
 
   const leave = useCallback(() => {
     if (openedFromBoard.current) { openedFromBoard.current = false; router.back(); }
@@ -526,10 +529,10 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
       <div className="flh-overlay-scroll" ref={scrollRef}>
         {compact && shownView === 'research' ? <HomeFacts compact home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative}
           onEditAll={usesFullEditor ? () => { setSheet(null); setFullEditor(true); } : null} matchOverview={compactMatch} priorityFields={priorityFields}
-          sheet={sheet} onSheet={setSheet} onOpenTour={() => showView('tour')} />
+          sheet={sheet} onSheet={setSheet} onOpenTour={() => showView('tour')} confirmations={confirmations} />
         : compact && shownView === 'match' ? <div className="flh-hd-match-view">{matchSection}</div>
         : shownView === 'research' ? <>
-          <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative} onEditAll={usesFullEditor ? () => setFullEditor(true) : null} matchOverview={matchOverview} priorityFields={priorityFields} />
+          <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative} onEditAll={usesFullEditor ? () => setFullEditor(true) : null} matchOverview={matchOverview} priorityFields={priorityFields} confirmations={confirmations} />
 
           {matchSection}
 

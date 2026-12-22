@@ -1,0 +1,345 @@
+{
+  "baseUrl": "local dev (fixtures)",
+  "results": [
+    {
+      "journey": "order",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "1-queue-buyer-a-320.png",
+        "2-queue-buyer-b-320.png"
+      ]
+    },
+    {
+      "journey": "sheets",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "3-review-more-320.png",
+        "4-more-we-found-320.png",
+        "5-listing-words-320.png"
+      ]
+    },
+    {
+      "journey": "answer",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "6-after-answers-320.png"
+      ]
+    },
+    {
+      "journey": "fact",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-320.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-320.png"
+      ]
+    },
+    {
+      "journey": "dismiss",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "7-dismissed-notice-320.png",
+        "8-dismissed-sheet-320.png"
+      ]
+    },
+    {
+      "journey": "storage",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "9-storage-unavailable-320.png"
+      ]
+    },
+    {
+      "journey": "accounts",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "10-other-account-not-shown-320.png"
+      ]
+    },
+    {
+      "journey": "realtor",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "11-realtor-read-only-320.png"
+      ]
+    },
+    {
+      "journey": "order",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "1-queue-buyer-a-375.png",
+        "2-queue-buyer-b-375.png"
+      ]
+    },
+    {
+      "journey": "sheets",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "3-review-more-375.png",
+        "4-more-we-found-375.png",
+        "5-listing-words-375.png"
+      ]
+    },
+    {
+      "journey": "answer",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "6-after-answers-375.png"
+      ]
+    },
+    {
+      "journey": "fact",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-375.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-375.png"
+      ]
+    },
+    {
+      "journey": "dismiss",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "7-dismissed-notice-375.png",
+        "8-dismissed-sheet-375.png"
+      ]
+    },
+    {
+      "journey": "storage",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "9-storage-unavailable-375.png"
+      ]
+    },
+    {
+      "journey": "accounts",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "10-other-account-not-shown-375.png"
+      ]
+    },
+    {
+      "journey": "realtor",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "11-realtor-read-only-375.png"
+      ]
+    },
+    {
+      "journey": "order",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "1-queue-buyer-a-390.png",
+        "2-queue-buyer-b-390.png"
+      ]
+    },
+    {
+      "journey": "sheets",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "3-review-more-390.png",
+        "4-more-we-found-390.png",
+        "5-listing-words-390.png"
+      ]
+    },
+    {
+      "journey": "answer",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "6-after-answers-390.png"
+      ]
+    },
+    {
+      "journey": "fact",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-390.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-390.png"
+      ]
+    },
+    {
+      "journey": "dismiss",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "7-dismissed-notice-390.png",
+        "8-dismissed-sheet-390.png"
+      ]
+    },
+    {
+      "journey": "storage",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "9-storage-unavailable-390.png"
+      ]
+    },
+    {
+      "journey": "accounts",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "10-other-account-not-shown-390.png"
+      ]
+    },
+    {
+      "journey": "realtor",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "11-realtor-read-only-390.png"
+      ]
+    },
+    {
+      "journey": "order",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "1-queue-buyer-a-1440.png",
+        "2-queue-buyer-b-1440.png"
+      ]
+    },
+    {
+      "journey": "sheets",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "3-review-more-1440.png",
+        "4-more-we-found-1440.png",
+        "5-listing-words-1440.png"
+      ]
+    },
+    {
+      "journey": "answer",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "6-after-answers-1440.png"
+      ]
+    },
+    {
+      "journey": "fact",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-1440.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-1440.png"
+      ]
+    },
+    {
+      "journey": "dismiss",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "7-dismissed-notice-1440.png",
+        "8-dismissed-sheet-1440.png"
+      ]
+    },
+    {
+      "journey": "storage",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "9-storage-unavailable-1440.png"
+      ]
+    },
+    {
+      "journey": "accounts",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "10-other-account-not-shown-1440.png"
+      ]
+    },
+    {
+      "journey": "realtor",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "11-realtor-read-only-1440.png"
+      ]
+    }
+  ]
+}
