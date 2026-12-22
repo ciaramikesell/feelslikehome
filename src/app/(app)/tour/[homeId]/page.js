@@ -3,7 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import { normalizePriorities } from '@/lib/constants';
 import { touringExperienceEnabled } from '@/lib/featureFlags';
-import { getCommuteDestinations, getHomesForUser, resolveActiveSearch, resolvePriorities } from '@/lib/supabase/collaboration';
+import { getHomesForUser, resolveActiveSearch, resolvePriorities } from '@/lib/supabase/collaboration';
+import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 import { resolveTouringAccess } from '@/lib/supabase/touringAccess';
 import { loadTourRecord } from '@/lib/supabase/tourReflections';
 import BeforeYourVisit, { TourUnavailable } from '@/components/touring/BeforeYourVisit';
@@ -33,7 +34,7 @@ export default async function BeforeYourVisitPage({ params }) {
     const [home] = UUID.test(homeId) ? await getHomesForUser(supabase, user.id, search.id, { homeId }).catch(() => []) : [];
     if (!home) return <TourUnavailable />;
     const [commuteDestinations, recordState] = await Promise.all([
-      getCommuteDestinations(supabase, search.id, user.id).catch(() => []),
+      getPersonalDestinations(supabase, search.id, user.id, priorities).catch(() => []),
       loadTourRecord(supabase, user.id, home.id).then((record) => ({ record, available: true })).catch(() => ({ record: null, available: false })),
     ]);
     return (

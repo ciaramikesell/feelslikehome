@@ -33,6 +33,7 @@
 // Unknown is never treated as No.
 
 import { computeMatch, criterionLabel } from './matching.js';
+import { evaluateDestinations } from './personalDestinations.js';
 import { lotSizeAcres, isUnitlessLotSize } from './lotSize.js';
 import { PROPERTY_TYPE_LABELS, HOME_PROPERTY_TYPE_OPTIONS } from './searchIntent.js';
 
@@ -130,9 +131,11 @@ const STRUCTURED_MATCH_KEYS = new Set(['budget', 'sqft', 'lotSize', 'beds', 'bat
 // The participant's own selected My Search criteria (built-in and custom), in
 // Match's order, that can be used as filters. Derived from computeMatch itself so
 // the list is exactly what Match tracks — a criterion removed from My Search
-// disappears here too.
-export function filterableCriteria(priorities) {
-  const match = computeMatch({ checks: {}, ratings: {} }, priorities);
+// disappears here too. `destinations` is this participant's own merged place
+// list (personalDestinations.js): each thresholded destination criterion can be
+// filtered on like any other; Unknown routes stay Unknown, never No.
+export function filterableCriteria(priorities, destinations = []) {
+  const match = computeMatch({ checks: {}, ratings: {} }, priorities, evaluateDestinations(destinations, () => null));
   return (match?.allSelected || [])
     .filter((criterion) => !STRUCTURED_MATCH_KEYS.has(criterion.key))
     .map((criterion) => ({ key: criterion.key, label: criterionLabel(criterion) }));

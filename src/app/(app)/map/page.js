@@ -4,17 +4,19 @@ import { PageIntro } from '@/components/ui';
 import SavedHomesMap from '@/components/SavedHomesMap';
 import { normalizePriorities } from '@/lib/constants';
 import { currentDestinationCoordinates, currentHomeCoordinates } from '@/lib/commute';
-import { resolveActiveSearch, resolvePriorities, getHomesForUser, getCommuteDestinations, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, getHomesForUser, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 
 export default async function MapPage() {
   return withAuthRecovery(async () => {
     const supabase = await createClient();
     const user = await requireUser(supabase);
     const { search } = await resolveActiveSearch(supabase, user.id);
-    const [homes, priorities, destinations, collaboratorContext] = await Promise.all([
+    const prioritiesRead = resolvePriorities(supabase, search, user.id);
+    const [homes, priorities, personalDestinations, collaboratorContext] = await Promise.all([
       getHomesForUser(supabase, user.id, search.id),
-      resolvePriorities(supabase, search, user.id),
-      getCommuteDestinations(supabase, search.id, user.id),
+      prioritiesRead,
+      getPersonalDestinations(supabase, search.id, user.id, prioritiesRead),
       resolveCollaboratorSearchContext(supabase, search),
     ]);
     // Every home this buyer can read, archived ones included: SavedHomesMap
@@ -24,6 +26,11 @@ export default async function MapPage() {
       ...home,
       mapPosition: await currentHomeCoordinates(home),
     })));
+    // Pins stay the legacy Places (they carry stored coordinates). Private
+    // destinations are never pinned or sent anywhere else: the map only needs
+    // to know that this buyer's Match has drive-time criteria it cannot show.
+    const destinations = personalDestinations.filter((destination) => destination.kind === 'legacy');
+    const hasDestinationCriteria = personalDestinations.some((destination) => destination.criterion === 'destination');
     const mappedDestinations = await Promise.all(destinations.map(async (destination) => ({
       ...destination,
       mapPosition: await currentDestinationCoordinates(destination),
@@ -52,6 +59,7 @@ export default async function MapPage() {
           collaboratorDestinations={mappedCollaboratorDestinations}
           collaboratorName={collaboratorContext?.displayName || null}
           priorities={normalizePriorities(priorities)}
+          hasDestinationCriteria={hasDestinationCriteria}
         />
       </>
     );

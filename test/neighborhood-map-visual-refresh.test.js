@@ -61,7 +61,7 @@ test('selected-home preview stays compact: unchanged truthful fields, no full Ma
 
 test('Match remains participant-specific: the same trust guard as before, never averaged/combined/household', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
-  assert.match(map, /const matchTrustworthy = !match\?\.allSelected\?\.some\(\(c\) => c\.key === 'location:Commute'\);/);
+  assert.match(map, /const matchTrustworthy = !hasDestinationCriteria && !match\?\.allSelected\?\.some\(\(c\) => c\.key === 'location:Commute'\);/);
   assert.match(map, /\{matchTrustworthy && match\?\.pct !== null && match\?\.pct !== undefined && <span className="hh-map-match">\{match\.pct\}% Match<\/span>\}/);
   assert.doesNotMatch(map, /couple match|combined match|household match|average.*match/i);
 });
@@ -120,7 +120,9 @@ test('own places stay owned by the current user: the editable Places path is sti
   const destinations = await source('src/components/CommuteDestinations.jsx');
   assert.match(destinations, /createCommuteDestination\(supabase, searchId, userId, values\)/);
   const map = await source('src/app/(app)/map/page.js');
-  assert.match(map, /getCommuteDestinations\(supabase, search\.id, user\.id\)/);
+  // Package 6: the same own-row read, through the own-places loader.
+  assert.match(map, /getPersonalDestinations\(supabase, search\.id, user\.id, prioritiesRead\)/);
+  assert.match(await source('src/lib/supabase/personalDestinations.js'), /getCommuteDestinations\(supabase, searchId, userId\)/);
 });
 
 test('Edit places routes to the canonical My Search editor -- Map never hosts a second Places editor', async () => {

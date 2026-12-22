@@ -262,7 +262,10 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
     'app/(app)/layout.js', 'app/(app)/search/page.js', 'app/dev/discovery/page.js', 'app/discovery/page.js', 'app/onboarding/page.js', 'app/profile/page.js',
     'components/profile/HomeProfile.jsx', 'components/profile/ProfilePreview.jsx', 'components/profile/profileServices.js',
     'lib/homeProfile.js', 'lib/supabase/homeProfile.js',
-  ]);
+    // Package 6: the commute route and the own-places loader read the flag
+    // only to decide whether confirmed destinations are used at all.
+    'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
+  ].sort());
 });
 
 // Splits a selector list on commas outside parentheses (:where(a, b)).

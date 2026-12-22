@@ -7,7 +7,8 @@ import { PageIntro } from '@/components/ui';
 import { normalizePriorities } from '@/lib/constants';
 import { floorPlansEnabled, touringExperienceEnabled } from '@/lib/featureFlags';
 import { loadFloorPlanCardState } from '@/lib/homeFloorPlans';
-import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getCommuteDestinations } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds } from '@/lib/supabase/collaboration';
+import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 
 export default async function ArchivePage() {
   return withAuthRecovery(async () => {
@@ -17,11 +18,13 @@ export default async function ArchivePage() {
     // The Touring Experience (flag off by default): eligible buyers get this
     // list as a personal view of Saved Homes instead.
     if (touringExperienceEnabled() && await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities: await resolvePriorities(supabase, search, user.id) })) redirect('/homes?view=archived');
+    // Own priorities, read once: Match and the private places list both use them.
+    const prioritiesRead = resolvePriorities(supabase, search, user.id);
     const [priorities, homes, sharedFactAwareness, commuteDestinations, participantIds] = await Promise.all([
-      resolvePriorities(supabase, search, user.id),
+      prioritiesRead,
       getHomesForUser(supabase, user.id, search.id),
       resolveSharedFactPriorityAwareness(supabase, search),
-      getCommuteDestinations(supabase, search.id, user.id),
+      getPersonalDestinations(supabase, search.id, user.id, prioritiesRead),
       getSearchParticipantIds(supabase, search),
     ]);
     const [statusesByHome, floorPlans] = await Promise.all([

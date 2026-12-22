@@ -639,8 +639,14 @@ function garageCapacityDetail(home, min, met) {
   return met ? spaces : `${spaces} of ${min} wanted`;
 }
 
-export function computeMatch(home, priorities, commuteEvaluation = null) {
+export function computeMatch(home, priorities, routeEvaluation = null) {
   if (!priorities) return null;
+  // Route results arrive either as the legacy Commute evaluation or, from
+  // evaluateDestinations (personalDestinations.js), as { commute, destinations }:
+  // the same Commute evaluation plus this buyer's own per-destination criteria.
+  const combined = Boolean(routeEvaluation && Array.isArray(routeEvaluation.destinations));
+  const commuteEvaluation = combined ? routeEvaluation.commute : routeEvaluation;
+  const destinationResults = combined ? routeEvaluation.destinations : [];
   // See foldLegacyCheckAliases: a home fact recorded under a pre-taxonomy-unification
   // legacy label (e.g. 'features:Home Office') still counts once the search's own
   // priority has folded onto the canonical label — never silently forgotten.
@@ -816,6 +822,16 @@ export function computeMatch(home, priorities, commuteEvaluation = null) {
       if (answer.value === 'no') { push(ns, item.label, tier, true, 0, false, answerDetail(ns, false, answer.source, home, priorities), true, source); return; }
       notEvaluated(ns, item.label, tier, true);
     });
+  });
+
+  // Package 6: each confirmed destination with a maximum drive time is its own
+  // Important criterion, computed here and never stored. Known minutes within
+  // the limit meet it; over the limit misses it; anything else is Unknown.
+  destinationResults.forEach((item) => {
+    if (item.status === 'met' || item.status === 'not_met') {
+      const met = item.status === 'met';
+      push(item.key, item.label, 'important', true, met ? 1 : 0, met, `${item.minutes} min · limit ${item.limit} min`, true);
+    } else push(item.key, item.label, 'important', false, null, null, item.status === 'pending' ? 'Calculating drive time' : 'Drive time unavailable', true);
   });
 
   if (!all.length) return null; // nothing selected at all — genuinely nothing to show

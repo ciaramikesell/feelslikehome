@@ -36,7 +36,7 @@ function DestinationMarkerContent({ selected, label, isCollaborator }) {
   return node;
 }
 
-export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations = [], collaboratorDestinations = [], collaboratorName = null, priorities }) {
+export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations = [], collaboratorDestinations = [], collaboratorName = null, priorities, hasDestinationCriteria = false }) {
   const vocabulary = homeVocabulary(priorities);
   // The buyer's own Map gets every home they can read, archived ones included.
   // A page restored from the client Router Cache can predate an archive,
@@ -150,7 +150,9 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
   // a location priority, in which case this number and the real one could
   // differ. Detected the same structural way: presence of a
   // 'location:Commute' row in allSelected, not by re-deriving tier logic.
-  const matchTrustworthy = !match?.allSelected?.some((c) => c.key === 'location:Commute');
+  // Package 6: this buyer's own drive-time destinations are route-based too,
+  // so their presence withholds the number the same way.
+  const matchTrustworthy = !hasDestinationCriteria && !match?.allSelected?.some((c) => c.key === 'location:Commute');
 
   return <>
     <div className="hh-map-layout">

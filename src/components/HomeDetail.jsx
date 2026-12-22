@@ -19,7 +19,7 @@ import { isArchivedStatus, TOUR_RATING_KEY } from '@/lib/constants';
 import { computeMatch, matchFactualSummary } from '@/lib/matching';
 import { criterionAnswerPatch, inPersonAnswerPatch } from '@/lib/matchCriteria';
 import { searchIntentCapabilities } from '@/lib/searchIntent';
-import { evaluateCommute } from '@/lib/commute';
+import { evaluateDestinations } from '@/lib/personalDestinations';
 import { homeIdentity, homeVocabulary } from '@/lib/homePresentation';
 import { useCommuteObserver } from '@/lib/useCommuteObserver';
 import { createClient } from '@/lib/supabase/client';
@@ -68,7 +68,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
   const personalVersion = useRef(0);
   const retryPersonal = useRef(null);
   const { setRef, getState } = useCommuteObserver(home, commuteDestinations);
-  const commuteEvaluation = evaluateCommute(commuteDestinations, getState);
+  const commuteEvaluation = evaluateDestinations(commuteDestinations, getState);
   const match = computeMatch(home, priorities, commuteEvaluation);
   const factualSummary = matchFactualSummary(match);
   const hasPostTourFeedback = Boolean(home.reaction || (home.ratings?.[TOUR_RATING_KEY] || 0) > 0 || (match?.allSelected || []).some((item) => !item.objective && item.evaluated));

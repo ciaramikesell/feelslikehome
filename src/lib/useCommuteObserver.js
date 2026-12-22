@@ -1,192 +1,84 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createCommuteScheduler } from './commuteScheduler.js';
 
-// Session-scoped only, by design — V1 does not persist route durations
-// anywhere (see /api/commute's comments on why). A plain module-level Map is
-// intentionally NOT React state: it needs to survive a card scrolling out of
-// and back into view (a remount-safe cache within the page's lifetime),
-// while still disappearing entirely on reload, matching "reload may
-// recalculate, that's expected in V1."
-const resultCache = new Map(); // cacheKey -> { minutes, status }
-const inFlightKeys = new Set(); // cacheKeys currently being requested
-let pendingBatch = null; // { homeIds: Set, destinationIds: Set, keyToPair: Map } | null
-let batchTimer = null;
-const batchListeners = new Set(); // callbacks to notify when a batch resolves
+// One session cache and batcher for the whole page (commuteScheduler.js): a
+// card scrolling out of and back into view reads the same result, a reload
+// starts again. Nothing is persisted.
+const scheduler = createCommuteScheduler({ onError: (err) => console.error('Commute batch request failed', err) });
 
-function locationIdentity(home) {
-  // Address is authoritative. Server-side provenance decides whether stored
-  // coordinates may be reused; an address edit therefore always gets a new key.
-  return home.address || '';
+function homeIdentity(home) {
+  return `${home?.id}:${home?.address || ''}:${home?.coordinateStatus || ''}`;
 }
 
-function cacheKey(home, destination) {
-  return `${home.id}:${locationIdentity(home)}:${destination.id}:${destination.address || ''}`;
+function destinationsIdentity(destinations) {
+  return destinations.map((d) => `${d.scope || ''}:${d.id}:${d.address || ''}:${d.maxDriveMinutes ?? ''}:${d.criterion || ''}`).join('|');
 }
 
-async function flushBatch() {
-  const batch = pendingBatch;
-  pendingBatch = null;
-  batchTimer = null;
-  if (!batch || !batch.homeIds.size || !batch.destinationIds.size) return;
-
-  const homeIds = Array.from(batch.homeIds);
-  const destinationIds = Array.from(batch.destinationIds);
-
-  try {
-    const res = await fetch('/api/commute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ homeIds, destinationIds }),
-    });
-    const data = res.ok ? await res.json() : { results: {} };
-    const results = data.results || {};
-    const coordinates = data.coordinates || {};
-    // Write every requested pair into the cache, even on failure/omission —
-    // an "unavailable" result is still cached for the session so a card
-    // scrolling back into view doesn't refire the same failed pair.
-    for (const [pairKey, meta] of batch.keyToPair.entries()) {
-      const { home, destination } = meta;
-      const homeResult = results[home.id]?.[destination.id];
-      const mapCoordinates = {
-        homeCoordinates: coordinates.homes?.[home.id] || null,
-        destinationCoordinates: coordinates.destinations?.[destination.id] || null,
-      };
-      resultCache.set(pairKey, homeResult
-        ? { minutes: homeResult.status === 'ok' ? homeResult.minutes : null, status: homeResult.status || 'unavailable', ...mapCoordinates }
-        : { minutes: null, status: 'unavailable' });
-      inFlightKeys.delete(pairKey);
-    }
-  } catch (err) {
-    console.error('Commute batch request failed', err);
-    for (const pairKey of batch.keyToPair.keys()) {
-      resultCache.set(pairKey, { minutes: null, status: 'unavailable' });
-      inFlightKeys.delete(pairKey);
-    }
-  }
-
-  batchListeners.forEach((fn) => fn());
+function useBatchVersion() {
+  const [version, setVersion] = useState(0);
+  useEffect(() => scheduler.subscribe(() => setVersion((n) => n + 1)), []);
+  return version;
 }
 
-function scheduleCalculation(home, destinations) {
-  if (!destinations.length) return;
-  if (!pendingBatch) {
-    pendingBatch = { homeIds: new Set(), destinationIds: new Set(), keyToPair: new Map() };
-  }
-  let anyNew = false;
-  destinations.forEach((destination) => {
-    const key = cacheKey(home, destination);
-    if (resultCache.has(key) || inFlightKeys.has(key)) return;
-    inFlightKeys.add(key);
-    pendingBatch.homeIds.add(home.id);
-    pendingBatch.destinationIds.add(destination.id);
-    pendingBatch.keyToPair.set(key, { home, destination });
-    anyNew = true;
-  });
-  if (!anyNew) return;
-
-  // Small debounce window so multiple cards entering the viewport in quick
-  // succession (e.g. a fast scroll) collapse into one batched request
-  // instead of one request per card.
-  if (batchTimer) clearTimeout(batchTimer);
-  batchTimer = setTimeout(flushBatch, 250);
-}
-
-// One IntersectionObserver-backed ref per home card. Fires scheduleCalculation
-// at most once per (home, destination-set) per session — re-entering the
-// viewport after the pair is already cached or in-flight is a no-op, since
-// scheduleCalculation itself checks the cache/in-flight set before adding
-// anything to a batch. The dependency array is built from stable primitive
-// values (ids/addresses), never a freshly-created array/object reference, so
-// this never becomes a rerender-triggered request loop.
+// One IntersectionObserver-backed ref per home card (or Home Detail). A home
+// is evaluated automatically once it is on screen and its address is
+// established; no button, no confirmation. Pairs already cached or in flight
+// are never asked again. Dependencies are stable primitive keys, so a rerender
+// never becomes a request loop.
 export function useCommuteObserver(home, destinations) {
-  const elRef = useRef(null);
-  const [, forceUpdate] = useState(0);
-
-  const destinationsKey = destinations.map((d) => `${d.id}:${d.address || ''}:${d.maxDriveMinutes ?? ''}`).join('|');
+  useBatchVersion();
+  const destinationsKey = destinationsIdentity(destinations);
   const stableDestinations = useMemo(
     () => destinations,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [home.id, locationIdentity(home), destinationsKey]
+    [homeIdentity(home), destinationsKey]
   );
 
-  useEffect(() => {
-    const listener = () => forceUpdate((n) => n + 1);
-    batchListeners.add(listener);
-    return () => batchListeners.delete(listener);
-  }, []);
-
   const setRef = useCallback((node) => {
-    elRef.current = node;
     if (!node || !stableDestinations.length) return undefined;
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          scheduleCalculation(home, stableDestinations);
-        }
+        if (entry.isIntersecting) scheduler.schedule(home, stableDestinations);
       });
     }, { rootMargin: '200px' }); // start slightly before the card is fully on-screen
     observer.observe(node);
     return () => observer.disconnect();
   }, [home, stableDestinations]);
 
-  const getState = useCallback((destination) => {
-    const key = cacheKey(home, destination);
-    if (resultCache.has(key)) return resultCache.get(key);
-    if (inFlightKeys.has(key)) return { minutes: null, status: 'loading' };
-    return { minutes: null, status: 'idle' }; // not yet scrolled into view
-  }, [home]);
-
+  const getState = useCallback((destination) => scheduler.read(home, destination), [home]);
   return { setRef, getState };
 }
 
-// Synchronous read of the same session cache every card's getState reads. Lets a
-// consumer that ranks or filters many homes (My Homes) evaluate the Commute
-// criterion from exactly the results the cards show — never a second source.
-// It never schedules work: a pair nobody has requested yet reads as 'idle'
-// (Unknown), exactly as the card itself does before it scrolls into view.
+// Synchronous read of the same session cache every card reads, for My Homes'
+// ranking, filtering and counts. It never schedules: a pair nobody requested
+// yet reads as 'idle' (Unknown), exactly as the card does before it is seen.
 export function readCommuteResult(home, destination) {
-  const key = cacheKey(home, destination);
-  if (resultCache.has(key)) return resultCache.get(key);
-  if (inFlightKeys.has(key)) return { minutes: null, status: 'loading' };
-  return { minutes: null, status: 'idle' };
+  return scheduler.read(home, destination);
 }
 
-// Re-renders the caller whenever a commute batch resolves, so values derived via
-// readCommuteResult stay in step with the cards.
+// Re-renders the caller whenever a batch resolves.
 export function useCommuteCacheVersion() {
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    const listener = () => setVersion((n) => n + 1);
-    batchListeners.add(listener);
-    return () => batchListeners.delete(listener);
-  }, []);
-  return version;
+  return useBatchVersion();
 }
 
-// Compare is already an intentional, fully-visible view of every selected home, so it
-// does not need one IntersectionObserver per card. It still goes through the exact same
-// scheduler, in-flight deduplication, session cache, and API batch as the home cards.
+// Compare is an intentional view of every selected home, so it schedules them
+// all at once, through the same scheduler, cache and batch.
 export function useCommuteMatrix(homes, destinations) {
+  const version = useBatchVersion();
   const [, forceUpdate] = useState(0);
-  const homesKey = homes.map((h) => `${h.id}:${locationIdentity(h)}`).join('|');
-  const destinationsKey = destinations.map((d) => `${d.id}:${d.address || ''}:${d.maxDriveMinutes ?? ''}`).join('|');
+  const homesKey = homes.map(homeIdentity).join('|');
+  const destinationsKey = destinationsIdentity(destinations);
 
   useEffect(() => {
-    const listener = () => forceUpdate((n) => n + 1);
-    batchListeners.add(listener);
-    homes.forEach((home) => scheduleCalculation(home, destinations));
+    let scheduled = false;
+    homes.forEach((home) => { scheduled = scheduler.schedule(home, destinations) || scheduled; });
     // Scheduling changes idle states to loading before the batch completes.
-    forceUpdate((n) => n + 1);
-    return () => batchListeners.delete(listener);
-    // Stable primitive keys prevent selection-array identity from rescheduling work.
+    if (scheduled) forceUpdate((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homesKey, destinationsKey]);
 
-  return useCallback((home, destination) => {
-    const key = cacheKey(home, destination);
-    if (resultCache.has(key)) return resultCache.get(key);
-    if (inFlightKeys.has(key)) return { minutes: null, status: 'loading' };
-    return { minutes: null, status: 'idle' };
-  }, [homesKey, destinationsKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useCallback((home, destination) => scheduler.read(home, destination), [homesKey, destinationsKey, version]);
 }

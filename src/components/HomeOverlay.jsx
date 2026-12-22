@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Ellipsis, ImagePlus, Loader2, NotebookText, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import HomeFacts from '@/components/HomeFacts';
+import HomeDestinations from '@/components/HomeDestinations';
 import MatchFactEditors from '@/components/MatchFactEditors';
 import { parsePhotoUrl } from '@/lib/photoFraming';
 import MatchCriteria, { FACT_LINKS, criterionName } from '@/components/MatchCriteria';
@@ -25,7 +26,7 @@ import { answerableCriteriaKeys, criterionAnswerPatch, criterionResolution, inPe
 import { matchProgress, matchProgressLine, openCountByTier } from '@/lib/matchProgress';
 import { homeFactContext } from '@/lib/homeFactCriteria';
 import { searchIntentCapabilities } from '@/lib/searchIntent';
-import { evaluateCommute } from '@/lib/commute';
+import { evaluateDestinations } from '@/lib/personalDestinations';
 import { homeVocabulary } from '@/lib/homePresentation';
 import { useCommuteObserver } from '@/lib/useCommuteObserver';
 import { useHomeAutosave } from '@/lib/useHomeAutosave';
@@ -243,7 +244,7 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
   };
 
   const { setRef, getState } = useCommuteObserver(home, commuteDestinations);
-  const match = computeMatch(home, priorities, evaluateCommute(commuteDestinations, getState));
+  const match = computeMatch(home, priorities, evaluateDestinations(commuteDestinations, getState));
   const summary = matchFactualSummary(match);
   // Which of THIS buyer's priorities are still open (display only; docs/add-home-v3-phase6-ux-audit.md).
   const progress = match ? matchProgress(match, { answerable: answerableCriteriaKeys(priorities), factKeys: Object.keys(FACT_LINKS) }) : null;
@@ -527,12 +528,16 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
       </div>}
 
       <div className="flh-overlay-scroll" ref={scrollRef}>
-        {compact && shownView === 'research' ? <HomeFacts compact home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative}
+        {compact && shownView === 'research' ? <><HomeFacts compact home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative}
           onEditAll={usesFullEditor ? () => { setSheet(null); setFullEditor(true); } : null} matchOverview={compactMatch} priorityFields={priorityFields}
           sheet={sheet} onSheet={setSheet} onOpenTour={() => showView('tour')} confirmations={confirmations} />
+          <HomeDestinations destinations={commuteDestinations} getState={getState} /></>
         : compact && shownView === 'match' ? <div className="flh-hd-match-view">{matchSection}</div>
         : shownView === 'research' ? <>
           <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} editor={editor} userId={userId} isCollaborative={isCollaborative} onEditAll={usesFullEditor ? () => setFullEditor(true) : null} matchOverview={matchOverview} priorityFields={priorityFields} confirmations={confirmations} />
+          {/* Package 6: this buyer's own places, evaluated automatically once
+              the home's address is established. */}
+          <HomeDestinations destinations={commuteDestinations} getState={getState} />
 
           {matchSection}
 

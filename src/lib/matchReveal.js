@@ -28,7 +28,8 @@ export const MIN_ELIGIBLE = 3;
 const EXCLUDED_KEYS = new Set(['location:Commute']);
 
 export function isCompletenessEligible(criterion) {
-  return Boolean(criterion?.objective) && !EXCLUDED_KEYS.has(criterion.key);
+  // Drive-time destinations (Package 6) are computed from routes, like Commute.
+  return Boolean(criterion?.objective) && !EXCLUDED_KEYS.has(criterion.key) && !String(criterion.key).startsWith('destination:');
 }
 
 /** @returns {{ eligible: number, determined: number, pct: number, unlocked: boolean }} */

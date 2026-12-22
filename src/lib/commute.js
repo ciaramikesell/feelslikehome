@@ -1,3 +1,8 @@
+// One /api/commute request: at most this many distinct homes and distinct
+// places, in at most this many groups. The browser packs requests to these
+// limits and the server defers (never drops) anything past them.
+export const COMMUTE_REQUEST_LIMITS = Object.freeze({ homes: 25, destinations: 25, groups: 8 });
+
 export function normalizeAddress(address) {
   return String(address || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -57,16 +62,24 @@ export async function currentDestinationCoordinates(destination) {
 
 // All thresholded destinations form one boolean Commute criterion. A single
 // unknown makes the whole criterion unknown; confirmed failures are never averaged.
+// In a merged personal list (personalDestinations.js) only legacy places count,
+// at their own legacy limit; confirmed private destinations are scored as their
+// own criteria and never join this one.
+export function commuteLimit(destination) {
+  if (!destination?.kind) return destination?.maxDriveMinutes ?? null;
+  return destination.kind === 'legacy' ? destination.commuteMaxDriveMinutes ?? null : null;
+}
+
 export function evaluateCommute(destinations, getResult) {
-  const required = (destinations || []).filter((d) => d.maxDriveMinutes != null);
+  const required = (destinations || []).filter((d) => commuteLimit(d) != null);
   if (!required.length) return null;
-  const results = required.map((destination) => ({ destination, result: getResult(destination) }));
+  const results = required.map((destination) => ({ destination, limit: commuteLimit(destination), result: getResult(destination) }));
   if (results.some(({ result }) => result?.status !== 'ok')) {
     return { evaluated: false, met: null, detail: 'Commute time not available yet' };
   }
-  const failures = results.filter(({ destination, result }) => result.minutes > destination.maxDriveMinutes);
+  const failures = results.filter(({ limit, result }) => result.minutes > limit);
   return failures.length
-    ? { evaluated: true, met: false, score: 0, detail: `${failures[0].destination.label} is ${failures[0].result.minutes} min (limit ${failures[0].destination.maxDriveMinutes})` }
+    ? { evaluated: true, met: false, score: 0, detail: `${failures[0].destination.label} is ${failures[0].result.minutes} min (limit ${failures[0].limit})` }
     : { evaluated: true, met: true, score: 1, detail: `All ${required.length} required commute${required.length === 1 ? '' : 's'} meet the limit` };
 }
 
