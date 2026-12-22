@@ -354,7 +354,7 @@ test('I-3: no write of checks or a shared fact from evidence without a member ac
   const review = read('src/components/PropertyEvidenceReview.jsx');
   // onChoose is called only from the three member actions.
   assert.equal((review.match(/onChoose\(/g) || []).length, 1);
-  assert.equal((review.match(/\bwrite\(/g) || []).length, 3, 'three member actions');
+  assert.equal((review.match(/\bwrite\(/g) || []).length, 4, 'four member actions (5c: an offered Home Fact)');
   const answers = read('src/lib/listingTextAnswers.js');
   assert.match(answers, /export function recordPresenceAnswers[\s\S]*?answer: true, evidence, sourceType: 'county_record'/);
   assert.doesNotMatch(answers.slice(answers.indexOf('export function recordPresenceAnswers'), answers.indexOf('const isBlankText')), /checks\[[^\]]+\]\s*=|saveHome/);

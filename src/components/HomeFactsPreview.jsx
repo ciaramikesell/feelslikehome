@@ -177,7 +177,7 @@ function evidencePriorities(state) {
     return addCriterion(other, { categoryKey: 'features', label: 'First-Floor Primary', kind: 'check' }, 'nice');
   }
   let next = previewPriorities();
-  if (state === 'queue') next = addCriterion(next, { categoryKey: 'features', label: 'Fireplace', kind: 'check' }, 'nice');
+  if (state === 'queue' || state === 'queue-moved') next = addCriterion(next, { categoryKey: 'features', label: 'Fireplace', kind: 'check' }, 'nice');
   next = addCriterion(next, { categoryKey: 'features', label: 'First-Floor Primary', kind: 'check' }, 'must');
   next = addCriterion(next, { categoryKey: 'location', label: 'No HOA', kind: 'check' }, 'important');
   return next;
@@ -185,7 +185,7 @@ function evidencePriorities(state) {
 function EvidencePreview({ state }) {
   const priorities = evidencePriorities(state);
   const vocabulary = homeVocabulary(priorities);
-  const queue = state === 'queue' || state === 'queue-b';
+  const queue = state === 'queue' || state === 'queue-b' || state === 'queue-moved';
   const [home, setHome] = useState(() => evidenceHome(queue));
   const [writes, setWrites] = useState([]);
   const [basis, setBasis] = useState(null);
@@ -195,7 +195,7 @@ function EvidencePreview({ state }) {
     chooseShared: async (patch, { actions = {}, basis: sent = null } = {}) => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       setBasis(sent);
-      if (state === 'moved') {
+      if (state === 'moved' || state === 'queue-moved') {
         // As saveHomeSharedFields would answer: nothing written, the current address shown.
         setHome((current) => ({ ...current, address: MOVED_ADDRESS }));
         const error = new Error('This home now names a different property. Nothing was saved.');

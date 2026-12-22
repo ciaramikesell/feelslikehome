@@ -31,7 +31,6 @@ import { confirmationItems, orderConfirmations } from '@/lib/confirmationOrder';
 import { DISMISSED_ON_DEVICE_LABEL, dismissItem, readDismissals, undoDismissal } from '@/lib/evidenceDismissals';
 import { savedConflicts, sharedFactOffers } from '@/lib/evidenceConflicts';
 import { formatCurrencyDisplay } from '@/lib/homeDisplay';
-import { applyHomeFactSuggestion } from '@/lib/listingTextHomeFacts';
 import { propertyTypeLabel } from '@/lib/homeFacts';
 
 const CHANGED = 'FLH_SHARED_FACT_CHANGED';
@@ -74,7 +73,7 @@ function itemSource(item) {
   return { source: item.source, date: item.date };
 }
 
-export default function PropertyEvidenceReview({ home, priorities = null, rental = false, editable = false, onChoose = null, onAddFact = null, listingAnswers = [], onAnswerCriterion = null, userId = null, storage = undefined }) {
+export default function PropertyEvidenceReview({ home, priorities = null, rental = false, editable = false, onChoose = null, listingAnswers = [], onAnswerCriterion = null, userId = null, storage = undefined }) {
   const [busy, setBusy] = useState(null);
   const [message, setMessage] = useState(null);
   const [later, setLater] = useState([]);
@@ -107,10 +106,10 @@ export default function PropertyEvidenceReview({ home, priorities = null, rental
   // Per member, every render (§7): nothing about the order is stored.
   const ordered = useMemo(() => {
     const built = confirmationItems(home, { rental, listingAnswers: canAnswer ? listingAnswers : [] });
-    // Facts offered from pasted text are added by members who can edit; read-only views never see them.
-    const items = built.items.filter((item) => item.type !== 'fact' || (editable && typeof onAddFact === 'function'));
+    // Facts offered from pasted text are confirmed by members who can edit; read-only views never see them.
+    const items = built.items.filter((item) => item.type !== 'fact' || canWrite);
     return orderConfirmations({ home, priorities: priorities || {}, items, info: built.info, claims: built.claims, dismissed, setAside: later });
-  }, [home, priorities, rental, listingAnswers, canAnswer, editable, onAddFact, dismissed, later]);
+  }, [home, priorities, rental, listingAnswers, canAnswer, canWrite, dismissed, later]);
   const total = ordered.next.length + ordered.review.length + ordered.found.length + ordered.info.length + ordered.claims.length + ordered.dismissed.length;
   if (!total && !chosen.length && !statedTwice.length && !message) return null;
 
@@ -181,17 +180,19 @@ export default function PropertyEvidenceReview({ home, priorities = null, rental
       claim: { type: 'hoa', key, rental },
     });
   };
-  // A Home Fact offered by the pasted text: Yes adds it (the ordinary Home
-  // Facts save, as the earlier "From the listing" checklist did).
+  // A Home Fact offered by the pasted text: Yes saves it through the same
+  // guarded confirmation as the other offers (5c review): at save time the home
+  // must still name this property, its evidence must still state this fact
+  // (concept, value, quote) and the field must still be what was seen. The
+  // member's action is recorded; success is shown only once it is saved.
   const answerFact = (item, answer) => {
-    if (answer === 'yes') {
-      // Only into a field still empty, with a value that still fits the home.
-      if (applyHomeFactSuggestion(home, item.fact) === home) { setMessage({ tone: 'warn', text: `${item.label} was filled in meanwhile. Nothing was changed.` }); return; }
-      onAddFact({ [item.fact.field]: item.fact.value });
-      setMessage({ tone: 'info', text: `${item.label} added to Home Facts.` });
-      return;
-    }
-    if (answer === 'no') dismiss(item); else setAside(item.key);
+    const fact = item.fact;
+    if (answer !== 'yes') { if (answer === 'no') dismiss(item); else setAside(item.key); return; }
+    write(item.key, { [fact.field]: fact.value }, {
+      actions: { [fact.field]: 'confirmed_from_listing' },
+      unchanged: { [fact.field]: home[fact.field] ?? null },
+      claim: { type: 'fact', field: fact.field, value: fact.value },
+    });
   };
   // This member's own criterion: Yes and No are their explicit answers (their
   // checks only); Not sure sets it aside. Dismiss declines the suggestion and
@@ -275,6 +276,7 @@ export default function PropertyEvidenceReview({ home, priorities = null, rental
       return <ConfirmCard
           question={`Add ${item.label}: ${fact.display || String(fact.value)}?`}
           tier={item.tier}
+          disabled={busy === item.key}
           evidence={<EvidenceBadge source={item.source} date={item.date} />}
           onAnswer={(answer) => answerFact(item, answer)}
         >

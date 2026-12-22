@@ -91,19 +91,24 @@ test('provenance: a later-added offer reads From listing only while it holds the
   assert.equal(fieldProvenance(null, home.listingImport, 'laundryLocation'), 'unknown');
 });
 
-test('wiring: Save keeps the offers; Home Facts confirms each in the ordered queue, unchecked; Add uses the ordinary save, empty fields only', () => {
+test('wiring: Save keeps the offers; Home Facts confirms each in the ordered queue, unchecked, through the guarded save; empty fields only', () => {
   assert.match(modal, /importResultWithOfferedFacts\(importResultWithHomeFacts\(importResult, usedFacts, form\), offeredHomeFacts\(factSuggestions, usedFacts, form\)\)/);
   // Package 5c: Home Facts confirms each offered fact in the one ordered queue
   // (PropertyEvidenceReview), not in a separate row and sheet. Nothing preselected
   // (ConfirmCard); empty fields only, with values that fit; read-only views never see them.
   assert.doesNotMatch(facts, /OfferedFactsEntry|OfferedFactsSheet/);
   const queue = read('src/lib/confirmationOrder.js');
-  assert.match(queue, /for \(const fact of pendingOfferedFacts\(home\)\)/);
+  assert.match(queue, /for \(const fact of offeredFactsHere\(home\)\)/);
   const review = read('src/components/PropertyEvidenceReview.jsx');
-  assert.match(review, /if \(applyHomeFactSuggestion\(home, item\.fact\) === home\) \{[^\n]*Nothing was changed/, 'empty fields only, values that fit');
-  assert.match(review, /onAddFact\(\{ \[item\.fact\.field\]: item\.fact\.value \}\);/, 'the ordinary Home Facts save');
-  assert.match(review, /item\.type !== 'fact' \|\| \(editable && typeof onAddFact === 'function'\)/, 'Realtors and read-only views never see them');
-  assert.match(facts, /onAddFact: canEdit && editor \? save : null,/);
+  // 5c review: Yes goes through the guarded confirmation (chooseShared): the
+  // property, the fact's own evidence and the field as seen are checked at save
+  // time, and the member's action is recorded.
+  assert.match(review, /write\(item\.key, \{ \[fact\.field\]: fact\.value \}, \{\s*actions: \{ \[fact\.field\]: 'confirmed_from_listing' \},\s*unchanged: \{ \[fact\.field\]: home\[fact\.field\] \?\? null \},\s*claim: \{ type: 'fact', field: fact\.field, value: fact\.value \},/);
+  assert.match(review, /item\.type !== 'fact' \|\| canWrite/, 'Realtors and read-only views never see them');
+  assert.doesNotMatch(review, /onAddFact/);
+  assert.doesNotMatch(facts, /onAddFact/);
+  // Empty fields only, values that fit: the offers are pendingOfferedFacts, checked again on the row at save time.
+  assert.match(read('src/lib/offeredFactEvidence.js'), /const offered = pendingOfferedFacts\(home\);/);
   assert.doesNotMatch(review.slice(review.indexOf('const answerFact'), review.indexOf('const answerPersonal')).replace(/\/\/[^\n]*/g, ''), /checks|onAnswerCriterion|listingImport/, 'no Match answers, no listing_import write');
   // A re-paste that only restates kept facts or personal mentions never claims the text said nothing.
   assert.match(modal, /if \(!details && !answers && !facts && mentioned\) return \[reset, 'Nothing new to add from that text\. What it mentions is noted below, and anything you already added is kept\.'\]/);

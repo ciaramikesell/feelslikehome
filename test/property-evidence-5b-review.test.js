@@ -211,13 +211,13 @@ test('review #1: a choice is supported only by this property’s current evidenc
 test('review #1: Home Facts sends the property and evidence with every write, and a refusal is shown, never a save', () => {
   const review = read('src/components/PropertyEvidenceReview.jsx');
   assert.match(review, /await onChoose\(patch, \{ actions, unchanged, basis: \{ address: home\.address, claim \} \}\)/);
-  assert.equal((review.match(/claim: \{ type: '(conflict|offer|hoa)'/g) || []).length, 3, 'every write names its claim');
+  assert.equal((review.match(/claim: \{ type: '(conflict|offer|hoa|fact)'/g) || []).length, 4, 'every write names its claim (5c adds offered facts)');
   assert.match(review, /error\?\.code === BASIS_CHANGED/);
   const overlay = read('src/components/HomeOverlay.jsx');
   assert.match(overlay, /error\?\.code === EVIDENCE_BASIS_CHANGED\) && error\.current\) applyLocal\(error\.current\)/);
   const collaboration = read('src/lib/supabase/collaboration.js');
   // Checked on the row as read, inside the updated_at-guarded loop, before anything is written.
-  assert.match(collaboration, /if \(based\.length\) \{\s*const home = rowToHomeWithOwner\(current\);\s*const reason = !sameProperty\(home\.address, basis\.address\) \? 'property' : !evidenceSupports\(home, basis\.claim\) \? 'evidence' : null;\s*if \(reason\) throw new EvidenceBasisChangedError/);
+  assert.match(collaboration, /if \(based\.length\) \{\s*const home = rowToHomeWithOwner\(current\);\s*const reason = !sameProperty\(home\.address, basis\.address\) \? 'property' : !evidenceBasisHolds\(home, basis\.claim\) \? 'evidence' : null;\s*if \(reason\) throw new EvidenceBasisChangedError/);
 });
 
 /* --------- Re-review: saved suggestions read this property's own evidence --------- */

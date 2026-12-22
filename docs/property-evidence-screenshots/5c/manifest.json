@@ -32,6 +32,24 @@
       ]
     },
     {
+      "journey": "fact",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-320.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 320,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-320.png"
+      ]
+    },
+    {
       "journey": "dismiss",
       "width": 320,
       "ok": true,
@@ -96,6 +114,24 @@
       "error": null,
       "shots": [
         "6-after-answers-375.png"
+      ]
+    },
+    {
+      "journey": "fact",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-375.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 375,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-375.png"
       ]
     },
     {
@@ -166,6 +202,24 @@
       ]
     },
     {
+      "journey": "fact",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-390.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 390,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-390.png"
+      ]
+    },
+    {
       "journey": "dismiss",
       "width": 390,
       "ok": true,
@@ -230,6 +284,24 @@
       "error": null,
       "shots": [
         "6-after-answers-1440.png"
+      ]
+    },
+    {
+      "journey": "fact",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "12-fact-confirmed-1440.png"
+      ]
+    },
+    {
+      "journey": "fact-moved",
+      "width": 1440,
+      "ok": true,
+      "error": null,
+      "shots": [
+        "13-fact-refused-property-changed-1440.png"
       ]
     },
     {

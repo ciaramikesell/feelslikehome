@@ -14,7 +14,11 @@ const D = await import('./support/rentcastDocumentedShapes.js');
 const {
   acceptInvitation, createInvitation, getHomesForUser, resolveCoBuyerComparePerspectives, resolvePriorities, savePriorities,
   saveHomePersonalAndShared, saveHomePersonalState, saveHomeSharedFields,
+  appendListingEvidence, EVIDENCE_BASIS_CHANGED, SHARED_FACT_CHANGED,
 } = await import('../src/lib/supabase/collaboration.js');
+const ev = await import('../src/lib/propertyEvidence.js');
+const { extractListingEvidence } = await import('../src/lib/extractListing.js');
+const { offeredFactsHere } = await import('../src/lib/offeredFactEvidence.js');
 const O = await import('../src/lib/confirmationOrder.js');
 const X = await import('../src/lib/evidenceDismissals.js');
 const { savedListingAnswers, recordListingAnswers, recordPresenceAnswers } = await import('../src/lib/listingTextAnswers.js');
@@ -179,3 +183,76 @@ dbTest('saved-home identity: draft dismissals are written under the saved home o
   assert.deepEqual(X.readDismissals({ userId: ids.owner, homeId: saved.id, address: OTHER_ADDRESS, storage }).entries, {});
 });
 const OTHER_ADDRESS = '999 Different Rd, Othertown, MI 48001';
+
+/* ------- Review: offered facts, provenance and the guarded confirmation ------- */
+
+const LAUNDRY = { field: 'laundryLocation', value: 'basement', label: 'Laundry', display: 'Basement', evidence: 'Laundry: Basement', sourceProvider: 'user_paste' };
+const pastedCapture = (address, text, at, user) => ev.captureFromExtraction(extractListingEvidence(text, { capturedAt: at, searchType: 'purchase', source: 'pasted_text' }), { address, addedBy: user, addedAt: at });
+// Property A saved with "Laundry: Basement" pasted and offered, not added (as Add Home's Save stores it).
+async function addLaundryHome(address) {
+  const session = S.paste(S.newSession(address), [address, '$289,000', '3 bd 2 ba', 'Laundry: Basement'].join('\n'));
+  const { home, actions } = S.saveArgs(session, { addedBy: ids.owner });
+  return saveHomePersonalAndShared(db.clientFor(ids.owner), { ...home, laundryLocation: null, listingImport: { ...home.listingImport, offeredFacts: [LAUNDRY] }, attributionActions: actions }, ids.owner, ids.search);
+}
+const confirmLaundry = (user, homeId, view) => saveHomeSharedFields(db.clientFor(user), homeId, { laundryLocation: 'basement' }, {
+  userId: user, actions: { laundryLocation: 'confirmed_from_listing' }, unchanged: { laundryLocation: view.laundryLocation ?? null },
+  basis: { address: view.address, claim: { type: 'fact', field: 'laundryLocation', value: 'basement' } },
+});
+
+dbTest('offered fact: confirmed through the guarded path, persisted with the confirming member’s action, settled for both', async () => {
+  const saved = await addLaundryHome(freshAddress());
+  const view = await homeAs(ids.coBuyer, saved.id);
+  assert.deepEqual(offeredFactsHere(view).map((fact) => fact.field), ['laundryLocation']);
+  await confirmLaundry(ids.coBuyer, saved.id, view);
+  const row = rowOf(saved.id);
+  assert.equal(row.laundry_location, 'basement');
+  const record = row.listing_import.evidence.attribution.laundryLocation;
+  assert.deepEqual([record.action, record.userId], ['confirmed_from_listing', ids.coBuyer]);
+  for (const user of [ids.owner, ids.coBuyer]) {
+    assert.ok(!(await queueOf(user, saved.id)).built.items.some((item) => item.type === 'fact'), 'not offered again');
+  }
+  await bothScorers(ids.owner, ids.coBuyer, saved.id);
+});
+
+dbTest('offered fact: a concurrent address change to another property refuses the stale confirmation; nothing written', async () => {
+  const saved = await addLaundryHome(freshAddress());
+  const stale = await homeAs(ids.owner, saved.id);
+  // The co-buyer moves the home to another property first.
+  const other = freshAddress().replace('Example Ln', 'Other Rd');
+  await saveHomeSharedFields(db.clientFor(ids.coBuyer), saved.id, { address: other }, { userId: ids.coBuyer });
+  await assert.rejects(confirmLaundry(ids.owner, saved.id, stale), (error) => error.code === EVIDENCE_BASIS_CHANGED && error.reason === 'property' && error.current.address === other);
+  const row = rowOf(saved.id);
+  assert.equal(row.laundry_location ?? null, null);
+  assert.equal(row.listing_import.evidence.attribution.laundryLocation, undefined, 'no action recorded');
+  // Even naming the new property, A's offer has no evidence there.
+  await assert.rejects(confirmLaundry(ids.owner, saved.id, { ...stale, address: other }), (error) => error.code === EVIDENCE_BASIS_CHANGED && error.reason === 'evidence');
+  assert.deepEqual(offeredFactsHere(await homeAs(ids.owner, saved.id)), []);
+});
+
+dbTest('offered fact: a concurrent change of the field refuses the stale confirmation; the newer value stands', async () => {
+  const saved = await addLaundryHome(freshAddress());
+  const stale = await homeAs(ids.owner, saved.id);
+  await saveHomeSharedFields(db.clientFor(ids.coBuyer), saved.id, { laundryLocation: 'first_floor' }, { userId: ids.coBuyer });
+  await assert.rejects(confirmLaundry(ids.owner, saved.id, stale), (error) => error.code === SHARED_FACT_CHANGED && error.current.laundryLocation === 'first_floor');
+  const row = rowOf(saved.id);
+  assert.equal(row.laundry_location, 'first_floor');
+  assert.equal(row.listing_import.evidence.attribution.laundryLocation.userId, ids.coBuyer);
+});
+
+dbTest('reviewer reproduction on Postgres: A → B with a new pasted capture for B; A’s offer is not restored and cannot be saved', async () => {
+  const addressA = freshAddress();
+  const saved = await addLaundryHome(addressA);
+  const addressB = freshAddress().replace('Example Ln', 'Second St');
+  await saveHomeSharedFields(db.clientFor(ids.owner), saved.id, { address: addressB }, { userId: ids.owner });
+  await appendListingEvidence(db.clientFor(ids.owner), saved.id, pastedCapture(addressB, `${addressB}\nFireplace: Yes`, '2026-12-22T09:00:00.000Z', ids.owner));
+  for (const user of [ids.owner, ids.coBuyer]) {
+    const { built } = await queueOf(user, saved.id);
+    assert.ok(!built.items.some((item) => item.type === 'fact'), 'A’s offer restored on B');
+    assert.ok(!built.info.some((item) => item.quote === 'Laundry: Basement'), 'A’s quote shown as B’s');
+  }
+  const onB = await homeAs(ids.owner, saved.id);
+  await assert.rejects(confirmLaundry(ids.owner, saved.id, onB), (error) => error.code === EVIDENCE_BASIS_CHANGED && error.reason === 'evidence');
+  assert.equal(rowOf(saved.id).laundry_location ?? null, null);
+  // History is kept: A's capture and quote are still stored.
+  assert.ok(JSON.stringify(rowOf(saved.id).listing_import.evidence).includes('Laundry: Basement'));
+});

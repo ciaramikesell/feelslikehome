@@ -14,6 +14,8 @@
 //   dismiss   dismiss → reload → Dismissed (1) "Dismissed on this device" → undo
 //   storage   storage refused or full: nothing dismissed, the item stays listed
 //   accounts  another account's dismissal on this device is not shown
+//   fact      an offered Home Fact confirmed through the guarded path (basis, action)
+//   fact-moved  the same, refused after a concurrent move to another property
 //   realtor   read-only: the queue without controls, nothing dismissable written
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -40,8 +42,8 @@ async function overflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 async function showQueue(page) {
-  await queueOf(page).evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await page.waitForTimeout(150);
+  await queueOf(page).evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await page.waitForTimeout(300);
 }
 
 const JOURNEYS = [
@@ -94,6 +96,42 @@ const JOURNEYS = [
     await page.keyboard.press('Escape');
     await showQueue(page);
     await shot('6-after-answers');
+  } },
+  { name: 'fact', query: 'view=evidence&state=queue', act: async (page, shot) => {
+    // An offered Home Fact is confirmed through the guarded 5b path: the write
+    // names its property and evidence, records the member's action, and the
+    // success message comes only after it is saved.
+    const queue = queueOf(page);
+    await queue.getByRole('button', { name: /^More we found/ }).click();
+    const sheet = page.locator('.fdn-sheet[role="dialog"]');
+    const laundry = sheet.locator('li[data-item="fact:laundryLocation:first_floor"]');
+    await laundry.waitFor();
+    expect(/Laundry room on the main floor\./.test(await laundry.innerText()), 'the listing’s own sentence');
+    await laundry.locator('label.fdn-option').filter({ hasText: 'Yes' }).click();
+    await sheet.getByText('Saved. Match uses it now.').waitFor();
+    expect(await state(page, 'laundry') === 'first_floor', 'not saved');
+    const basis = JSON.parse(await state(page, 'basis'));
+    expect(basis?.address === '51613 Sass Rd, New Baltimore, MI 48047' && basis?.claim?.type === 'fact' && basis.claim.field === 'laundryLocation', `basis: ${JSON.stringify(basis)}`);
+    const writes = JSON.parse(await state(page, 'writes'));
+    expect(writes.at(-1)?.actions?.laundryLocation === 'confirmed_from_listing', `writes: ${JSON.stringify(writes)}`);
+    await shot('12-fact-confirmed');
+  } },
+  { name: 'fact-moved', query: 'view=evidence&state=queue-moved', act: async (page, shot) => {
+    // A co-buyer moved the home to another property before this Yes landed: refused, nothing saved.
+    const queue = queueOf(page);
+    await queue.getByRole('button', { name: /^More we found/ }).click();
+    const sheet = page.locator('.fdn-sheet[role="dialog"]');
+    await sheet.locator('li[data-item="fact:laundryLocation:first_floor"]').locator('label.fdn-option').filter({ hasText: 'Yes' }).click();
+    // The move takes the old property's evidence with it, so the sheet closes and the refusal shows in the panel.
+    await queue.getByText(/changed to a different property/).first().waitFor();
+    expect(await state(page, 'laundry') === '', 'saved despite the property change');
+    expect(!(await page.getByText('Saved. Match uses it now.').count()), 'success shown for a refused save');
+    if (await sheet.count()) await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await queue.getByText(/changed to a different property/).first().evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForTimeout(800);
+    await shot('13-fact-refused-property-changed');
+    expect(!(await page.locator('li[data-item^="fact:"]').count()), 'the old property’s offer is still offered');
   } },
   { name: 'dismiss', query: 'view=evidence&state=queue', act: async (page, shot) => {
     const queue = queueOf(page);

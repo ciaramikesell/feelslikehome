@@ -232,11 +232,11 @@ export default function HomeFacts({ home, priorities, vocabulary, readOnly = fal
   const save = (patch) => editor.saveShared(patch);
   // Package 5c: what the ordered confirmation queue needs for THIS member: their
   // priorities, their own suggestions and answer path (HomeOverlay), and their
-  // id for device-local dismissals. Pasted facts are added through the ordinary save.
+  // id for device-local dismissals. Every shared confirmation (pasted facts
+  // included) goes through editor.chooseShared, the guarded 5b path.
   const queueProps = (canEdit) => ({
     priorities,
     userId,
-    onAddFact: canEdit && editor ? save : null,
     listingAnswers: canEdit ? confirmations?.listingAnswers || [] : [],
     onAnswerCriterion: canEdit ? confirmations?.onAnswerCriterion || null : null,
   });

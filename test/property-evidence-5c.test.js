@@ -458,3 +458,92 @@ test('5a/5b safeguards hold: confirm-only, frozen allowlist, property-scoped evi
   assert.deepEqual(O.confirmationItems({ ...home, address: OTHER }).items.filter((item) => item.type !== 'personal'), []);
   assert.deepEqual(O.confirmationItems({ ...home, address: OTHER }).claims, []);
 });
+
+/* ------- Review: offered facts need this property's own statement (provenance) ------- */
+
+const ev = await import('../src/lib/propertyEvidence.js');
+const { extractListingEvidence } = await import('../src/lib/extractListing.js');
+const F = await import('../src/lib/offeredFactEvidence.js');
+const PROPERTY_B = '200 Other Rd, Testville, MI 48000';
+const LAUNDRY = { field: 'laundryLocation', value: 'basement', label: 'Laundry', display: 'Basement', evidence: 'Laundry: Basement', sourceProvider: 'user_paste' };
+const pastedCapture = (address, text, at) => ev.captureFromExtraction(extractListingEvidence(text, { capturedAt: at, searchType: 'purchase', source: 'pasted_text' }), { address, addedBy: 'owner', addedAt: at });
+// Property A, saved with "Laundry: Basement" pasted and offered (not added).
+function homeA(offered = [LAUNDRY]) {
+  const base = savedHome(S.paste(S.newSession(ADDRESS), text(ADDRESS, ['Laundry: Basement'], 3)));
+  return { ...base, laundryLocation: null, listingImport: { ...base.listingImport, offeredFacts: offered } };
+}
+const captureIdOf = (home) => ev.evidenceView(home.listingImport).captures[0].id;
+
+test('review #1: moved to property B with a new, unrelated pasted capture: A’s offered fact is not restored, and B’s capture never vouches for A’s quote', async () => {
+  const a = homeA();
+  const onA = F.offeredFactsHere(a);
+  assert.deepEqual(onA.map((fact) => [fact.field, fact.captureId, fact.quote, fact.source]), [['laundryLocation', captureIdOf(a), 'Laundry: Basement', 'Listing you pasted']]);
+  // The reviewer's reproduction: the address changes to B, then B's own text (Fireplace only) is appended.
+  const listingImport = ev.appendCapture(a.listingImport, pastedCapture(PROPERTY_B, `${PROPERTY_B}\nFireplace: Yes`, '2026-12-22T09:00:00.000Z'), { homeAddress: PROPERTY_B });
+  const b = { ...a, address: PROPERTY_B, listingImport };
+  assert.equal(ev.evidenceForAddress(b.listingImport, PROPERTY_B).captures.length, 1, 'B has a pasted capture of its own');
+  const { pendingOfferedFacts } = await import('../src/lib/listingTextHomeFacts.js');
+  assert.equal(pendingOfferedFacts(b).length, 1, 'precondition: the snapshot still carries A’s offer, which the 5c head restored on B');
+  assert.deepEqual(F.offeredFactsHere(b), [], 'A’s offer is not restored on B');
+  assert.deepEqual(O.confirmationItems(b).items.filter((item) => item.type === 'fact'), []);
+  assert.ok(!O.confirmationItems(b).info.some((item) => item.quote === 'Laundry: Basement'), 'A’s quote never appears as B’s');
+  assert.equal(F.evidenceBasisHolds(b, { type: 'fact', field: 'laundryLocation', value: 'basement' }), false, 'a save on B is refused');
+  // Historical evidence is kept: the same home naming A again offers it again, from A's own capture and date.
+  const back = F.offeredFactsHere({ ...b, address: ADDRESS });
+  assert.deepEqual(back.map((fact) => [fact.captureId, fact.date]), [[captureIdOf(a), ev.evidenceView(a.listingImport).captures[0].capturedAt]]);
+});
+
+test('review #1: concept, value and quote must all match on a pasted capture for this property', () => {
+  const a = homeA();
+  assert.deepEqual(F.offeredFactsHere(homeA([{ ...LAUNDRY, value: 'first_floor' }])), [], 'another value');
+  assert.deepEqual(F.offeredFactsHere(homeA([{ ...LAUNDRY, evidence: 'Laundry in the garage.' }])), [], 'another quote');
+  assert.deepEqual(F.offeredFactsHere(homeA([{ ...LAUNDRY, field: 'basementCondition', value: 'finished', evidence: 'Laundry: Basement' }])), [], 'another concept');
+  // An offer without a stored sentence still needs the same concept and value here.
+  assert.equal(F.offeredFactsHere(homeA([{ ...LAUNDRY, evidence: undefined }])).length, 1);
+  // A same-property capture that restates it: one card, from the latest capture that states it.
+  const again = ev.appendCapture(a.listingImport, pastedCapture(ADDRESS, `${ADDRESS}\nLaundry: Basement`, '2027-01-05T09:00:00.000Z'), { homeAddress: ADDRESS });
+  const restated = F.offeredFactsHere({ ...a, listingImport: again });
+  assert.equal(restated.length, 1);
+  assert.equal(restated[0].date, '2027-01-05T09:00:00.000Z');
+  assert.equal(O.confirmationItems({ ...a, listingImport: again }).items.filter((item) => item.type === 'fact').length, 1);
+  // A same-property capture that says something else keeps the original statement (history kept).
+  const other = ev.appendCapture(a.listingImport, pastedCapture(ADDRESS, `${ADDRESS}\nLaundry: First floor`, '2027-01-06T09:00:00.000Z'), { homeAddress: ADDRESS });
+  assert.deepEqual(F.offeredFactsHere({ ...a, listingImport: other }).map((fact) => fact.captureId), [captureIdOf(a)]);
+  // Same property written differently: still offered.
+  assert.equal(F.offeredFactsHere({ ...a, address: ADDRESS.replace(/\bLn\b/, 'Lane') }).length, 1);
+});
+
+test('review #1: compatible legacy snapshots, including attribution-only ones, keep their offers for their own property only', () => {
+  const legacy = { fields: { address: ADDRESS, beds: '3' }, source: 'raw-text', importedAt: '2026-10-01T10:00:00.000Z', offeredFacts: [LAUNDRY] };
+  const home = { ...emptyHomeLike(), id: 'h', address: ADDRESS, laundryLocation: null, listingImport: legacy };
+  assert.deepEqual(F.offeredFactsHere(home).map((fact) => fact.field), ['laundryLocation']);
+  assert.deepEqual(F.offeredFactsHere({ ...home, address: PROPERTY_B }), [], 'legacy captures name A; never offered on B');
+  // Attribution-only: stored evidence holds only an attribution record; read as the legacy snapshot it was.
+  const attributed = { ...legacy, evidence: { version: 1, captures: [], items: [], conflicts: [], attribution: { beds: { action: 'entered', userId: 'owner', value: '3', at: '2026-12-01T10:00:00.000Z' } } } };
+  assert.deepEqual(F.offeredFactsHere({ ...home, listingImport: attributed }).map((fact) => fact.field), ['laundryLocation']);
+  assert.deepEqual(F.offeredFactsHere({ ...home, listingImport: attributed, address: PROPERTY_B }), []);
+  assert.equal(F.evidenceBasisHolds({ ...home, listingImport: attributed }, { type: 'fact', field: 'laundryLocation', value: 'basement' }), true);
+  assert.equal(F.evidenceBasisHolds({ ...home, listingImport: attributed, address: PROPERTY_B }, { type: 'fact', field: 'laundryLocation', value: 'basement' }), false);
+});
+function emptyHomeLike() { return { checks: {}, beds: '3' }; }
+
+test('review #2: offered facts are confirmed through the guarded 5b path; success only after the save', () => {
+  const a = homeA();
+  const claim = { type: 'fact', field: 'laundryLocation', value: 'basement' };
+  assert.equal(F.evidenceBasisHolds(a, claim), true);
+  assert.equal(F.evidenceBasisHolds({ ...a, laundryLocation: 'first_floor' }, claim), false, 'no longer offered once the field is filled');
+  assert.equal(F.evidenceBasisHolds(a, { ...claim, value: 'first_floor' }), false);
+  assert.equal(F.evidenceBasisHolds(a, { type: 'fact', field: 'notes', value: 'x' }), false);
+  assert.deepEqual(F.evidenceBasisFields(claim), ['laundryLocation', 'basementCondition', 'basementStyle']);
+  assert.deepEqual(F.evidenceBasisFields({ type: 'fact', field: 'notes' }), []);
+  // Other claims are unchanged (5b's evidenceSupports).
+  assert.equal(F.evidenceBasisHolds(rich(), { type: 'conflict', field: 'beds', value: '4' }), true);
+  const review = read('src/components/PropertyEvidenceReview.jsx');
+  const answerFact = review.slice(review.indexOf('const answerFact'), review.indexOf('const answerPersonal'));
+  assert.match(answerFact, /write\(item\.key, \{ \[fact\.field\]: fact\.value \}, \{\s*actions: \{ \[fact\.field\]: 'confirmed_from_listing' \},\s*unchanged: \{ \[fact\.field\]: home\[fact\.field\] \?\? null \},\s*claim: \{ type: 'fact', field: fact\.field, value: fact\.value \},/);
+  assert.doesNotMatch(answerFact, /setMessage|saveShared/, 'the success message comes from write(), after onChoose resolves');
+  assert.match(review, /await onChoose\(patch, \{ actions, unchanged, basis: \{ address: home\.address, claim \} \}\);\s*setMessage\(\{ tone: 'info', text: 'Saved\. Match uses it now\.' \}\);/);
+  const collaboration = read('src/lib/supabase/collaboration.js');
+  assert.match(collaboration, /const based = basis && typeof basis === 'object' \? \['address', \.\.\.evidenceBasisFields\(basis\.claim\)\] : \[\];/);
+  assert.match(collaboration, /!sameProperty\(home\.address, basis\.address\) \? 'property' : !evidenceBasisHolds\(home, basis\.claim\) \? 'evidence' : null;/);
+});

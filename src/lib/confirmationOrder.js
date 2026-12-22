@@ -30,8 +30,8 @@ import { TIER_META, criterionDisplayLabel } from './constants.js';
 import { computeMatch } from './matching.js';
 import { criterionAnswerPatch } from './matchCriteria.js';
 import { CONFLICT_FIELD_LABELS, captureFamily, evidenceSourceLabel, savedConflicts, sharedFactOffers } from './evidenceConflicts.js';
-import { EVIDENCE_KIND, MATCH_USE, comparableValue, evidenceForAddress, evidenceView } from './propertyEvidence.js';
-import { pendingOfferedFacts } from './listingTextHomeFacts.js';
+import { EVIDENCE_KIND, MATCH_USE, comparableValue, evidenceForAddress } from './propertyEvidence.js';
+import { offeredFactsHere } from './offeredFactEvidence.js';
 
 export const NEXT_TARGET = 3;
 export const TIER_ORDER = Object.freeze(['must', 'important', 'nice']);
@@ -97,21 +97,17 @@ export function confirmationItems(home, { rental = false, listingAnswers = [] } 
     items.push({ type: 'offer', scope: 'shared', field: offer.field, label: offer.question, offer, key: `offer:${offer.id}`, captureId: null, candidates: [{ shared: offer.patch }] });
   }
   // Home Facts the pasted listing offered when the home was added that nobody
-  // added yet (5c: in this one queue, not a separate checklist). Only for the
-  // property the paste was for: a snapshot with captures needs a pasted-text
-  // capture for this address; a legacy snapshot (no captures) keeps them.
-  const textCaptures = evidence.captures.filter((capture) => captureFamily(capture) === 'text');
-  const legacy = !evidenceView(home?.listingImport).captures.length;
-  if (legacy || textCaptures.length) {
-    const capture = textCaptures[textCaptures.length - 1] || null;
-    for (const fact of pendingOfferedFacts(home)) {
-      items.push({
-        type: 'fact', scope: 'shared', field: fact.field, label: fact.label, fact,
-        source: capture ? evidenceSourceLabel(capture) : 'Listing you pasted', date: captureDate(capture), quote: fact.evidence || null,
-        key: `fact:${fact.field}:${comparableValue(fact.value)}`, captureId: capture?.id || null,
-        candidates: [{ shared: { [fact.field]: fact.value } }],
-      });
-    }
+  // added yet (5c: in this one queue, not a separate checklist). Each only for
+  // this property, with its own statement (concept, value and quote) on a
+  // pasted-text capture for this address; its source and date are that
+  // capture's (offeredFactEvidence.js). Compatible legacy snapshots keep theirs.
+  for (const fact of offeredFactsHere(home)) {
+    items.push({
+      type: 'fact', scope: 'shared', field: fact.field, label: fact.label, fact,
+      source: fact.source, date: fact.date, quote: fact.quote,
+      key: `fact:${fact.field}:${comparableValue(fact.value)}`, captureId: fact.captureId,
+      candidates: [{ shared: { [fact.field]: fact.value } }],
+    });
   }
   for (const answer of listingAnswers || []) {
     if (!answer?.key) continue;
