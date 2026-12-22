@@ -229,7 +229,7 @@ test('the checklist: field and value, the sentence on demand, deselectable, one 
 
 test('Match view: the hint shows only on this buyer’s unanswered, non-fact criteria, and never answers', () => {
   // Pasted text first; county-record pointers (phase 3) only for criteria it doesn't cover.
-  assert.match(overlay, /const pastedAnswers = savedListingAnswers\(home\.listingImport, priorities, home\.checks\);/);
+  assert.match(overlay, /const pastedAnswers = savedListingAnswers\(home\.listingImport, priorities, home\.checks, \{ address: home\.address \}\);/);
   // Package 5b: the record's answers are read for this home's property only, with garage presence / first-floor primary beside them.
   assert.match(overlay, /recordListingAnswers\(home\.listingImport, priorities, home\.checks, \{ address: home\.address \}\), \.\.\.recordPresenceAnswers\(home, priorities, home\.checks\)\]/);
   assert.match(overlay, /recordAnswers\.filter\(\(item\) => !pastedAnswers\.some\(\(pasted\) => pasted\.key === item\.key\)\)/);

@@ -219,3 +219,88 @@ test('review #1: Home Facts sends the property and evidence with every write, an
   // Checked on the row as read, inside the updated_at-guarded loop, before anything is written.
   assert.match(collaboration, /if \(based\.length\) \{\s*const home = rowToHomeWithOwner\(current\);\s*const reason = !sameProperty\(home\.address, basis\.address\) \? 'property' : !evidenceSupports\(home, basis\.claim\) \? 'evidence' : null;\s*if \(reason\) throw new EvidenceBasisChangedError/);
 });
+
+/* --------- Re-review: saved suggestions read this property's own evidence --------- */
+
+const { savedListingAnswers, recordListingAnswers } = await import('../src/lib/listingTextAnswers.js');
+const { normalizeRentCastFields } = await import('../src/lib/rentcast.js');
+const { listingImportSnapshot } = await import('../src/lib/importSnapshot.js');
+const ev = await import('../src/lib/propertyEvidence.js');
+const { applySearchChoice } = await import('../src/lib/onboarding.js');
+const featureBuyer = (...labels) => labels.reduce((next, [categoryKey, label]) => addCriterion(next, { categoryKey, label, kind: 'check' }, 'important'), applySearchChoice(normalizePriorities({}), 'home_buy'));
+const keys = (answers) => answers.map((item) => item.key);
+
+test('re-review #1: "Fireplace: Yes" pasted for A is not suggested after the saved home’s address becomes B', () => {
+  const home = savedHome(S.paste(S.newSession(ADDRESS), threeBeds(['Fireplace: Yes'])));
+  const owner = featureBuyer(['features', 'Fireplace']);
+  assert.ok(home.listingImport.descriptionFeatures.some((item) => item.concept === 'fireplace' && item.sourceProvider === 'user_paste'), 'the reproduced snapshot');
+  // Same property: suggested exactly as before, with its quote.
+  assert.deepEqual(savedListingAnswers(home.listingImport, owner, {}, { address: ADDRESS }).map((item) => [item.key, item.answer, item.evidence]), [['features:Fireplace', true, 'Fireplace: Yes']]);
+  assert.deepEqual(savedListingAnswers(home.listingImport, owner, {}, { address: ADDRESS }), savedListingAnswers(home.listingImport, owner, {}));
+  // The address now names another property: no capture fits, so nothing is suggested.
+  assert.equal(ev.evidenceForAddress(home.listingImport, OTHER).captures.length, 0);
+  assert.deepEqual(savedListingAnswers(home.listingImport, owner, {}, { address: OTHER }), []);
+  // The capture itself is kept (history), and reads again for its own property.
+  assert.ok(ev.evidenceView(home.listingImport).captures.some((capture) => capture.source === 'pasted_text'));
+  // HomeOverlay passes the current address.
+  assert.match(read('src/components/HomeOverlay.jsx'), /savedListingAnswers\(home\.listingImport, priorities, home\.checks, \{ address: home\.address \}\)/);
+});
+
+test('re-review #1: a pasted feature needs this property’s own quote; a legacy snapshot reads as before', () => {
+  const owner = featureBuyer(['features', 'Fireplace']);
+  // B's text capture appended later does not make A's top-level "Fireplace: Yes" B's.
+  const home = savedHome(S.paste(S.newSession(ADDRESS), threeBeds(['Fireplace: Yes'])));
+  const textForB = ev.capturesFromImportResult({ source: 'raw-text', fields: { address: OTHER, beds: '2' }, descriptionFeatures: [{ concept: 'pool', stated: 'yes', evidence: 'Private in-ground pool.', sourceProvider: 'user_paste', sourceType: 'listing_text' }] }, { address: OTHER, addedAt: '2026-12-21T09:00:00.000Z' })[0];
+  const both = ev.appendCapture(home.listingImport, textForB, { homeAddress: OTHER });
+  assert.deepEqual(savedListingAnswers(both, owner, {}, { address: OTHER }), []);
+  assert.deepEqual(keys(savedListingAnswers(both, owner, {}, { address: ADDRESS })), ['features:Fireplace']);
+  // A legacy snapshot (no evidence of its own) for this property suggests exactly as before;
+  // still so once it has gained only attribution; never for another property it names.
+  const legacy = { source: 'raw-text', importedAt: '2026-10-01T00:00:00.000Z', fields: { address: ADDRESS, beds: '3' },
+    descriptionFeatures: [{ concept: 'fireplace', stated: 'yes', evidence: 'Cozy wood-burning fireplace.', sourceProvider: 'user_paste', sourceType: 'listing_text' }] };
+  const before = savedListingAnswers(legacy, owner, {});
+  assert.deepEqual(keys(before), ['features:Fireplace']);
+  assert.deepEqual(savedListingAnswers(legacy, owner, {}, { address: ADDRESS }), before);
+  const attributed = ev.recordAttribution(legacy, { homeLayout: ['Two Story'] }, { userId: 'user-b', at: '2026-12-01T00:00:00.000Z' });
+  assert.deepEqual(savedListingAnswers(attributed, owner, {}, { address: ADDRESS }), before);
+  assert.deepEqual(savedListingAnswers(legacy, owner, {}, { address: OTHER }), []);
+  assert.deepEqual(savedListingAnswers(attributed, owner, {}, { address: OTHER }), []);
+});
+
+test('re-review #2: A’s record fireplace is never suggested on B beside a later pool capture for B', () => {
+  const owner = featureBuyer(['features', 'Fireplace'], ['exterior', 'Pool']);
+  // Property A's record lists a fireplace (Masonry) and no pool.
+  const recordA = normalizeRentCastFields(D.documentedPropertyWithFeatures({ features: { ...D.documentedPropertyWithFeatures().features, pool: false } }), null, { requestedAddress: ADDRESS });
+  const snapshot = listingImportSnapshot({ ...recordA, searchedAddress: ADDRESS }, '2026-10-18T12:00:00.000Z', { address: ADDRESS });
+  assert.deepEqual(keys(recordListingAnswers(snapshot, owner, {}, { address: ADDRESS })), ['features:Fireplace']);
+  // The home now names B, and a record capture for B lists a pool (no fireplace).
+  const recordB = normalizeRentCastFields(D.documentedPropertyWithFeatures({ formattedAddress: OTHER, features: { ...D.documentedPropertyWithFeatures().features, fireplace: false } }), null, { requestedAddress: OTHER });
+  const entry = ev.capturesFromImportResult({ ...recordB, source: 'rentcast', searchedAddress: OTHER }, { address: OTHER, addedAt: '2026-12-21T09:00:00.000Z' })
+    .find((item) => item.capture.source !== 'pasted_text');
+  const appended = ev.appendCapture(snapshot, entry, { homeAddress: OTHER });
+  // The reproduced snapshot: A's fireplace is still in the top-level listing facts.
+  assert.ok(appended.listingFacts.some((item) => item.key === 'fireplace' && item.value));
+  const onB = recordListingAnswers(appended, owner, {}, { address: OTHER });
+  assert.deepEqual(onB.map((item) => [item.key, item.evidence]), [['exterior:Pool', 'County records list a pool (Concrete).']], 'only B’s own pool');
+  // Read for A, only A's fireplace (B's pool is not A's).
+  assert.deepEqual(keys(recordListingAnswers(appended, owner, {}, { address: ADDRESS })), ['features:Fireplace']);
+  // A legacy record (no evidence of its own) for this property reads as before; never for another.
+  const legacy = { ...snapshot };
+  delete legacy.evidence;
+  assert.deepEqual(recordListingAnswers(legacy, owner, {}, { address: ADDRESS }), recordListingAnswers(legacy, owner, {}));
+  assert.deepEqual(recordListingAnswers(legacy, owner, {}, { address: OTHER }), []);
+});
+
+test('re-review: a kept HOA fee is described as what Match reads now; only a held-back fee is Unknown', () => {
+  const review = read('src/components/PropertyEvidenceReview.jsx');
+  assert.match(review, /const hoaEffect = Number\.isFinite\(savedFee\) && savedFee > 0\s*\? `The saved HOA fee of \$\{formatCurrencyDisplay\(savedFee\)\}\/mo stays, so Match counts No HOA as not met until \$\{until\}\.`\s*: `No HOA stays Unknown in Match until \$\{until\}\.`;/);
+  assert.match(review, /lead=\{`The listing says there’s no HOA, but an HOA fee is stated\. \$\{hoaEffect\}`\}/);
+  assert.doesNotMatch(review, /HOA fee is stated\. No HOA stays Unknown in Match until you choose\."/);
+  // And that is what Match does: a typed fee kept beside "No HOA" text says No; held back, Unknown.
+  const typed = S.newSession(ADDRESS);
+  typed.form.hoaFeeMonthly = '95';
+  const kept = savedHome(S.lookup(S.paste(typed, threeBeds(['No HOA.'])), withFee(140)));
+  assert.ok(C.sharedFactOffers(kept).hoaConflict);
+  assert.equal(noHoaMet(kept), false);
+  assert.equal(noHoaMet(savedHome(S.lookup(S.paste(S.newSession(ADDRESS), threeBeds(['No HOA.'])), withFee(140)))), null);
+});

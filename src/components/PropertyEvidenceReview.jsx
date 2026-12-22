@@ -60,8 +60,15 @@ export default function PropertyEvidenceReview({ home, rental = false, editable 
   const chosen = conflicts.filter((conflict) => conflict.state === 'chosen');
   const offered = offers.filter((offer) => !later.includes(offer.id));
   const hoa = hoaConflict && !later.includes('hasHoa') ? hoaConflict : null;
-  if (!open.length && !chosen.length && !offered.length && !hoa && !statedTwice.length && !message) return null;
+  // A fee above $0 already saved on this home (typed or kept) is what Match
+  // reads now: No HOA counts as not met. Only a held-back fee leaves it Unknown.
   const canWrite = editable && typeof onChoose === 'function';
+  const savedFee = Number(String(home.hoaFeeMonthly ?? '').replace(/[$,\s]/g, ''));
+  const until = canWrite ? 'you choose' : 'a buyer chooses';
+  const hoaEffect = Number.isFinite(savedFee) && savedFee > 0
+    ? `The saved HOA fee of ${formatCurrencyDisplay(savedFee)}/mo stays, so Match counts No HOA as not met until ${until}.`
+    : `No HOA stays Unknown in Match until ${until}.`;
+  if (!open.length && !chosen.length && !offered.length && !hoa && !statedTwice.length && !message) return null;
 
   const write = async (key, patch, { actions, unchanged, claim }) => {
     setBusy(key); setMessage(null);
@@ -138,7 +145,7 @@ export default function PropertyEvidenceReview({ home, rental = false, editable 
           busy={busy === 'hasHoa'}
           keepLabel="Keep this one"
           skipLabel="Decide later"
-          lead="The listing says there’s no HOA, but an HOA fee is stated. No HOA stays Unknown in Match until you choose."
+          lead={`The listing says there’s no HOA, but an HOA fee is stated. ${hoaEffect}`}
           options={[
             { key: 'none', source: <EvidenceBadge source={hoa.none.source} date={hoa.none.date} />, value: 'No HOA' },
             { key: 'hoa', source: <EvidenceBadge source={hoa.fee.source} date={hoa.fee.date} />, value: `HOA, ${formatCurrencyDisplay(hoa.fee.amount)}/mo` },
@@ -150,6 +157,7 @@ export default function PropertyEvidenceReview({ home, rental = false, editable 
           <p className="flh-evidence-readonly-title">Sources disagree on HOA status</p>
           <p><EvidenceBadge source={hoa.none.source} date={hoa.none.date} /> No HOA</p>
           <p><EvidenceBadge source={hoa.fee.source} date={hoa.fee.date} /> HOA, {formatCurrencyDisplay(hoa.fee.amount)}/mo</p>
+          <p className="flh-evidence-readonly-note">{hoaEffect}</p>
         </div>)}
 
     {offered.map((offer) => (canWrite

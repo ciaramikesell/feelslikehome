@@ -26,7 +26,8 @@
 import { foldLegacyCheckAliases, getItemlistCategories, isExperientialCriterion } from './constants.js';
 import { SHARED_BOOLEAN_FACT_FIELDS, visibleOrderedItems } from './matching.js';
 import { countyRecordContext } from './listingContext.js';
-import { recordFact, recordGarage, recordStories } from './evidenceConflicts.js';
+import { captureFamily, recordGarage, recordStories } from './evidenceConflicts.js';
+import { evidenceForAddress, evidenceView, quote as evidenceQuote } from './propertyEvidence.js';
 import { garagePreferenceOf, homeFactAnswer, homeFactContext } from './homeFactCriteria.js';
 import { labeledFeatureEvidence, listingReadingText, mergeFeatureEvidence, proseReadingText } from './listingExtraction.js';
 
@@ -378,19 +379,63 @@ function suggestionsFromEvidence(evidence, priorities, checks = {}) {
  * The snapshot keeps one stated Yes / No per concept and never a conflict
  * (listingTextEvidence). Without the full text the garage/driveway check below
  * can't run, so a No is never offered for Parking from saved evidence.
+ *
+ * With `address` (the home's current address; Package 5b review), a feature is
+ * read only when this property's own evidence states it: a capture that fits
+ * the address (evidenceForAddress) holds the same concept with the same quote.
+ * Text pasted for another property (the address was changed since) suggests
+ * nothing, though its capture is kept. A legacy snapshot is read through its
+ * own legacy captures, so it suggests exactly as before for its property.
  */
-export function savedListingAnswers(listingImport, priorities, checks = {}) {
+export function savedListingAnswers(listingImport, priorities, checks = {}, { address } = {}) {
   const features = Array.isArray(listingImport?.descriptionFeatures) ? listingImport.descriptionFeatures : [];
   if (!priorities || !features.length) return [];
+  const stated = address === undefined ? null : quotedHere(listingImport, address);
   const evidence = new Map();
   for (const item of features) {
     if (item?.sourceProvider !== 'user_paste' || !LISTING_TEXT_CONCEPTS[item.concept]) continue;
+    if (stated && !stated.has(`${item.concept}|${evidenceQuote(item.evidence)}`)) continue;
     if ((item.stated !== 'yes' && item.stated !== 'no') || typeof item.evidence !== 'string' || !item.evidence.trim()) continue;
     if (evidence.has(item.concept) && evidence.get(item.concept).answer !== item.stated) { evidence.set(item.concept, null); continue; }
     if (!evidence.has(item.concept)) evidence.set(item.concept, { answer: item.stated, evidence: [item.evidence] });
   }
   for (const [concept, value] of evidence) if (!value) evidence.delete(concept);
   return suggestionsFromEvidence(evidence, priorities, checks).filter((item) => !(PARKING_KEYS.has(item.key) && item.answer === 'no'));
+}
+
+// This property's evidence. A legacy snapshot that has since gained only
+// attribution (no captures of its own) is still read through its legacy keys,
+// as it was before any attribution was recorded; those captures carry the
+// address the legacy import was for, so another property's never fit.
+function evidenceHere(listingImport, address) {
+  if (!listingImport || typeof listingImport !== 'object') return evidenceForAddress(null, address);
+  if (!listingImport.evidence || evidenceView(listingImport).captures.length) return evidenceForAddress(listingImport, address);
+  const { evidence: _attributionOnly, ...legacy } = listingImport;
+  return evidenceForAddress(legacy, address);
+}
+
+// concept|quote for every quote this property's own captures hold.
+function quotedHere(listingImport, address) {
+  const out = new Set();
+  for (const item of evidenceHere(listingImport, address).items) {
+    for (const text of Object.values(item.quotesByCapture || {})) if (text) out.add(`${item.concept}|${text}`);
+  }
+  return out;
+}
+
+// A county-record feature of this property, as countyRecordContext reads it:
+// true (it exists) or its kind as text; false or anything else says nothing.
+// Read from a property-record capture that fits the address, fact by fact.
+function recordFeatureHere(listingImport, address, key) {
+  const evidence = evidenceHere(listingImport, address);
+  const captures = new Map(evidence.captures.map((capture) => [capture.id, capture]));
+  for (const item of evidence.items) {
+    if (item.concept !== `listingFact:${key}`) continue;
+    if (!(item.captureIds || []).some((id) => captureFamily(captures.get(id)) === 'record')) continue;
+    if (item.value === true) return { type: null };
+    if (typeof item.value === 'string' && item.value.trim()) return { type: item.value.trim() };
+  }
+  return null;
 }
 
 /**
@@ -403,10 +448,13 @@ export function savedListingAnswers(listingImport, priorities, checks = {}) {
  */
 export function recordListingAnswers(listingImport, priorities, checks = {}, { address = null } = {}) {
   if (!priorities) return [];
-  // Package 5b: with the home's address, only a property record for this
-  // property is read (a record saved before the address changed is not).
-  if (address && !recordFact({ listingImport, address }, 'fireplace') && !recordFact({ listingImport, address }, 'pool')) return [];
-  const record = countyRecordContext(listingImport);
+  // Package 5b: with the home's address, each fact is read only from a
+  // property record for this property (evidence that fits the address), on
+  // its own: a record saved before the address changed says nothing, even
+  // beside a later record for this property that states the other fact.
+  const record = address
+    ? { fireplace: recordFeatureHere(listingImport, address, 'fireplace'), pool: recordFeatureHere(listingImport, address, 'pool') }
+    : countyRecordContext(listingImport);
   const evidence = new Map();
   if (record.fireplace) evidence.set('fireplace', { answer: 'yes', evidence: [`County records list a fireplace${record.fireplace.type ? ` (${record.fireplace.type})` : ''}.`] });
   if (record.pool) evidence.set('pool', { answer: 'yes', evidence: [`County records list a pool${record.pool.type ? ` (${record.pool.type})` : ''}.`] });

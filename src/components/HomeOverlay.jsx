@@ -258,7 +258,7 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
   // Possible answers from listing text pasted when the home was added, read back
   // from the saved snapshot for THIS buyer's own unanswered criteria. Never written.
   // Pasted listing text speaks first; a county record (phase 3) only adds criteria it doesn't cover.
-  const pastedAnswers = savedListingAnswers(home.listingImport, priorities, home.checks);
+  const pastedAnswers = savedListingAnswers(home.listingImport, priorities, home.checks, { address: home.address });
   // Package 5b: the property record's answers are read only for this home's
   // property, and garage presence / first-floor primary join them (per member).
   const recordAnswers = [...recordListingAnswers(home.listingImport, priorities, home.checks, { address: home.address }), ...recordPresenceAnswers(home, priorities, home.checks)];
