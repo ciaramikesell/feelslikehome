@@ -71,8 +71,11 @@ test('inactive listing: its last price is never the asking price, and is labelle
   assert.equal(factOf(result, 'lastKnownPrice'), '$289,000 (not a current asking price)');
   assert.equal(factOf(result, 'removedDate'), '2026-08-01');
   assert.equal(result.listing.lastKnownPrice, 289000);
-  // With no property record, the inactive listing's own attributes still fill size.
-  assert.equal(normalizeRentCastFields(null, inactive, { requestedAddress: ASKED }).fields.beds, '4');
+  // Package 5d review: an inactive listing is history only. With no property
+  // record it fills nothing at all (its attributes stay as dated context).
+  const alone = normalizeRentCastFields(null, inactive, { requestedAddress: ASKED });
+  assert.deepEqual(alone.fields, {});
+  assert.equal(factOf(alone, 'status'), 'Inactive (no longer listed)');
 });
 
 test('missing or unrecognized status is "Not reported", never treated as active', () => {
@@ -355,7 +358,7 @@ test('Add Home shows reason-specific, non-technical failure notes and the partia
   assert.match(modal, /PARTIAL_NOTES\[importResult\.partial\]/);
   assert.match(modal, /importedCoordinatePatch\(form, importResult\)/);
   // The found card's price line (src/lib/addHomeSave.js) never shows an inactive listing's last price as asking.
-  assert.match(modal, /foundHomePriceLine\(form, priorities\.searchType, importResult\.listing\?\.status\)/);
+  assert.match(modal, /foundHomePriceLine\(form, priorities\.searchType, listingStatusNow\(importResult\.listing\)\)/);
   assert.match(readFileSync(new URL('../src/lib/addHomeSave.js', import.meta.url), 'utf8'), /'No current asking price'/);
   const notes = modal.slice(modal.indexOf('const LOOKUP_FAILURE_NOTES'), modal.indexOf('function ImportFoundCard'));
   assert.doesNotMatch(notes, /RentCast|429|502|504|rate limit|API/i);
@@ -364,8 +367,10 @@ test('Add Home shows reason-specific, non-technical failure notes and the partia
 test('listing bookkeeping is shown but not counted as a home detail', () => {
   const active = normalizeRentCastFields(null, documentedSaleListing(), { requestedAddress: ASKED });
   const inactive = normalizeRentCastFields(null, documentedSaleListing({ status: 'Inactive', removedDate: '2026-08-01T00:00:00.000Z' }), { requestedAddress: ASKED });
-  // The inactive import loses price and days on market and gains only bookkeeping.
-  assert.equal(importedDetailCount(inactive), importedDetailCount(active) - 2);
+  // Package 5d review: the inactive import supplies no detail at all (history
+  // only); its bookkeeping is shown, never counted.
+  assert.deepEqual(inactive.fields, {});
+  assert.ok(importedDetailCount(inactive) <= importedDetailCount(active) - 2);
 });
 
 /* --------------------------- final review (PR #161) --------------------------- */

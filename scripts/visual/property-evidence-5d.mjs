@@ -92,12 +92,15 @@ const JOURNEYS = [
     expect(!(await page.getByText('There’s no current listing on file').count()), 'a current listing is not history');
     await shot('2-link-looked-up');
   } },
-  { name: 'history', query: 'view=add&state=found', listing: listing({ status: 'Inactive', removedDate: new Date(Date.now() - 400 * DAY).toISOString(), lastSeenDate: new Date(Date.now() - 400 * DAY).toISOString() }), act: async (page, shot, calls) => {
+  { name: 'history', query: 'view=add&state=found', listing: listing({ bedrooms: 6, squareFootage: 3100, status: 'Inactive', removedDate: new Date(Date.now() - 400 * DAY).toISOString(), lastSeenDate: new Date(Date.now() - 400 * DAY).toISOString() }), act: async (page, shot, calls) => {
     await page.getByRole('button', { name: /^Look up 51613 Sass Rd/ }).click();
     const note = page.locator('.flh-no-listing');
     await note.waitFor();
     expect(/There’s no current listing on file for this address\./.test(await note.innerText()), 'plain message');
     expect(!(await page.locator('.flh-found-price').innerText()).includes('335,000'), 'history shown as a current price');
+    // Review fix: history fills nothing; the county record's 5 bd / 2,080 sq ft stay.
+    expect(!(await page.getByText(/6 bd|3,100 sq ft/).count()), 'a historical listing filled a Home Fact');
+    expect(await page.getByText(/5 bd/).count() > 0, 'the county record’s bedrooms are kept');
     await note.scrollIntoViewIfNeeded();
     await shot('3-history-no-current-listing');
     await note.getByRole('button', { name: 'Paste the listing' }).click();
@@ -105,10 +108,12 @@ const JOURNEYS = [
     await shot('4-history-paste-the-listing');
     expect(calls.length === 1, `${calls.length} requests`);
   } },
-  { name: 'stale', query: 'view=add&state=found', listing: listing({ lastSeenDate: new Date(Date.now() - 30 * DAY).toISOString() }), act: async (page, shot) => {
+  { name: 'stale', query: 'view=add&state=found', listing: listing({ bedrooms: 6, squareFootage: 3100, lastSeenDate: new Date(Date.now() - 30 * DAY).toISOString() }), act: async (page, shot) => {
     await page.getByRole('button', { name: /^Look up 51613 Sass Rd/ }).click();
     await page.locator('.flh-no-listing').waitFor();
     expect(!(await page.locator('.flh-found-price').innerText()).includes('335,000'), 'a listing last seen 30 days ago gave a current price');
+    expect((await page.locator('.flh-found-price').innerText()).includes('No current asking price'), 'a stale listing reads as no longer listed');
+    expect(!(await page.getByText(/6 bd|3,100 sq ft/).count()), 'a stale listing filled a Home Fact');
     await page.locator('.flh-no-listing').scrollIntoViewIfNeeded();
     await shot('5-stale-listing-is-history');
   } },

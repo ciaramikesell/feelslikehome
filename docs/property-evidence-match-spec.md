@@ -573,7 +573,7 @@ Base: Production `main` at `224f02a` (5c merged). Fixtures only: no live RentCas
 
 **Historical listings (§5.4).** A listing is history only when it is Inactive, or Active but last seen more than 7 days before the request. `rentCastListingIsHistorical` and `normalizeRentCastFields(…, { now })` handle this.
 - No current price, days on market or status comes from it. The status fact reads "Not current (last seen over a week ago)", and the last price is shown as "not a current asking price".
-- Its capture is marked `historicalListing`, so it never counts as a current status for §5.1.
+- It supplies no applied field at all, and its capture is marked `historicalListing`, so it never counts as a current status for §5.1 (see Review fixes below).
 - Add Home says plainly "There's no current listing on file for this address." and offers **Paste the listing**, which opens the paste box and focuses it. It does the same when no listing is on file at all.
 
 **Budget guard (§5.3, F-1).** `src/lib/rentcastBudget.js`.
@@ -594,7 +594,7 @@ No component calls it, and there is no "Check property records" control. A stati
 
 **Safeguards kept.**
 - `EXTRACTED_FACTS_AUTO_APPLY === false`.
-- A lookup in parts becomes evidence through the same capture path. Its `endpoints` name what was asked (`skipped` for the other part).
+- A lookup in parts becomes evidence through the same capture path, one capture per endpoint that answered (see Review fixes below).
 - 5a–5c identity, attribution, confirmation, dismissal and Match paths are unchanged.
 - No scorer change, migration, flag or native change.
 
@@ -610,10 +610,29 @@ No component calls it, and there is no "Check property records" control. A stati
 **Browser QA.** `scripts/visual/property-evidence-5d.mjs` runs 8 journeys at 320, 390 and 1440 px: link, history, stale, paste, complete, unclear, budget and saved. All 24 pass. Screenshots are in `docs/property-evidence-screenshots/5d/`. The 5b and 5c visual runs still pass (10/10 and 36/36), with 5b now pressing "Look up". The full-stack fixture `scripts/qa/rentcast-fixture.mjs` sees its listing yesterday by default, and `QA_RENTCAST_LISTING_LAST_SEEN` sets the date for history.
 
 **Known limitations.**
-- **Not found at all.** A lookup that finds nothing at all (both parts empty) still leaves no capture on the saved home, as before 5d. The session never pays twice for it, but once the saved-home check is activated it would ask once for such a home.
 - **The share entry needs one tap.** Opening Add Home from a shared link now needs the press that names the address (F-5); it no longer looks up on open.
 - **Short addresses.** An address without a city and state or a ZIP is no longer looked up (§4).
 - **Paste reading.** The paste reader does not read lot sizes written with a thousands separator ("12,632 sq ft"), so such text still leaves the lot size to the record. Extraction is unchanged here.
+
+**Review fixes (independent review of PR #230 at `db92639`).** Two defects were reproduced and are fixed within 5d.
+
+1. **A historical listing supplied applied fields.** An Inactive listing, or an Active one last seen over 7 days before the request, filled bedrooms, bathrooms, square footage, lot size, property type, HOA fee, MLS number, address and map point.
+   - Now only a **current** listing (Active and seen within 7 days) supplies any applied field (`normalizeRentCastFields`). A listing with no reported status supplies none either.
+   - County-record values stay exactly as the record states them. A gap in the record stays Unknown and is never filled from history.
+   - The historical listing stays as dated context: status, last listed price ("not a current asking price"), dates and MLS number, as `listingFacts` that Match never reads.
+   - Saved-home Listing Context shows a stale listing as "Not current (last seen …)", with no days on market and never "Active" (`listingSnapshotContext`). Add Home's found card treats it as no longer listed.
+   - Tested: Match on a home with a county record and a historical listing equals Match on the county record alone.
+2. **Endpoints were not persisted separately, and no-record answers were lost.**
+   - Each endpoint that answered is now saved as its own capture, `rentcast_property` or `rentcast_listing`. It is dated when that endpoint was **requested** (`capturedAt`), not when the home was saved. It holds only its own statements: `fieldSources` says which endpoint supplied each field, and listing facts go to the listing.
+   - `rentcastParts.endpointChecks` gives each part's answer: a record (ok), a record for another address (mismatch), or no record (empty). An error is never a check and is never saved.
+   - The route now sends each part's outcome with a failure too. From a failed response Add Home keeps only the parts that answered, never an error, and an error never hides an answer the session already holds.
+   - Add Home keeps the draft's checks for its property, and Save joins them to the snapshot (`withEndpointChecks`). As a result, a lookup where **both** endpoints found no record, or **one** found no record while the other **failed**, leaves its no-record captures (`noRecord: true`) on the saved home. With nothing found and nothing pasted, the snapshot holds only the checks.
+   - Checks are joined only for the draft's own property, and identity is checked as for every capture.
+   - Legacy snapshots, and results without endpoint checks (every snapshot saved before), are read exactly as before as one combined capture. Existing evidence is merged, never replaced.
+   - Request counts are unchanged. The AC-R4 property test now follows the route's real response rule in both arms (an empty answer beside an error is a failure, for `main` too) and keeps no-record answers from failed responses in 5d. It passes. Removing the one-part failure rule still makes it fail at the same step.
+   - Tests:
+     - `test/property-evidence-5d-review.test.js`: 12 tests, all failing at `db92639`, all passing now;
+     - `test/property-evidence-5d-db.test.js`: now 8 tests, all through the Add Home save path, with save and reopen for owner, co-buyer and realtor.
 
 Not in 5d: Packages 6 and 7, activating the saved-home check, a durable usage counter.
 

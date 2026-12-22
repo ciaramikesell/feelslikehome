@@ -54,5 +54,8 @@ export async function lookupRentCast(address, mode, apiKey, { parts = ['property
     listing: partOutcome(listingResult, 'listing', requestedAt),
   };
   const response = lookupResponse(records, { address, mode, now });
-  return response.status === 200 ? { status: 200, body: { ...response.body, records, requestedAt } } : response;
+  // Package 5d review: a failure still carries each part's outcome, so a part
+  // that answered "no record" is kept (and never paid for again) even when the
+  // other part failed. The failed part is never kept by the client.
+  return { status: response.status, body: { ...response.body, records, requestedAt } };
 }

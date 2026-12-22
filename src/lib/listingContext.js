@@ -62,8 +62,12 @@ export function listingSnapshotContext(snapshot) {
   const listing = isRentCast(snapshot) ? snapshot.listing : null;
   if (!listing || typeof listing !== 'object') return null;
   const asOf = validDate(typeof snapshot.importedAt === 'string' ? snapshot.importedAt.slice(0, 10) : null);
-  const status = ['active', 'inactive'].includes(listing.status) ? listing.status : null;
+  // Package 5d review (§5.4): an Active listing RentCast had not seen for over
+  // a week when the home was added is history, never shown as current.
+  const status = listing.status === 'active' && listing.stale === true ? 'stale'
+    : ['active', 'inactive'].includes(listing.status) ? listing.status : null;
   const listedDate = validDate(listing.listedDate);
+  const lastSeenDate = status === 'stale' ? validDate(listing.lastSeenDate) : null;
   const removedDate = status === 'inactive' ? validDate(listing.removedDate) : null;
   const days = Number(listing.daysOnMarket);
   const listingType = ['New Construction', 'Foreclosure', 'Short Sale'].includes(listing.listingType) ? listing.listingType : null;
@@ -79,6 +83,7 @@ export function listingSnapshotContext(snapshot) {
     listingType,
     listedDate,
     removedDate,
+    ...(lastSeenDate ? { lastSeenDate } : {}),
     daysOnMarket: status === 'active' && Number.isInteger(days) && days >= 0 ? days : null,
     earlier,
   };
@@ -89,7 +94,8 @@ export function listingSnapshotLines(context) {
   if (!context) return [];
   const lines = [];
   const asOf = formatShortDate(context.asOf);
-  const status = context.status === 'active' ? 'Active' : context.status === 'inactive' ? 'No longer listed' : null;
+  const status = context.status === 'active' ? 'Active' : context.status === 'inactive' ? 'No longer listed'
+    : context.status === 'stale' ? `Not current${context.lastSeenDate ? ` (last seen ${formatShortDate(context.lastSeenDate)})` : ''}` : null;
   const parts = [
     status,
     context.listedDate && `listed ${formatShortDate(context.listedDate)}`,
@@ -115,7 +121,7 @@ export function listingSnapshotLines(context) {
  */
 export function listingContextSummary(context, hasRecords = false) {
   const parts = [];
-  if (context?.status) parts.push(context.status === 'active' ? 'Active' : 'No longer listed');
+  if (context?.status) parts.push(context.status === 'active' ? 'Active' : context.status === 'stale' ? 'Not current' : 'No longer listed');
   if (context?.listingType) parts.push(`listed as ${context.listingType}`);
   if (context?.daysOnMarket !== null && context?.daysOnMarket !== undefined) parts.push(`${context.daysOnMarket} day${context.daysOnMarket === 1 ? '' : 's'} on market`);
   else if (context?.earlier?.length) parts.push('listed before');

@@ -57,10 +57,29 @@ export const FAILURE_MESSAGES = Object.freeze({
 });
 const FAILURE_STATUS = Object.freeze({ rate_limited: 429, timeout: 504, invalid_address: 422, unavailable: 502 });
 
-function failureResponse(outcomes) {
+/**
+ * Package 5d review: each endpoint's own answer, with the time it was
+ * requested, for the evidence a saved home keeps. Only an answer is a check:
+ * a record (ok, or for another address: mismatch) or no record (empty). An
+ * error or a part not asked is never one, so it is never saved and never
+ * stops a later request.
+ */
+export const CHECK_STATES = Object.freeze(['ok', 'mismatch', 'empty']);
+export function endpointChecks(entries = {}, addressCheck = {}) {
+  const out = {};
+  for (const part of LOOKUP_PARTS) {
+    const entry = entries?.[part];
+    if (entry?.status === 'ok') out[part] = { status: addressCheck?.[part] === 'mismatch' ? 'mismatch' : 'ok', requestedAt: entry.requestedAt ?? null };
+    else if (entry?.status === 'empty') out[part] = { status: 'empty', requestedAt: entry.requestedAt ?? null };
+  }
+  return out;
+}
+
+function failureResponse(outcomes, checks = {}) {
   const reasons = outcomes.filter((entry) => entry.status === 'error').map((entry) => entry.reason);
   const reason = ['rate_limited', 'timeout', 'invalid_address'].find((item) => reasons.includes(item)) || 'unavailable';
-  return { status: FAILURE_STATUS[reason], body: { error: FAILURE_MESSAGES[reason], reason } };
+  // A part that did answer (no record) is still reported, so it is kept.
+  return { status: FAILURE_STATUS[reason], body: { error: FAILURE_MESSAGES[reason], reason, ...(Object.keys(checks).length ? { checks } : {}) } };
 }
 
 /**
@@ -74,17 +93,18 @@ export function lookupResponse({ property = { status: 'skipped' }, listing = { s
   const succeeded = asked.filter((entry) => entry.status === 'ok');
   // Nothing came back and at least one part failed: that is not "no property
   // at this address" (we don't know), so it is reported as a failure.
-  if (failed.length && !succeeded.length) return failureResponse(asked);
+  if (failed.length && !succeeded.length) return failureResponse(asked, endpointChecks({ property, listing }));
 
   const rental = mode === 'rental' || mode === 'apartment';
-  const { fields, findings, resolutions, listingFacts, descriptionFeatures, listing: listingMeta, addressCheck, foundAny } = normalizeRentCastFields(
+  const { fields, findings, resolutions, listingFacts, descriptionFeatures, listing: listingMeta, addressCheck, foundAny, fieldSources } = normalizeRentCastFields(
     property.status === 'ok' ? property.record : null,
     listing.status === 'ok' ? listing.record : null,
     { apartmentCommunity: mode === 'apartment', requestedAddress: address, listingKind: rental ? 'rental' : 'sale', now: now ?? listing.requestedAt ?? null },
   );
   // Whatever did come back didn't match this address, and another part
   // failed: still "we don't know", not "nothing here".
-  if (!foundAny && failed.length) return failureResponse(asked);
+  const checks = endpointChecks({ property, listing }, addressCheck);
+  if (!foundAny && failed.length) return failureResponse(asked, checks);
   const sourceStatus = (entry, check) => (entry.status === 'ok' && check === 'mismatch' ? 'mismatch' : entry.status);
   const sources = { property: sourceStatus(property, addressCheck.property), listing: sourceStatus(listing, addressCheck.listing) };
   // One part failed but the other found the home: keep the reliable part and
@@ -107,6 +127,10 @@ export function lookupResponse({ property = { status: 'skipped' }, listing = { s
     descriptionFeatures,
     listing: listingMeta,
     sources,
+    // Package 5d review: which endpoint supplied each field, and each
+    // endpoint's own answer and request time (separate captures on save).
+    fieldSources,
+    checks,
     partial,
     noCurrentListing,
     message: foundAny ? undefined : mismatchOnly

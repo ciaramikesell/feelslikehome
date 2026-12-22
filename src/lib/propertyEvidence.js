@@ -407,6 +407,57 @@ export function capturesFromImportResult(result, { addedBy = null, addedAt = nul
     out.push({ capture, items, conflicts: extracted?.conflicts || [] });
   }
 
+  // Package 5d review: a lookup made per endpoint is saved per endpoint. Each
+  // endpoint that ANSWERED (a record, a record for another address, or no
+  // record) is its own capture (rentcast_property, rentcast_listing), dated
+  // when that endpoint was requested, holding only its own statements. An
+  // error is never an answer and is never saved. A snapshot without
+  // `endpointChecks` (every snapshot saved before, and legacy ones) is read
+  // exactly as before, as one combined capture.
+  const answers = !legacy && result.endpointChecks && typeof result.endpointChecks === 'object' ? result.endpointChecks : null;
+  if (answers) {
+    const provider = isRentCastResult(result) && result.source !== 'pasted_text';
+    const checkedAddress = result.checkedAddress || providerAddress || null;
+    if (addressesContradict(address, checkedAddress)) throw new EvidenceIdentityError();
+    const fieldSources = result.fieldSources && typeof result.fieldSources === 'object' ? result.fieldSources : {};
+    const ownFields = provider ? (ownRecord ? Object.entries(ownRecord) : Object.entries(fields).filter(([key]) => !pastedFieldSet.has(key) && !pastedFactFields.has(key))) : [];
+    const facts = provider ? (result.listingFacts || []).filter((item) => item && item.key) : [];
+    const features = provider ? (result.descriptionFeatures || []).filter((item) => item && item.sourceType !== 'listing_text') : [];
+    const listing = provider && result.listing && typeof result.listing === 'object' ? result.listing : null;
+    for (const part of ['property', 'listing']) {
+      const check = answers[part];
+      if (!check || !['ok', 'mismatch', 'empty'].includes(check.status)) continue;
+      const answered = check.status === 'ok';
+      const mine = (key) => (fieldSources[key] || 'property') === part;
+      const capturedAt = (typeof check.requestedAt === 'string' && check.requestedAt) || at;
+      const ownListing = part === 'listing' && answered ? listing : null;
+      const capture = makeCapture({
+        source: `rentcast_${part}`,
+        capturedAt,
+        addedAt: at,
+        addedBy,
+        address: identityAddress(address, checkedAddress || fields.address || null),
+        statedAddress: checkedAddress,
+        extra: {
+          endpoints: { [part]: check.status },
+          ...(check.status === 'empty' ? { noRecord: true } : {}),
+          ...(ownListing ? { listingStatus: { value: ownListing.status ?? null, capturedAt }, lastSeenDate: ownListing.lastSeenDate ?? null } : {}),
+          // §5.4: an Inactive listing, or one last seen over a week before it
+          // was requested, is history only: never a current price or status.
+          ...(ownListing && (ownListing.status !== 'active' || ownListing.stale) ? { historicalListing: true } : {}),
+        },
+      });
+      const items = answered ? [
+        ...ownFields.filter(([key]) => mine(key)).map(([concept, value]) => makeItem({ concept, value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.APPLIED, strength: EVIDENCE_STRENGTH.AUTHORITATIVE, quote: null }, capture)),
+        // Listing facts (group 'listing') are the listing's; the rest are the county record's.
+        ...facts.filter((item) => (item.group === 'listing') === (part === 'listing')).map((item) => makeItem({ concept: `listingFact:${item.key}`, value: item.value, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.NEVER, strength: EVIDENCE_STRENGTH.AUTHORITATIVE, quote: item.label ? `${item.label}: ${item.value}` : null }, capture)),
+        ...(part === 'property' ? features : []).map((item) => makeItem({ concept: item.concept || item.key || item.id, value: item.stated ?? item.value ?? true, kind: EVIDENCE_KIND.REPORTED_FACT, matchUse: MATCH_USE.AFTER_CONFIRMATION, strength: EVIDENCE_STRENGTH.AUTHORITATIVE, quote: item.evidence }, capture)),
+      ].filter(Boolean) : [];
+      out.push({ capture, items, conflicts: [] });
+    }
+    return out;
+  }
+
   if (isRentCastResult(result) && result.source !== 'pasted_text') {
     const providerFields = ownRecord ? Object.entries(ownRecord) : Object.entries(fields).filter(([key]) => !pastedFieldSet.has(key) && !pastedFactFields.has(key));
     const facts = (result.listingFacts || []).filter((item) => item && item.key);

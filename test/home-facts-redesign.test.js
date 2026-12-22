@@ -199,7 +199,7 @@ test('the welcome says "We found your home." for an import, counts only imported
 });
 
 test('import: only explicit, unambiguous listing values become Home Facts fields; nothing is guessed', () => {
-  const { fields } = normalizeRentCastFields({ features: { heatingType: 'Forced Air', cooling: true, exteriorType: 'Brick', roofType: 'Asphalt', garageType: 'Detached Garage', basement: 'Finished walkout' } }, { mlsNumber: 'MLS-9', id: 'rentcast-internal-id' });
+  const { fields } = normalizeRentCastFields({ features: { heatingType: 'Forced Air', cooling: true, exteriorType: 'Brick', roofType: 'Asphalt', garageType: 'Detached Garage', basement: 'Finished walkout' } }, { status: 'Active', mlsNumber: 'MLS-9', id: 'rentcast-internal-id' });
   assert.equal(fields.heating, 'Forced Air');
   assert.equal(fields.cooling, undefined, 'a bare "has cooling" says nothing about the kind');
   assert.equal(fields.garageType, 'detached');
@@ -207,6 +207,9 @@ test('import: only explicit, unambiguous listing values become Home Facts fields
   assert.equal(fields.basementCondition, undefined);
   assert.equal(fields.basementStyle, undefined);
   assert.equal(fields.listingId, 'MLS-9');
+  // Package 5d review: only a current listing's number is a value; one with no
+  // reported status (or an inactive or stale one) is dated context only.
+  assert.equal(normalizeRentCastFields({}, { mlsNumber: 'MLS-9' }).fields.listingId, undefined);
   assert.equal(normalizeRentCastFields({}, { id: 'rentcast-internal-id' }).fields.listingId, undefined, 'RentCast’s own record id is not a listing ID');
   assert.equal(canonicalGarageType('Attached and detached'), null);
   assert.equal(normalizeRentCastFields({ features: { basement: 'Yes' } }, null).fields.basementCondition, undefined);

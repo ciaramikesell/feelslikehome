@@ -43,7 +43,7 @@ import { lookupResponse } from '@/lib/rentcastParts';
 import { isNativeApp } from '@/lib/platform';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
-import { importAttributionActions, importedCoordinatePatch, listingImportSnapshot } from '@/lib/importSnapshot';
+import { importAttributionActions, importedCoordinatePatch, listingImportSnapshot, withEndpointChecks } from '@/lib/importSnapshot';
 import { BUSY_COOLDOWN_MS, appliedImportFields, boundElsewhere, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, draftProperty, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, rememberFailure, rememberParts, removeCarriedValues, sameProperty as isSameProperty, sessionEntries, sessionGate, sessionParts, staleListingCheck } from '@/lib/lookupSession';
 import { findInputLabel, foundDetailsLine, foundHomeEssentials, foundHomePriceLine, savedHomeSummary } from '@/lib/addHomeSave';
 import { ALLOWED_PHOTO_TYPES, MAX_PHOTO_BYTES, PHOTO_BUCKET, storagePathFromPublicUrl } from '@/lib/homePhoto';
@@ -688,6 +688,8 @@ const LOOKUP_FAILURE_NOTES = {
 };
 // Package 5d (spec §5.4): the lookup found no current listing (none on file,
 // or only history: Inactive, or not seen for over a week).
+// Package 5d review (§5.4): a stale Active listing reads as no longer listed.
+const listingStatusNow = (listing) => (listing?.status === 'active' && listing.stale ? 'inactive' : listing?.status);
 const NO_CURRENT_LISTING = 'There’s no current listing on file for this address.';
 // One half of the lookup failed; the other half is shown as found.
 const PARTIAL_NOTES = {
@@ -761,8 +763,8 @@ function ImportFoundCard({ form, set, importResult, lookupResult = null, importP
               listing's price and attributed to the listing (phase 6): "Listed as New
               Construction" says what the listing claims, not what FLH checked. */}
           <div className="flh-found-price-row">
-            <strong className="flh-found-price">{foundHomePriceLine(form, priorities.searchType, importResult.listing?.status)}</strong>
-            {importResult.listing?.status === 'active' && ['New Construction', 'Foreclosure', 'Short Sale'].includes(importResult.listing?.listingType) && <span className="flh-found-type">Listed as {importResult.listing.listingType}</span>}
+            <strong className="flh-found-price">{foundHomePriceLine(form, priorities.searchType, listingStatusNow(importResult.listing))}</strong>
+            {listingStatusNow(importResult.listing) === 'active' && ['New Construction', 'Foreclosure', 'Short Sale'].includes(importResult.listing?.listingType) && <span className="flh-found-type">Listed as {importResult.listing.listingType}</span>}
           </div>
           {facts.length > 0 && <ul className="flh-found-facts">{facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>}
           {count > 0 && <p className="flh-found-count"><Sparkles size={13} aria-hidden="true" /> {foundDetailsLine(count, vocabulary.singularLower)}</p>}
@@ -994,6 +996,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // device under the new home only after a successful save of that property.
   const [draftDismissals, setDraftDismissals] = useState(() => createDraftDismissals());
   const networkRequests = useRef(0);
+  // Package 5d review: each endpoint's own answer (and request time) for this
+  // draft's property, saved with the home: { address, checks }. Errors are
+  // never in it. Cleared for another property (startFresh).
+  const draftChecks = useRef(null);
   // Package 5d (§5.4): the property a lookup found no current listing for.
   const [noListingFor, setNoListingFor] = useState('');
   const lookupInFlight = useRef(false);
@@ -1194,7 +1200,9 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         const coordinates = importResult ? await importedCoordinatePatch(form, importResult) : {};
         // Home Facts used from pasted text join the snapshot with their sentences.
         // Facts offered but not added stay on the snapshot for a later review in Home Facts.
-        const snapshotSource = importResultWithOfferedFacts(importResultWithHomeFacts(importResult, usedFacts, form), offeredHomeFacts(factSuggestions, usedFacts, form));
+        // Package 5d review: with this property's endpoint checks, so a
+        // lookup that found no record is kept too (withEndpointChecks).
+        const snapshotSource = withEndpointChecks(importResultWithOfferedFacts(importResultWithHomeFacts(importResult, usedFacts, form), offeredHomeFacts(factSuggestions, usedFacts, form)), draftChecks.current, { address: form.address, same: isSameProperty });
         // What this buyer actually did, recorded with the save (attribution,
         // propertyEvidence.js): a field the import filled and that is still the
         // filled value was saved from the listing; a Home Fact the buyer chose to
@@ -1202,7 +1210,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         const attributionActions = importAttributionActions(form, importApplied.current, usedFacts, conflictChoices);
         const saved = await onSave({ ...form, ...coordinates, lotSize, photoUrl: finalPhotoUrl, attributionActions, ...(snapshotSource ? { listingImport: listingImportSnapshot(snapshotSource, undefined, { addedBy: userId || null, address: form.address }) } : {}) }, quickSave ? { landing: 'saved' } : undefined);
         if (quickSave && saved?.id) {
-          setSavedHome(savedHomeSummary(form, { id: saved.id, photoUrl: finalPhotoUrl, photoFailed, searchType: priorities.searchType, listingStatus: providerResult?.listing?.status }));
+          setSavedHome(savedHomeSummary(form, { id: saved.id, photoUrl: finalPhotoUrl, photoFailed, searchType: priorities.searchType, listingStatus: listingStatusNow(providerResult?.listing) }));
         }
         // Saved: this member's draft dismissals for the property saved are
         // remembered on this device under its home id (never sent anywhere).
@@ -1577,6 +1585,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setAnswerSuggestions([]); setAnswerDecisions({}); setConfirmedAnswers({});
     setFactSuggestions([]); setFactDecisions({}); setUsedFacts({}); setAcceptedSuggestionIds([]);
     pastedResultRef.current = null;
+    draftChecks.current = null;
     setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
     setLastLookupAddress(''); setEditDetailsOpen(false); bindPasted(''); setLinkFor(null);
     importApplied.current = {};
@@ -1704,12 +1713,21 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
           // session (requests never exceed the two-part lookup's); see rememberFailure.
           // A limit or budget refusal made no request, so it is never kept.
           if (['rate_limited', 'timeout', 'invalid_address', 'unavailable'].includes(body.reason)) rememberFailure(lookupCache.current, address, lookupMode, plan.parts, body.reason);
-          if (stillCurrent()) lookupFailed(body.reason, address, previousLookup); else dropAnswer();
-          return;
+          // Package 5d review: a part that answered "no record" while another
+          // failed is kept (session and saved home); the failed part is not.
+          if (body.records && typeof body.records === 'object') {
+            const answered = Object.fromEntries(Object.entries(body.records).filter(([, entry]) => entry && entry.status !== 'skipped' && entry.status !== 'error'));
+            rememberParts(lookupCache.current, address, lookupMode, answered);
+            // An error never hides an answer this session already holds for that part.
+            entries = { ...entries, ...Object.fromEntries(Object.entries(body.records).filter(([part, entry]) => entry && entry.status !== 'skipped' && !(entry.status === 'error' && entries[part] && entries[part].status !== 'error'))) };
+          } else {
+            if (stillCurrent()) lookupFailed(body.reason, address, previousLookup); else dropAnswer();
+            return;
+          }
         }
         // Kept per endpoint by its own property key, so it is right for that
         // property even if this draft has moved on.
-        if (body.records) {
+        else if (body.records) {
           rememberParts(lookupCache.current, address, lookupMode, body.records);
           entries = { ...entries, ...Object.fromEntries(Object.entries(body.records).filter(([, entry]) => entry?.status !== 'skipped')) };
         } else data = body;
@@ -1727,6 +1745,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
       // response combines both parts (rentcastParts.js).
       const asked = Object.values(entries).some((entry) => entry.status !== 'skipped');
       const combined = asked ? lookupResponse(entries, { address, mode: lookupMode }) : { status: 200, body: { found: false, nothingNeeded: true } };
+      if (stillCurrent()) draftChecks.current = { address, checks: combined.body.checks || {} };
       if (combined.status !== 200) {
         if (stillCurrent()) lookupFailed(combined.body.reason, address, previousLookup); else dropAnswer();
         return;
@@ -1750,7 +1769,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     }
 
     // lookedUpAt: when this answer arrived, shown beside its values (Package 5b).
-    const lookup = { lookedUpAt: new Date().toISOString(), fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, partial: data.partial || null, searchedAddress: address };
+    const lookup = { lookedUpAt: new Date().toISOString(), fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, fieldSources: data.fieldSources || null, partial: data.partial || null, searchedAddress: address };
     // Listing text pasted for this same draft (before or after any earlier
     // lookup) stays beside the answer on the snapshot, exactly as a paste
     // after a lookup does; a repeat lookup never drops it.

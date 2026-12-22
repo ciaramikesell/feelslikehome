@@ -217,13 +217,16 @@ test('AC-R4: property test: over random Add Home sessions, requests under 5d nev
       const urlOnly = rand() < 0.3;
       // The endpoints' answers at this step, the same for both.
       const answer = { property: pick(OUTCOMES), listing: pick(OUTCOMES) };
-      const failedAll = (parts) => parts.every((part) => answer[part] === 'error');
+      // A response is a 200 unless a part failed and none found a record
+      // (rentcastParts.lookupResponse; an empty answer is not a record). Main
+      // and 5d use the same rule.
+      const answered200 = (parts) => !(parts.some((part) => answer[part] === 'error') && !parts.some((part) => answer[part] === 'ok'));
       // main
       if (address !== main.last) {
         if (main.cache.has(address)) main.last = address;
         else if (main.lookups < 8) {
           main.lookups += 1; main.requests += 2;
-          if (!failedAll(['property', 'listing'])) { main.cache.add(address); main.last = address; }
+          if (answered200(['property', 'listing'])) { main.cache.add(address); main.last = address; }
         }
       }
       // 5d
@@ -235,8 +238,12 @@ test('AC-R4: property test: over random Add Home sessions, requests under 5d nev
         if (!p.parts.length) next.last = address;
         else if (!L.sessionGate({ parts: p.parts, requestsMade: next.requests })) {
           next.requests += p.parts.length;
-          if (failedAll(p.parts)) L.rememberFailure(next.cache, address, 'sale', p.parts, 'unavailable');
-          else {
+          if (!answered200(p.parts)) {
+            // As HomeModal: a one-part failure is kept; from a failed response
+            // only the parts that answered (no record) are kept, never an error.
+            L.rememberFailure(next.cache, address, 'sale', p.parts, 'unavailable');
+            L.rememberParts(next.cache, address, 'sale', Object.fromEntries(p.parts.filter((part) => answer[part] === 'empty').map((part) => [part, { status: 'empty', requestedAt: iso(NOW) }])));
+          } else {
             L.rememberParts(next.cache, address, 'sale', Object.fromEntries(p.parts.map((part) => [part, answer[part] === 'error' ? { status: 'error', reason: 'unavailable' } : { status: answer[part], requestedAt: iso(NOW) }])));
             next.last = address;
           }
@@ -284,10 +291,14 @@ test('AC-R4: the session cache is per endpoint (kind|addr|part); a no-record ans
   const cache = new Map();
   L.rememberParts(cache, ADDRESS, 'sale', { property: { status: 'empty', requestedAt: iso(NOW) }, listing: { status: 'skipped' } });
   assert.deepEqual(L.sessionParts(cache, ADDRESS.replace('Ln', 'Lane'), 'sale'), { property: { status: 'empty', requestedAt: iso(NOW) }, listing: null });
-  // HomeModal keeps parts only from a successful response.
+  // Package 5d review: from a failed response HomeModal keeps only the parts
+  // that answered (no record included), never the failed part; without
+  // per-part outcomes it keeps nothing and returns.
   const lookup = modal.match(/const lookupAddress = async \(rawAddress, opts = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
-  assert.ok(lookup.indexOf('if (!res.ok) {') < lookup.indexOf('rememberParts('));
-  assert.ok(lookup.indexOf('return;\n        }\n        // Kept per endpoint') > 0, 'a failed response returns before anything is kept');
+  const failed = lookup.slice(lookup.indexOf('if (!res.ok) {'), lookup.indexOf('// Kept per endpoint'));
+  assert.match(failed, /const answered = Object\.fromEntries\(Object\.entries\(body\.records\)\.filter\(\(\[, entry\]\) => entry && entry\.status !== 'skipped' && entry\.status !== 'error'\)\);\n\s+rememberParts\(lookupCache\.current, address, lookupMode, answered\);/);
+  assert.match(failed, /\} else \{\n\s+if \(stillCurrent\(\)\) lookupFailed\(body\.reason, address, previousLookup\); else dropAnswer\(\);\n\s+return;/);
+  assert.equal((failed.match(/rememberParts\(/g) || []).length, 1);
 });
 
 test('AC-R4: Add Home makes no request until an import action, and none for what the session already holds', () => {

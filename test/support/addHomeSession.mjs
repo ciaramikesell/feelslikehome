@@ -13,7 +13,9 @@ const { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, 
 const { combineImportResults, importAfterLookup, importResultWithHomeFacts, importResultWithOfferedFacts } = await import('../../src/lib/listingTextHomeFacts.js');
 const { listingTextEvidence } = await import('../../src/lib/listingTextAnswers.js');
 const { extractListingEvidence } = await import('../../src/lib/extractListing.js');
-const { importAttributionActions, listingImportSnapshot } = await import('../../src/lib/importSnapshot.js');
+const { importAttributionActions, listingImportSnapshot, withEndpointChecks } = await import('../../src/lib/importSnapshot.js');
+const { lookupResponse } = await import('../../src/lib/rentcastParts.js');
+const { sameProperty } = await import('../../src/lib/lookupSession.js');
 const { normalizeRentCastFields } = await import('../../src/lib/rentcast.js');
 const { emptyHome } = await import('../../src/lib/constants.js');
 
@@ -68,6 +70,23 @@ export function lookup(session, answer, address = session.form.address) {
   return session;
 }
 
+/**
+ * Package 5d: HomeModal lookupAddress after the network, from the per-part
+ * entries it holds (session cache plus this response): combined by the same
+ * composer, the endpoint checks kept for Save, then the answer, nothing found,
+ * or the failure, exactly as HomeModal routes them.
+ * `entries`: { property, listing } as rentcastParts.partOutcome gives them.
+ */
+export function lookupEntries(session, entries, { address = session.form.address, mode = 'sale', lookedUpAt = '2026-12-20T10:00:01.000Z' } = {}) {
+  const combined = lookupResponse(entries, { address, mode });
+  session.checks = { address, checks: combined.body.checks || {} };
+  if (combined.status !== 200) return { session: lookup(session, { failed: true }, address), response: combined.body, status: combined.status };
+  const data = combined.body;
+  if (!data.found) return { session: lookup(session, { found: false }, address), response: data, status: 200 };
+  const answer = { lookedUpAt, fields: data.fields || {}, findings: data.findings || [], resolutions: data.resolutions || [], listingFacts: data.listingFacts || [], descriptionFeatures: data.descriptionFeatures || [], listing: data.listing || null, sources: data.sources || null, fieldSources: data.fieldSources || null, partial: data.partial || null, searchedAddress: address };
+  return { session: lookup(session, answer, address), response: data, status: 200 };
+}
+
 /** The conflicts Add Home shows (conflictReview). */
 export function conflictsOf(session) {
   return draftConflicts({
@@ -88,8 +107,8 @@ export function keep(session, field, value) {
 
 /** What Save sends: the form, its snapshot and the recorded actions. */
 export function saveArgs(session, { addedBy, importedAt = '2026-12-20T10:00:05.000Z' } = {}) {
-  const snapshot = session.importResult
-    ? listingImportSnapshot(importResultWithOfferedFacts(importResultWithHomeFacts(session.importResult, {}, session.form), []), importedAt, { addedBy, address: session.form.address })
-    : null;
+  // HomeModal submit: with this property's endpoint checks (Package 5d review).
+  const source = withEndpointChecks(importResultWithOfferedFacts(importResultWithHomeFacts(session.importResult, {}, session.form), []), session.checks || null, { address: session.form.address, same: sameProperty });
+  const snapshot = source ? listingImportSnapshot(source, importedAt, { addedBy, address: session.form.address }) : null;
   return { home: { ...session.form, listingImport: snapshot }, actions: importAttributionActions(session.form, session.applied, {}, session.chosen) };
 }

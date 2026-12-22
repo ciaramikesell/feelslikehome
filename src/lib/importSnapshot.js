@@ -17,6 +17,33 @@ function snapshotEvidence(importResult, importedAt, { addedBy = null, address = 
     .reduce((evidence, entry) => mergeCapture(evidence, entry), emptyEvidence());
 }
 
+/**
+ * Package 5d review: the endpoint checks this Add Home draft holds for its
+ * property ({ address, checks }: checks as rentcastParts.endpointChecks gives
+ * them) joined to what is saved, so the saved home keeps each endpoint's own
+ * answer and request time. That includes "no record": a lookup that found
+ * nothing, or found nothing on one endpoint while the other failed, still
+ * leaves its no-record checks on the home, so neither is paid for again
+ * (§5.5, §5.6). An error is never a check and is never saved. Checks for
+ * another property than the draft's are dropped.
+ */
+const CHECK_STATES = new Set(['ok', 'mismatch', 'empty']);
+export function withEndpointChecks(importResult, draft = null, { address = '', same = null } = {}) {
+  const checks = Object.fromEntries(Object.entries(draft?.checks || {})
+    .filter(([part, check]) => ['property', 'listing'].includes(part) && check && CHECK_STATES.has(check.status))
+    .map(([part, check]) => [part, { status: check.status, requestedAt: typeof check.requestedAt === 'string' ? check.requestedAt : null }]));
+  if (!Object.keys(checks).length || !draft?.address) return importResult;
+  if (address && typeof same === 'function' && !same(address, draft.address)) return importResult;
+  const joined = { endpointChecks: checks, checkedAddress: draft.address };
+  if (importResult) return { ...importResult, ...joined };
+  // Nothing found and nothing pasted: a snapshot that holds only the checks.
+  return {
+    source: 'rentcast', fields: {}, listingFacts: [], descriptionFeatures: [], listing: null, searchedAddress: draft.address,
+    sources: Object.fromEntries(Object.entries(checks).map(([part, check]) => [part, check.status])),
+    ...joined,
+  };
+}
+
 export function listingImportSnapshot(importResult, importedAt = new Date().toISOString(), { addedBy = null, address = null } = {}) {
   if (!importResult) return null;
   const evidence = snapshotEvidence(importResult, importedAt, { addedBy, address });

@@ -107,7 +107,8 @@ test('everything optional sits below Save Home, folded, and the Smart Paste revi
 test('the card is recognizable: address with location, price, essentials, and the photo or a neutral placeholder', () => {
   assert.match(card, /<h2 id="found-home-title" className="hh-serif">\{line1 \|\| form\.address\}<\/h2>/);
   assert.match(card, /<MapPin size=\{13\} aria-hidden="true" \/> \{line2\}/);
-  assert.match(card, /foundHomePriceLine\(form, priorities\.searchType, importResult\.listing\?\.status\)/);
+  // Package 5d review: a stale Active listing reads as no longer listed (listingStatusNow).
+  assert.match(card, /foundHomePriceLine\(form, priorities\.searchType, listingStatusNow\(importResult\.listing\)\)/);
   assert.match(card, /const facts = foundHomeEssentials\(form\);/);
   assert.match(modal, /\{src \? <HomePhoto src=\{src\} alt="" \/> : <span className="flh-found-placeholder" aria-hidden="true"><House size=\{30\} \/><\/span>\}/);
   // The lookup's detail count stays truthful (lookup only) and lookup data is not dropped from the save.
