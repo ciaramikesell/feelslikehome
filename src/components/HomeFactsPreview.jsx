@@ -7,6 +7,16 @@ import { emptyHome, normalizePriorities } from '@/lib/constants';
 import { applySearchChoice } from '@/lib/onboarding';
 import { addCriterion } from '@/lib/searchProfile';
 import { hasImportSnapshot } from '@/lib/homeProvenance';
+import HomeFacts from '@/components/HomeFacts';
+import MatchCriteria from '@/components/MatchCriteria';
+import { computeMatch } from '@/lib/matching';
+import { homeVocabulary } from '@/lib/homePresentation';
+import { criterionAnswerPatch } from '@/lib/matchCriteria';
+import { combineImportResults } from '@/lib/listingTextHomeFacts';
+import { listingImportSnapshot } from '@/lib/importSnapshot';
+import { extractListingEvidence } from '@/lib/extractListing';
+import { recordAttribution } from '@/lib/propertyEvidence';
+import { recordListingAnswers, recordPresenceAnswers } from '@/lib/listingTextAnswers';
 
 // Fixtures for the development-only Home Facts preview (src/app/dev/home-facts/page.dev.js, never part of a production build).
 // Renders the real <HomeDetail> and <HomeModal> with deterministic data; no
@@ -109,7 +119,7 @@ function AddHomePreview({ state, priorities }) {
   };
   return <main className="hh-root" style={{ padding: 24 }}>
     <h1 className="hh-serif">My Homes</h1>
-    {saved && <p role="status" data-testid="preview-saved" data-save-calls={saveCalls} data-address={saved.home.address} data-price={saved.home.price} data-garage={saved.home.garageSpaces} data-snapshot-facts={saved.home.listingImport?.listingFacts?.length ?? 0} data-listing-url={saved.home.listingUrl}>Saved. Opening Home Facts at {saved.href}</p>}
+    {saved && <p role="status" data-testid="preview-saved" data-save-calls={saveCalls} data-address={saved.home.address} data-price={saved.home.price} data-garage={saved.home.garageSpaces} data-snapshot-facts={saved.home.listingImport?.listingFacts?.length ?? 0} data-listing-url={saved.home.listingUrl} data-beds={saved.home.beds ?? ''} data-actions={JSON.stringify(saved.home.attributionActions || {})}>Saved. Opening Home Facts at {saved.href}</p>}
     {!open && !saved && <p role="status">Closed without saving.</p>}
     {open && <HomeModal
       initial={{ ...emptyHome(), listingUrl: state === 'manual' ? '' : LISTING_URL }} priorities={priorities} userId={USER_ID}
@@ -118,9 +128,97 @@ function AddHomePreview({ state, priorities }) {
   </main>;
 }
 
+// Package 5b (view=evidence): the editable Home Facts and Match Criteria a
+// member sees on a saved home whose sources disagree, with offers to confirm.
+// The snapshot is built by the same helpers Add Home's Save uses, from a
+// property record (beds 5, 1 story, a garage with no count) and pasted text
+// (beds 4, "No HOA"). Writes are in memory: `state=race` answers every choice
+// as if a co-buyer had saved first (SharedFactChangedError), `state=moved` as
+// if a co-buyer had changed the address to another property first (the
+// write's basis no longer holds: EvidenceBasisChangedError), `state=realtor`
+// is read-only.
+const EVIDENCE_ADDRESS = '51613 Sass Rd, New Baltimore, MI 48047';
+const COBUYER_ID = '00000000-0000-4000-8000-000000000099';
+const MOVED_ADDRESS = '51700 Sass Rd, New Baltimore, MI 48047';
+function evidenceHome() {
+  const lookup = {
+    fields: { address: EVIDENCE_ADDRESS, price: '335000', beds: '5', baths: '2', sqft: '2080', lotSize: '0.29 acres', yearBuilt: '1993', propertyType: 'house' },
+    listingFacts: [
+      { key: 'stories', label: 'Stories / levels', value: 1, group: 'structure' },
+      { key: 'garageType', label: 'Garage', value: 'Garage', group: 'parking' },
+    ],
+    descriptionFeatures: [], listing: null, sources: { property: 'ok', listing: 'none' }, searchedAddress: EVIDENCE_ADDRESS,
+  };
+  const text = `${EVIDENCE_ADDRESS}\n$335,000\n4 bd 2 ba 2,080 sqft\nNo HOA. Quiet street close to the marina.`;
+  const textResult = {
+    fields: {}, sourceFields: { text: { address: EVIDENCE_ADDRESS, price: '335000', beds: '4', baths: '2', sqft: '2080' } },
+    descriptionFeatures: [], suggestions: [], source: 'raw-text',
+    extraction: extractListingEvidence(text, { capturedAt: '2026-12-14T15:02:00.000Z', searchType: 'purchase' }),
+  };
+  const listingImport = listingImportSnapshot(combineImportResults(lookup, textResult), '2026-12-14T15:04:00.000Z', { addedBy: USER_ID, address: EVIDENCE_ADDRESS });
+  return {
+    ...emptyHome(), id: HOME_ID, userId: USER_ID, createdAt: '2026-12-14T15:04:00.000Z', photoUrl: PHOTO,
+    address: EVIDENCE_ADDRESS, price: '335000', baths: '2', sqft: '2080', lotSize: '0.29 acres', yearBuilt: '1993', propertyType: 'house',
+    listingImport, checks: {},
+  };
+}
+function evidencePriorities() {
+  let next = previewPriorities();
+  next = addCriterion(next, { categoryKey: 'features', label: 'First-Floor Primary', kind: 'check' }, 'must');
+  next = addCriterion(next, { categoryKey: 'location', label: 'No HOA', kind: 'check' }, 'important');
+  return next;
+}
+function EvidencePreview({ state }) {
+  const priorities = evidencePriorities();
+  const vocabulary = homeVocabulary(priorities);
+  const [home, setHome] = useState(evidenceHome);
+  const [writes, setWrites] = useState([]);
+  const [basis, setBasis] = useState(null);
+  const readOnly = state === 'realtor';
+  const editor = readOnly ? null : {
+    saveShared: (patch) => setHome((current) => ({ ...current, ...patch })),
+    chooseShared: async (patch, { actions = {}, basis: sent = null } = {}) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      setBasis(sent);
+      if (state === 'moved') {
+        // As saveHomeSharedFields would answer: nothing written, the current address shown.
+        setHome((current) => ({ ...current, address: MOVED_ADDRESS }));
+        const error = new Error('This home now names a different property. Nothing was saved.');
+        error.code = 'FLH_EVIDENCE_BASIS_CHANGED';
+        error.reason = 'property';
+        throw error;
+      }
+      if (state === 'race') {
+        const field = Object.keys(patch)[0];
+        const theirs = field === 'beds' ? '3' : patch[field];
+        setHome((current) => ({ ...current, [field]: theirs, listingImport: recordAttribution(current.listingImport, { [field]: theirs }, { userId: COBUYER_ID, actions: { [field]: 'chose_in_conflict' } }) }));
+        const error = new Error('Someone else changed this detail while you were choosing.');
+        error.code = 'FLH_SHARED_FACT_CHANGED';
+        throw error;
+      }
+      setHome((current) => ({ ...current, ...patch, listingImport: recordAttribution(current.listingImport, patch, { userId: USER_ID, actions }) }));
+      setWrites((items) => [...items, { patch, actions }]);
+    },
+    registerDraft: () => {}, failed: [], settle: async () => true,
+  };
+  const listingAnswers = [...recordListingAnswers(home.listingImport, priorities, home.checks, { address: home.address }), ...recordPresenceAnswers(home, priorities, home.checks)];
+  const match = computeMatch(home, priorities);
+  const answer = (item, next) => {
+    const patch = criterionAnswerPatch(home, item.key, next, priorities.searchType);
+    setHome((current) => ({ ...current, ...(patch.shared || {}), ...(patch.personal || {}) }));
+  };
+  return <main className="hh-root flh-evidence-preview" style={{ padding: 16 }}>
+    <p role="status" data-testid="preview-evidence" data-beds={home.beds ?? ''} data-has-hoa={String(home.hasHoa ?? '')} data-layout={(home.homeLayout || []).join('|')}
+      data-garage-check={String(home.checks?.['exterior:Garage'] ?? '')} data-writes={JSON.stringify(writes)} data-basis={JSON.stringify(basis)} data-address={home.address} data-match={match.pct ?? ''} className="sr-only">Preview state</p>
+    <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} readOnly={readOnly} editor={editor} userId={USER_ID} showHeading />
+    <MatchCriteria home={home} priorities={priorities} match={match} readOnly={readOnly} onAnswer={answer} listingAnswers={listingAnswers} />
+  </main>;
+}
+
 export default function HomeFactsPreview({ view = 'detail', state = 'full', section = 'facts' }) {
   const priorities = previewPriorities();
   if (view === 'add') return <AddHomePreview state={state} priorities={priorities} />;
+  if (view === 'evidence') return <EvidencePreview state={state} />;
   const fixture = HOME_STATES[state] || HOME_STATES.full;
   return <div className="hh-root" style={{ paddingTop: 24 }}>
     <HomeDetail

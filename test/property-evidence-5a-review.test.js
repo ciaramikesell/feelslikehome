@@ -23,7 +23,9 @@ test('Add Home keeps the paste’s Extraction V2 reading with the import, and th
   const modal = read('src/components/HomeModal.jsx');
   const autofill = modal.match(/const runAutofill = \(\) => \{[\s\S]*?\n {2}\};/)[0];
   assert.match(autofill, /const extraction = extractListingEvidence\(pasteText, \{ capturedAt: new Date\(\)\.toISOString\(\), searchType: priorities\.searchType \}\);/);
-  assert.match(autofill, /setImportResult\(combineImportResults\(providerResult, \{ \.\.\.result, [^\n]*source: 'raw-text', extraction \}\)\);/);
+  // 5b review: the text's own result is kept apart (pastedResultRef) and combined with the lookup.
+  assert.match(autofill, /const textResult = \{ \.\.\.result, [^\n]*source: 'raw-text', extraction \};/);
+  assert.match(autofill, /setImportResult\(combineImportResults\(providerResult, textResult\)\);/);
   // The reading survives a later or earlier lookup being combined with it.
   const text = { source: 'raw-text', fields: { beds: '4' }, extraction: reading() };
   assert.equal(combineImportResults(null, text).extraction, text.extraction);

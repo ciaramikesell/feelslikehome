@@ -374,7 +374,7 @@ test('HomeModal: identity is enforced before Find, a lookup answer and a paste c
   const lookup = modal.match(/const lookupAddress = async \(rawAddress, opts = \{\}\) => \{[\s\S]*?\n {2}\};/)[0];
   const at = (needle) => lookup.indexOf(needle);
   assert.ok(at('if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }') > at('if (!stillCurrent()) { dropAnswer(); return; }'));
-  assert.ok(at('if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }') < at('setProviderResult(lookup);'));
+  assert.ok(at('if (boundElsewhere(address, pastedForRef.current)) { dropAnswer(); return; }') < at('keepAfterLookup(address, previousLookup, lookup);'));
   assert.match(modal, /const bindPasted = \(address\) => \{ pastedForRef\.current = address; setPastedFor\(address\); \};/);
   assert.match(modal, /if \(String\(pastedFields\.listingUrl \|\| ''\)\.trim\(\)\) setLinkFor\(\{ url: pastedFields\.listingUrl, address: readFor \}\);/);
   assert.match(modal, /const url = stale\.linkUrl;/);

@@ -186,8 +186,8 @@ test('regression guard: importer failure/retry behavior in HomeModal is untouche
   // Phase 4: one failure path (lookupFailed) for every reason, including the new
   // no-request safeguards; an unknown reason still falls back to "unavailable".
   assert.match(homeModal, /setImportErrorMsg\(LOOKUP_FAILURE_NOTES\[reason\] \|\| LOOKUP_FAILURE_NOTES\.unavailable\)/);
-  assert.match(homeModal, /lookupFailed\(body\.reason\);/);
-  assert.match(homeModal, /lookupFailed\('unavailable'\);/);
+  assert.match(homeModal, /lookupFailed\(body\.reason, address, previousLookup\);/);
+  assert.match(homeModal, /lookupFailed\('unavailable', address, previousLookup\);/);
 });
 
 /* ------------------------------ Part 9: mobile/native compatibility ------------------------------ */

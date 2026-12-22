@@ -78,13 +78,18 @@ export async function importedCoordinatePatch(form, importResult) {
 // holding the value the import wrote was saved from the listing; a used Home
 // Fact still holding its value was confirmed from it. Anything else the buyer
 // saved defaults to "entered" (see recordAttribution).
-export function importAttributionActions(form = {}, applied = {}, usedFacts = {}) {
+// Package 5b: `chosen` holds { field: value } the buyer kept in a conflict
+// between sources (ConflictChoice); still holding that value, it was chosen.
+export function importAttributionActions(form = {}, applied = {}, usedFacts = {}, chosen = {}) {
   const actions = {};
   for (const [field, value] of Object.entries(applied || {})) {
     if (sameValue(form?.[field], value)) actions[field] = ATTRIBUTION_ACTIONS.FILLED_FROM_LISTING;
   }
   for (const item of Object.values(usedFacts || {})) {
     if (item?.field && sameValue(form?.[item.field], item.value)) actions[item.field] = ATTRIBUTION_ACTIONS.CONFIRMED_FROM_LISTING;
+  }
+  for (const [field, value] of Object.entries(chosen || {})) {
+    if (sameValue(form?.[field], value)) actions[field] = ATTRIBUTION_ACTIONS.CHOSE_IN_CONFLICT;
   }
   return actions;
 }

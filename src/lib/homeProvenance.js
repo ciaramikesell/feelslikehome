@@ -24,7 +24,13 @@ export const ATTRIBUTION_LABELS = Object.freeze({
   // or written by a path that doesn't record one. It was typed by someone; who
   // is not known, so no name (not even "you") is claimed.
   manual: 'Entered manually',
+  // Package 5b: a member chose this value where two sources disagreed.
+  choseYou: 'Chosen by you',
+  choseMember: 'Chosen by a member',
 });
+
+// A recorded action that puts a listing's own value in place (spec §6).
+const LISTING_ACTIONS = new Set(['filled_from_listing', 'confirmed_from_listing']);
 
 import { attributionFor } from './propertyEvidence.js';
 
@@ -62,19 +68,29 @@ export function hasImportSnapshot(importSnapshot) {
  *  - Otherwise a person's value names its author only from a recorded action
  *    (attribution) that still matches the current value; with none, it is
  *    "Entered manually", never a guessed name.
- *  - From listing is unchanged in Package 5a. Naming who confirmed a listing
- *    value waits for Package 5b, which records confirmations as their own action.
+ *  - Package 5b: a value a member typed or chose (recorded) is theirs even
+ *    when the listing states the same; listing actions stay From listing.
  */
 export function fieldProvenanceTag({ field, value, initialValue, snapshot, savedSnapshot = snapshot, viewerId = null }) {
   const base = fieldProvenance(value, snapshot, field);
   const record = attributionFor(savedSnapshot, field, value);
-  const author = record ? { tone: 'you', label: record.userId && record.userId === viewerId ? ATTRIBUTION_LABELS.you : ATTRIBUTION_LABELS.member } : null;
+  const mine = !!(record?.userId && record.userId === viewerId);
+  const author = record ? (record.action === 'chose_in_conflict'
+    ? { tone: 'you', label: mine ? ATTRIBUTION_LABELS.choseYou : ATTRIBUTION_LABELS.choseMember }
+    : { tone: 'you', label: mine ? ATTRIBUTION_LABELS.you : ATTRIBUTION_LABELS.member }) : null;
   // No listing snapshot: a home added by hand (its listing_import may hold only
   // recorded authors). It is never shown as imported: no "From listing", no
   // legend. A recorded author is shown; otherwise, as before, nothing is claimed.
   if (!base) return hasImportSnapshot(savedSnapshot) || hasImportSnapshot(snapshot) ? null : author;
   if (base === 'unknown') return { tone: 'unknown', label: PROVENANCE_LABELS.unknown };
-  if (base === 'listing') return { tone: 'listing', label: PROVENANCE_LABELS.listing };
+  // Package 5b (spec §6): "From listing" only when no recorded action says a
+  // member put the value there. A member who typed what the listing states, or
+  // chose it in a conflict, is named; the listing agreeing is said beside it.
+  // With no record (legacy data) it stays From listing, as before.
+  if (base === 'listing') {
+    if (author && sameStored(value, initialValue) && !LISTING_ACTIONS.has(record.action)) return { ...author, note: 'Listing says the same' };
+    return { tone: 'listing', label: PROVENANCE_LABELS.listing };
+  }
   const editedHere = !sameStored(value, initialValue);
   if (editedHere) return { tone: 'you', label: ATTRIBUTION_LABELS.you };
   if (author) return author;

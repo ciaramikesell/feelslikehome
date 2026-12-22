@@ -1,5 +1,6 @@
 import './globals.css';
 import '@/styles/foundation.css';
+import '@/styles/property-evidence.css';
 import { foundationBodyFace, foundationDisplayFace } from './fonts';
 import InstallPrompt from '@/components/InstallPrompt';
 import DeepLinkBridge from '@/components/DeepLinkBridge';

@@ -23,6 +23,7 @@ import { pendingOfferedFacts } from '@/lib/listingTextHomeFacts';
 import { countyRecordContext, formatShortDate, listingContextSummary, listingSnapshotContext, listingSnapshotLines, listingTypeYearNote } from '@/lib/listingContext';
 import Sheet from '@/components/Sheet';
 import { OfferedFactsSheet } from '@/components/FactChecklist';
+import PropertyEvidenceReview from '@/components/PropertyEvidenceReview';
 import { createClient } from '@/lib/supabase/client';
 import { QuietInput, SelectField } from '@/components/FactFields';
 import { NOTE_LIST_FIELDS, noteListHint } from '@/components/NoteListFields';
@@ -407,6 +408,7 @@ export default function HomeFacts({ home, priorities, vocabulary, readOnly = fal
         {/* Phase 6: what the warm Unknown fields mean, said once. */}
         {!isReadOnly && <p className="flh-hf2-legend">Unknown isn’t No. Terracotta outlines mark unanswered priorities. All details are optional.</p>}
         {!isReadOnly && <OfferedFactsEntry home={home} onAdd={save} />}
+        <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={!isReadOnly} onChoose={editor?.chooseShared || null} />
         {factGroups}
       </section>
       <div className="flh-hf-evaluation">
@@ -537,6 +539,7 @@ function CompactProfile({ home, priorities, vocabulary, isReadOnly, editor, user
         {editable && <button type="button" className="flh-hd-edit" onClick={() => openFacts()}>Edit <Pencil size={13} aria-hidden="true" /><span className="sr-only"> Home Facts</span></button>}
       </div>
       {editable && <OfferedFactsEntry home={home} onAdd={save} />}
+      <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={editable} onChoose={editor?.chooseShared || null} />
       {cards.length > 0 && <ul className="flh-hd-cards">
         {cards.map((fact) => <FactCard key={fact.key} icon={fact.icon} label={fact.label} value={fact.value || 'Unknown'} unknown={!fact.value} field={fact.field} onOpen={openFacts} />)}
       </ul>}

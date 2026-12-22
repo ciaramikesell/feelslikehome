@@ -13,7 +13,9 @@ import { deriveSharedFactPriorityAwareness } from '@/lib/sharedFactPriorityAware
 import { hasOutstandingWantToTour } from '@/lib/lifecycle';
 import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 import { RECORD_COLUMNS, recordFromRow } from '@/lib/clientRecords';
-import { ATTRIBUTED_FIELDS, appendCapture, assertEvidenceFits, assertSnapshotIdentity, attributedChanges, mergeListingImport, recordAttribution } from '@/lib/propertyEvidence';
+import { evidenceClaimFields, evidenceSupports } from '@/lib/evidenceConflicts';
+import { sameProperty } from '@/lib/lookupSession';
+import { ATTRIBUTED_FIELDS, ATTRIBUTION_ACTIONS, appendCapture, assertEvidenceFits, assertSnapshotIdentity, attributedChanges, isBlankValue, mergeListingImport, recordAttribution, sameValue } from '@/lib/propertyEvidence';
 
 // Application allowlists for the shared records. Personal legacy columns are
 // intentionally absent so a later column-privilege cutover cannot change the
@@ -714,7 +716,21 @@ export async function saveHomePersonalAndShared(supabase, home, userId, searchId
 // by the row's updated_at (set by the homes_set_updated_at trigger on every
 // update): the UPDATE matches only the version that was read, so a change
 // landing in between makes it match no row, and the read is repeated.
-export async function saveHomeSharedFields(supabase, homeId, patch, { expected = null, userId = null, actions = {} } = {}) {
+// `unchanged` (Package 5b) guards a member's choice between sources or a
+// confirmation: { field: the value they saw when choosing }. If any of those
+// facts changed meanwhile (a co-buyer typed or chose), nothing is written and
+// SharedFactChangedError carries the current values: a choice made on an old
+// view never overwrites a newer one. Compared as stored facts (3 and '3' agree).
+// `basis` (Package 5b review) names the property and the evidence the member
+// chose on: { address, claim } (evidenceSupports). It is checked against the
+// row as read, in the same updated_at-guarded loop: if the home's address now
+// names another property, or this property's stored evidence no longer makes
+// that claim (a co-buyer's view, a newer import), nothing is written and
+// EvidenceBasisChangedError carries the current address and snapshot.
+// An explicit choice or confirmation (chose_in_conflict,
+// confirmed_from_listing) is recorded even when the value it keeps is the one
+// already saved: the member's action is what is recorded.
+export async function saveHomeSharedFields(supabase, homeId, patch, { expected = null, userId = null, actions = {}, unchanged = null, basis = null } = {}) {
   if (!homeId) throw new Error('Cannot autosave a home without an id.');
   const unknown = Object.keys(patch).filter((field) => !SHARED_FIELDS.includes(field));
   if (unknown.length) throw new Error(`Not shared home fields: ${unknown.join(', ')}`);
@@ -727,15 +743,18 @@ export async function saveHomeSharedFields(supabase, homeId, patch, { expected =
   // can never diverge through this path. Without a signed-in author, or for
   // fields that carry no author (notes, photo), nothing extra is read or written.
   const attributed = userId ? Object.keys(patch).filter((field) => ATTRIBUTED_FIELDS.includes(field)) : [];
-  if (!guarded.length && !attributed.length) {
+  const held = unchanged ? Object.keys(unchanged).filter((field) => SHARED_FIELDS.includes(field)) : [];
+  const based = basis && typeof basis === 'object' ? ['address', ...evidenceClaimFields(basis.claim)] : [];
+  if (!guarded.length && !attributed.length && !held.length && !based.length) {
     const { data, error } = await supabase.from('homes').update(row).eq('id', homeId).select('id,updated_at').single();
     if (error) throw error;
     return data;
   }
-  const columns = [...new Set([...guarded, ...attributed].map(sharedColumnFor))];
+  const columns = [...new Set([...guarded, ...attributed, ...held, ...based].map(sharedColumnFor))];
+  const readsSnapshot = attributed.length || based.length;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const { data: current, error: readError } = await supabase.from('homes')
-      .select(['id', 'updated_at', ...(attributed.length ? ['listing_import'] : []), ...columns].join(',')).eq('id', homeId).single();
+      .select(['id', 'updated_at', ...(readsSnapshot ? ['listing_import'] : []), ...columns].join(',')).eq('id', homeId).single();
     if (readError) throw readError;
     const text = (value) => value ?? '';
     const changed = guarded.filter((field) => {
@@ -743,10 +762,24 @@ export async function saveHomeSharedFields(supabase, homeId, patch, { expected =
       return now !== text(expected[field]) && now !== text(row[sharedColumnFor(field)]);
     });
     if (changed.length) throw new SharedNotesConflictError(Object.fromEntries(changed.map((field) => [field, text(current[sharedColumnFor(field)])])));
+    if (held.length) {
+      const now = homeValuesFromColumns(current, held);
+      const moved = held.filter((field) => !sameStoredFact(now[field], unchanged[field]));
+      if (moved.length) throw new SharedFactChangedError(Object.fromEntries(moved.map((field) => [field, now[field] ?? null])));
+    }
+    if (based.length) {
+      const home = rowToHomeWithOwner(current);
+      const reason = !sameProperty(home.address, basis.address) ? 'property' : !evidenceSupports(home, basis.claim) ? 'evidence' : null;
+      if (reason) throw new EvidenceBasisChangedError(reason, { address: home.address, listingImport: home.listingImport });
+    }
     const write = { ...row };
     if (attributed.length) {
       const before = homeValuesFromColumns(current, attributed);
       const changes = attributedChanges(before, Object.fromEntries(attributed.map((field) => [field, patch[field]])));
+      // The member's explicit action is recorded even for the value already saved.
+      for (const field of attributed) {
+        if (EXPLICIT_ACTIONS.has(actions?.[field]) && !isBlankValue(patch[field])) changes[field] = patch[field];
+      }
       const listingImport = recordAttribution(current.listing_import ?? null, changes, { userId, actions });
       if (JSON.stringify(listingImport ?? null) !== JSON.stringify(current.listing_import ?? null)) write.listing_import = assertEvidenceFits(listingImport);
     }
@@ -846,9 +879,36 @@ export async function appendListingEvidence(supabase, homeId, entry) {
   throw new Error(HOME_BUSY_MESSAGE);
 }
 
+const EXPLICIT_ACTIONS = new Set([ATTRIBUTION_ACTIONS.CHOSE_IN_CONFLICT, ATTRIBUTION_ACTIONS.CONFIRMED_FROM_LISTING]);
+
+export const EVIDENCE_BASIS_CHANGED = 'FLH_EVIDENCE_BASIS_CHANGED';
+export class EvidenceBasisChangedError extends Error {
+  constructor(reason, current) {
+    super(reason === 'property'
+      ? 'This home now names a different property. Nothing was saved.'
+      : 'This home’s listing evidence changed while you were choosing. Nothing was saved.');
+    this.code = EVIDENCE_BASIS_CHANGED;
+    this.reason = reason; // 'property' | 'evidence'
+    // { address, listingImport } as saved now, so the view can show them.
+    this.current = current;
+  }
+}
+
 // Shared free text guarded by saveHomeSharedFields' `expected`.
 export const SHARED_NOTE_FIELDS = Object.freeze(['notes', 'pros', 'cons']);
 export const SHARED_NOTES_CONFLICT = 'FLH_SHARED_NOTES_CONFLICT';
+export const SHARED_FACT_CHANGED = 'FLH_SHARED_FACT_CHANGED';
+export class SharedFactChangedError extends Error {
+  constructor(current) {
+    super('Someone else changed this detail while you were choosing.');
+    this.code = SHARED_FACT_CHANGED;
+    // { field: the value saved now }, for each fact that moved underneath.
+    this.current = current;
+  }
+}
+// Booleans stay booleans (false is an answer); blanks and empty lists agree.
+const sameStoredFact = (a, b) => (isBlankValue(a) && isBlankValue(b)) || (!isBlankValue(a) && !isBlankValue(b) && sameValue(a, b));
+
 export class SharedNotesConflictError extends Error {
   constructor(current) {
     super('Someone else changed these notes.');

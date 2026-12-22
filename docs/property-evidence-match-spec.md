@@ -404,6 +404,50 @@ Regression tests: `property-evidence-5a-review.test.js` (5, pure) and `property-
 
 Regression tests: 3 pure tests and 2 tests on real Postgres. All 5 fail against `02416f7`.
 
+### 12.4 Package 5b as built (draft PR)
+
+| Area | What changed |
+|---|---|
+| `src/lib/evidenceConflicts.js` (new, pure) | **Frozen allowlist** per source (`APPLIED_FROM_PROPERTY_RECORD`, `APPLIED_FROM_TEXT`): exactly what `main` filled; text garage spaces stay a Home Facts suggestion, as they were. `applyImportPatch` / `applyPastedFields` / `applyRecordFields`: everything goes through `mergeImportFields` (empty fields only), but a conflictable field (price, beds, baths, sqft, lot, year built, days on market, property type) that the other source states differently **fills from neither**, and an import-filled value nobody changed goes back to Unknown (`cleared`). A person's value is never touched. Lot sizes compare in acres (unit and rounding), so 3% apart is a conflict. `draftConflicts` (Add Home) and `savedConflicts` (saved home, from stored evidence through `evidenceForAddress`) are computed from each source's own statements, so the order the sources arrived in never matters. `sharedFactOffers`: No HOA from listing text (conflict instead when any fee above $0 is stated for this property), and stories → layout from the property record (1 → Ranch / Single Story, 2 → Two Story; never Split Level) |
+| `listingTextHomeFacts.js` `combineImportResults` | No silent pick: each source's own allowlisted statements are kept apart as `sourceFields` (in memory; the snapshot's evidence keeps both captures), and a disputed field is in neither's place in `fields` |
+| `propertyEvidence.js` | `capturesFromImportResult` builds the text and record captures from `sourceFields` when present. A legacy snapshot's two captures (pasted text and property record) no longer share one id; before, the record's items were filed under the text capture (found by the 5b legacy test) |
+| `listingTextAnswers.js` | `recordPresenceAnswers`: garage presence (record lists a garage, no readable spaces or type, offered only to a member whose garage preference is Any) and First-Floor Primary (record lists 1 story, floor Unknown), each a suggestion on that member's own criterion row, never written until they answer. `recordListingAnswers` reads only a record for this home's address |
+| `importSnapshot.js`, `homeProvenance.js` | `importAttributionActions(…, chosen)` records `chose_in_conflict`. Provenance: "Chosen by you / by a member"; a member's typed value the listing agrees with is theirs, "Listing says the same" (§6 "Planned in 5b"); legacy without records stays "From listing" |
+| `supabase/collaboration.js` | `saveHomeSharedFields(…, { unchanged })`: a choice or confirmation names the values the member saw. If any changed meanwhile, nothing is written and `SharedFactChangedError` carries the current values (same `updated_at`-guarded read-check-write loop) |
+| `HomeModal.jsx` | `runAutofill`, the lookup and Remove carried values go through the helpers above. A Foundation `ConflictChoice` per disagreement, with `EvidenceBadge` source and date and nothing preselected, in the found card above Save and in Key details. Keep → the field, recorded as `chose_in_conflict`; Decide later → stays Unknown (or the buyer's own value) |
+| `PropertyEvidenceReview.jsx` (new), `HomeFacts.jsx`, `HomeOverlay.jsx` | Home Facts shows this home's disagreements (`ConflictChoice`), the No HOA / HOA-fee disagreement, and offered facts (`ConfirmCard`, source, date, quote). Yes writes through `editor.chooseShared` (immediate, recorded action, `unchanged` guard); No and Not sure write nothing (hidden for the visit; remembering is 5c). Read-only viewers (a realtor) see every item without controls. Match Criteria's record hint carries its capture date |
+| `foundation/Foundation.jsx` | `ConflictChoice` takes an optional `lead`; `ListingSaysNote` an optional `note` (defaults unchanged) |
+
+**Tests:** `property-evidence-5b.test.js` (17, pure: allowlist golden against `main`'s merge over text and RentCast fixtures, both orders, kept values, lot units, Keep / Decide later, stored conflicts with sources and dates, identity, legacy, No HOA, layout, garage presence, First-Floor Primary, I-1, provenance, wiring). `property-evidence-5b-db.test.js` (9, real Postgres): the Add Home save journey, Decide later then a co-buyer's choice and a refused stale choice, two members choosing at once (exactly one lands), shared confirmations in both scorers for both members, the HOA disagreement settled both ways, AC-P4 garage presence in JS and SQL with the co-buyer unchanged, a legacy snapshot confirmed without rewriting, the address changed to another property, and an outsider refused. Browser QA: `scripts/visual/property-evidence-5b.mjs` (fixtures, no RentCast request) at 390 px and 1440 px; screenshots in `docs/property-evidence-screenshots/5b/`.
+
+**Known limits, left for later packages:** a "No" or "Not sure" is not remembered across visits (5c, device-local); ordering by tier and impact is 5c. Snapshots saved by 5a that hold a text value the record silently overrode now show that disagreement on Home Facts as "kept".
+
+**Independent review corrections (5b):**
+1. *Property identity at confirmation time.* Every choice or confirmation on Home Facts sends its `basis`: the address the member's view showed, and the claim it rests on (`{ type: 'conflict', field, value }`, `{ type: 'offer', id }` or `{ type: 'hoa', key }`). `saveHomeSharedFields` checks it against the row as read, inside the same `updated_at`-guarded loop. If the home's address now names another property (`sameProperty`), or this property's stored evidence no longer makes that claim (`evidenceSupports`), nothing is written. It throws `EvidenceBasisChangedError` (`FLH_EVIDENCE_BASIS_CHANGED`, reason `property` or `evidence`), and the view is refreshed. This closes the gap where a co-buyer's stale view could confirm the old property's evidence on a new one.
+2. *Pasted evidence survives every lookup.* Add Home keeps the pasted text's own import result apart (`pastedResultRef`) and never reads it back out of a combined result. `importAfterLookup` decides what stands after a lookup. A found answer is shown beside the text. An answer that finds nothing or fails keeps the text, plus the earlier answer when it was for the same property. So the text's evidence and every open disagreement are still shown and saved, and a repeat lookup never fills a disputed field. Another property's answer is never kept.
+3. *Explicit choices are always recorded.* `chose_in_conflict` and `confirmed_from_listing` are recorded even when the value kept is the one already saved, so the conflict reads "chosen" and names who chose. A plain save of an unchanged value still records nothing.
+4. *HOA disagreement neutral in Match.* When this property's listing text states No HOA and the record states a fee above $0, the fee fills nothing. A fee the import filled earlier goes back to Unknown, and the snapshot's `fields` carries neither side. Match reads HOA as Unknown in both scorers until a member chooses on Home Facts. Keeping the HOA writes the held-back fee with `hasHoa: true`; keeping No HOA clears it. A fee a person typed, an HOA status already confirmed (Yes), and a fee-only import (no No HOA statement) behave exactly as before. A cleared field goes back to a new home's own empty value (`null` for the fee and property type).
+
+Tests: `property-evidence-5b-review.test.js` (10, pure) and `property-evidence-5b-review-db.test.js` (7, real Postgres). The DB tests cover:
+- a stale view refused after a co-buyer moved the home to another property
+- the same property written differently, still accepted
+- changed evidence refused
+- an address change racing a confirmation
+- failed and empty repeat lookups saved through Add Home
+- a same-value choice recorded, and a stale one refused
+- fee-only, typed-fee and late No HOA imports, in both scorers
+
+**Re-review corrections (5b):**
+- *Saved suggestions read this property's own evidence.* `savedListingAnswers` (pasted features, e.g. "Fireplace: Yes") and `recordListingAnswers` (county-record fireplace and pool) now read through `evidenceForAddress`, with the home's current address. HomeOverlay passes that address.
+  - A pasted feature is suggested only when a capture for this address holds the same concept with the same quote.
+  - Each record fact is read on its own, from a property-record capture for this address. One property's fireplace is never read beside another property's pool.
+  - Historical captures are kept. A legacy snapshot is read through its own legacy captures, including after it has gained only attribution, so same-property suggestions are unchanged.
+- *HOA card wording.* When a fee above $0 is saved on the home (typed, or kept), the HOA disagreement says that Match counts No HOA as not met until someone chooses. Only a held-back fee is described as Unknown.
+
+Browser QA adds a `moved` journey: a co-buyer moved the home to another property before this member's Yes landed. The write carried its basis and was refused (screenshot `7-choice-refused-property-changed-*`).
+
+Not in 5b: ordering and dismissals (5c), RentCast changes (5d), Packages 6 and 7. No migration, scorer, route, RentCast request, flag or native change.
+
 Not in 5a: conflicts and confirm-only UI (5b), ordering and dismissals (5c), RentCast changes (5d). No Match, scorer, route, RentCast, SQL, flag or native change.
 
 **Effort:** 3–4 days for 5a–5c and 2–3 days for 5d, per delivery-sequence. These are estimates.
@@ -423,10 +467,10 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [x] **AC-E6 ✅:** every legacy snapshot fixture gives the same provenance as `main` unless attribution exists. A legacy snapshot is never lost or rewritten by an edit, and a newer import keeps its evidence *(5a DB test "a legacy snapshot is never lost…")*.
 
 **Applied basics and confirm-only (point 7)**
-- [ ] **AC-A1:** allowlisted basics fill empty fields exactly as on `main`, checked by a golden test over the existing import fixtures. The only differences are the two tightenings in §3.2.
-- [ ] **AC-A2:** a disagreement on a filled field keeps the value and shows both. On an empty field it stays Unknown **whatever the sources' strengths** (revision 3).
-- [ ] **AC-A4:** no automatic path overwrites a value that carries a member's attribution record; disagreeing evidence is shown beside it.
-- [ ] **AC-A3:** no non-allowlisted item changes any member's Match without a buyer action, and `EXTRACTED_FACTS_AUTO_APPLY === false` *(the constant is pinned in 5a; the rest lands in 5b)*.
+- [x] **AC-A1 ✅ (5b):** allowlisted basics fill empty fields exactly as on `main`, checked by a golden test over the existing import fixtures. The only differences are the two tightenings in §3.2.
+- [x] **AC-A2 ✅ (5b):** a disagreement on a filled field keeps the value and shows both. On an empty field it stays Unknown **whatever the sources' strengths** (revision 3).
+- [x] **AC-A4 ✅ (5b):** no automatic path overwrites a value that carries a member's attribution record; disagreeing evidence is shown beside it.
+- [x] **AC-A3 ✅ (5b):** no non-allowlisted item changes any member's Match without a buyer action, and `EXTRACTED_FACTS_AUTO_APPLY === false` *(the constant is pinned in 5a; the rest lands in 5b)*.
 
 **RentCast (§R7)**
 - [ ] **AC-R1:** a decision-table test gives: a single URL before the import action = 0, and = 2 once the import action naming its address is pressed (F-5); rich text with address, price and status within 7 days = 0–1 (property record only when a relevant field is missing); low-confidence or conflicting address = 0.
@@ -444,7 +488,7 @@ Criteria marked ✅ are met by 5a and named by test; the rest are kept unchanged
 - [ ] **AC-P1:** a dismissal is written only to device-local storage under the member's and home's key, and to nothing on the server (static test). Another account on the same device, a co-buyer and a realtor cannot see it. Neither scorer reads it, and it never carries to another home's draft.
 - [x] **AC-P2 ✅ (names deferred, §6):** attribution is written in the same update as the field. An author shows only when the attributed value equals the current value; otherwise none is named. A matching captured value never produces an author *(5a tests "attribution follows recorded writes only…", "the Edit Home tag names an author only from a recorded action")*.
 - [ ] **AC-P3 (I-1, I-2, I-4):** the Unknown property test passes; a two-member test shows independence in both JS and SQL; existing Match tests pass unedited.
-- [ ] **AC-P4:** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
+- [x] **AC-P4 ✅ (5b, `property-evidence-5b-db.test.js`):** garage presence confirmed by A gives the same JS and SQL result for A and leaves B unchanged.
 
 **Release hygiene**
 - [ ] **AC-H1:** `npm test` passes. On `main` at `4ea4394`: 2182 tests, 1795 pass, 0 fail, 387 skipped without Postgres. With 5a after the second review: 2218 tests, 1817 pass, 0 fail, 401 skipped; with Postgres 2194 pass, 0 fail, 24 skipped (PostgREST-only). The DB-backed suite passes with Postgres, and `next build` passes.
