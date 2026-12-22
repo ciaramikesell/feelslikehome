@@ -14,7 +14,14 @@ import { applyHomeFilters, filterableCriteria, normalizeHomeFilters } from '../s
 import { isCompletenessEligible } from '../src/lib/matchReveal.js';
 import { isVisitObservable } from '../src/lib/tourPreparation.js';
 import { commuteCacheKey, createCommuteScheduler, homeIsRoutable } from '../src/lib/commuteScheduler.js';
-import { computeCommute, parseCommuteRequest } from '../src/lib/commuteRouting.js';
+import { computeCommute as computeCommuteRaw, parseCommuteRequest } from '../src/lib/commuteRouting.js';
+
+// What the browser receives: the route answers with NextResponse.json, so the
+// server's prototype-free dictionaries are compared as plain JSON here.
+async function computeCommute(body, deps) {
+  const out = await computeCommuteRaw(body, deps);
+  return { ...out, body: JSON.parse(JSON.stringify(out.body)) };
+}
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const ok = (minutes) => ({ status: 'ok', minutes });
@@ -463,9 +470,11 @@ test('route: provider failures stay Unknown (invalid, ambiguous, unavailable, no
 });
 
 test('route: older pages sending { homeIds, destinationIds } keep working', () => {
-  const parsed = parseCommuteRequest({ homeIds: ['h1', 'h1', 3], destinationIds: ['legacy-1'] });
+  const parsed = parseCommuteRequest({ homeIds: ['h1', 'h1'], destinationIds: ['legacy-1'] });
   assert.equal(parsed.scope, null);
   assert.deepEqual(parsed.groups.map((g) => [g.homeIds, g.destinationIds]), [[['h1'], ['legacy-1']]]);
+  // A malformed id is rejected rather than quietly filtered (re-review of 767d919).
+  assert.deepEqual(parseCommuteRequest({ homeIds: ['h1', 3], destinationIds: ['legacy-1'] }), { error: 'invalid_request' });
 });
 
 /* ---------------------------------- privacy ---------------------------------- */
@@ -616,9 +625,108 @@ test('review 3: provider, database and route errors never put an address, label,
   // The route's own catch uses the same sanitizer.
   const { safeLogFields } = await import('../src/lib/commuteRouting.js');
   const fields = safeLogFields(Object.assign(new Error(echo), { code: echo, status: echo }));
-  assert.deepEqual(fields, { errorName: 'Error', code: null, httpStatus: null });
+  assert.deepEqual(fields, { errorName: 'Error', code: 'OTHER', httpStatus: null }); // unrecognised: generic fallback
   assert.deepEqual(safeLogFields({ name: 'PostgrestError', code: 'PGRST116', message: echo }), { errorName: 'PostgrestError', code: 'PGRST116', httpStatus: null });
   const route = read('src/app/api/commute/route.js');
   assert.match(route, /console\.error\('Commute route failed', safeLogFields\(error\)\);/);
   assert.doesNotMatch(read('src/lib/commuteRouting.js'), /message: (body|error|errorBody)\??\./);
+});
+
+/* ------------------------- re-review fixes (PR #231 at 767d919) ------------------------- */
+
+const routeDeps = async (extra = {}) => ({ supabase: fakeSupabase(await tablesFor()), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: provider().fetchImpl, log: silent().log, privateCache: new Map(), includePrivate: true, ...extra });
+const LEGACY_PLACE = { id: 'legacy-1', address: '1 Main St, Columbus, OH 43215' };
+
+test('re-review 1: a crafted overflow request cannot modify Object.prototype', async () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({ id: `m${i + 1}`, address: `${i + 1} Maple St` }));
+  const crafted = [
+    // past the 25-home limit, so the old deferred path wrote results['__proto__'][…]
+    { scope: `${USER}:${SEARCH}`, groups: [{ homes: [...many, { id: '__proto__', address: 'x' }], destinations: [{ id: 'polluted', address: 'x' }, LEGACY_PLACE] }] },
+    // the same through JSON, where "__proto__" is an own property
+    JSON.parse(`{"scope":"${USER}:${SEARCH}","groups":[{"homes":${JSON.stringify(many)},"destinations":[{"id":"legacy-1","address":"x"}]},{"homes":[{"id":"__proto__","address":"x"}],"destinations":[{"id":"polluted","address":"x"}]}]}`),
+    // nested dictionary: a place id that is a prototype key
+    { scope: `${USER}:${SEARCH}`, groups: [{ homes: [{ id: 'h1', address: 'x' }], destinations: [LEGACY_PLACE, { id: '__proto__', address: 'x' }] }] },
+    { scope: `${USER}:${SEARCH}`, groups: [{ homes: [{ id: 'constructor', address: 'x' }], destinations: [LEGACY_PLACE] }] },
+  ];
+  try {
+    for (const body of crafted) {
+      const d = await routeDeps();
+      const out = await computeCommuteRaw(body, d);
+      assert.equal(({}).polluted, undefined);
+      assert.equal(Object.prototype.polluted, undefined);
+      assert.equal(out.status, 400);
+      assert.deepEqual(out.body, { error: 'invalid_request' });
+      assert.deepEqual(d.supabase.queries, []); // rejected before anything is read
+    }
+  } finally {
+    delete Object.prototype.polluted;
+  }
+  // A valid answer is built only from prototype-free dictionaries, nested too.
+  const out = await computeCommuteRaw(request([LEGACY_PLACE]), await routeDeps());
+  assert.equal(Object.getPrototypeOf(out.body.results), null);
+  assert.equal(Object.getPrototypeOf(out.body.results.h1), null);
+  assert.equal(Object.getPrototypeOf(out.body.coordinates.homes), null);
+  // Points sent back are kept only for valid ids, without a prototype.
+  const parsed = parseCommuteRequest(JSON.parse('{"groups":[],"points":{"__proto__":{"latitude":1},"pd_0123456789abcdef":{"latitude":2}}}'));
+  assert.equal(Object.getPrototypeOf(parsed.points), null);
+  assert.deepEqual(Object.keys(parsed.points), ['pd_0123456789abcdef']);
+});
+
+test('re-review 2: a ninth group is deferred, never dropped; past the hard bounds the request is rejected whole', async () => {
+  const tables = await tablesFor();
+  tables.homes = await Promise.all(Array.from({ length: 9 }, (_, i) => resolvedHome(`g${i + 1}`, `${i + 1} Oak St, Columbus, OH 43206`)));
+  const p = provider();
+  const groups = tables.homes.map((h) => ({ homes: [{ id: h.id, address: h.address }], destinations: [LEGACY_PLACE] }));
+  const out = await computeCommute({ scope: `${USER}:${SEARCH}`, groups }, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, includePrivate: true });
+  for (let i = 1; i <= 8; i += 1) assert.deepEqual(out.body.results[`g${i}`]['legacy-1'], ok(10));
+  assert.deepEqual(out.body.results.g9['legacy-1'], { minutes: null, status: 'deferred' });
+  assert.equal(p.calls.routes.length, 8); // the deferred group costs nothing now
+  // A pair that is both in an accepted group and in an overflow group is routed.
+  const twice = await computeCommute({ scope: `${USER}:${SEARCH}`, groups: [...groups.slice(0, 8), groups[0]] }, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: provider().fetchImpl, log: silent().log });
+  assert.deepEqual(twice.body.results.g1['legacy-1'], ok(10));
+  // Hard bounds: more than 64 groups, or more than 200 ids in a group.
+  for (const body of [
+    { groups: Array.from({ length: 65 }, () => groups[0]) },
+    { groups: [{ homes: Array.from({ length: 201 }, (_, i) => ({ id: `x${i}`, address: 'x' })), destinations: [LEGACY_PLACE] }] },
+    { groups: [{ homes: [{ id: 'h1', address: 'x' }], destinations: Array.from({ length: 201 }, (_, i) => ({ id: `d${i}`, address: 'x' })) }] },
+  ]) {
+    const d = await routeDeps();
+    const rejected = await computeCommute({ scope: `${USER}:${SEARCH}`, ...body }, d);
+    assert.equal(rejected.status, 413);
+    assert.deepEqual(rejected.body, { error: 'request_too_large' });
+    assert.deepEqual(d.supabase.queries, []);
+  }
+});
+
+test('re-review 3: log fields come only from explicit allowlists, with generic fallbacks', async () => {
+  const { safeLogFields } = await import('../src/lib/commuteRouting.js');
+  // Private-looking values that a pattern would have let through.
+  assert.deepEqual(safeLogFields({ name: 'MapleStreet42', status: 'MAPLE_ST_42_COLUMBUS' }), { errorName: 'Error', code: 'OTHER', httpStatus: null });
+  assert.deepEqual(safeLogFields({ name: 'PostgrestError', code: 'HOME1' }), { errorName: 'PostgrestError', code: 'OTHER', httpStatus: null });
+  assert.deepEqual(safeLogFields({ error: { status: 'PERMISSION_DENIED' } }), { errorName: 'Error', code: 'PERMISSION_DENIED', httpStatus: null });
+  assert.deepEqual(safeLogFields({ code: '42501' }), { errorName: 'Error', code: '42501', httpStatus: null });
+  assert.deepEqual(safeLogFields({ httpStatus: 99999 }), { errorName: 'Error', code: null, httpStatus: null });
+  // Provider route rows: unrecognised conditions and status codes are not logged as given.
+  const { log, lines } = silent();
+  const p = provider({ routes: () => [
+    { originIndex: 0, destinationIndex: 0, condition: 'MAPLE_ST_42', status: { code: 'MAPLE_ST_42' }, duration: '600s' },
+    { originIndex: 0, destinationIndex: 1, condition: 'ROUTE_NOT_FOUND', status: { code: 5 } },
+  ] });
+  const tables = await tablesFor();
+  const out = await computeCommute(request([LEGACY_PLACE, { id: workId, address: V9[0].address }]), { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log, privateCache: new Map(), includePrivate: true });
+  assert.equal(out.body.results.h1['legacy-1'].status, 'unavailable'); // an unknown condition stays Unknown
+  assert.equal(out.body.results.h1[workId].status, 'no_route');
+  const summary = lines.find(([message]) => message === 'Google Routes response received')[1];
+  assert.deepEqual({ ...summary.conditions }, { OTHER: 1, ROUTE_NOT_FOUND: 1 });
+  assert.deepEqual({ ...summary.statusCodes }, { OTHER: 1, 5: 1 });
+  assert.ok(!JSON.stringify(lines).includes('MAPLE'));
+  // A provider error body with an unlisted status is logged as the fallback.
+  const failing = silent();
+  const bad = provider({ geocode: () => ({ status: 'MAPLE_ST_42', error_message: 'MAPLE' }) });
+  tables.homes.push({ id: 'fresh', search_id: SEARCH, address: '8 Elm St, Columbus, OH 43206', coordinate_status: 'unresolved' });
+  await computeCommute(request([LEGACY_PLACE], [{ id: 'fresh', address: '8 Elm St, Columbus, OH 43206' }]), { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: bad.fetchImpl, log: failing.log });
+  assert.ok(JSON.stringify(failing.lines).includes('"code":"OTHER"'));
+  assert.ok(!JSON.stringify(failing.lines).includes('MAPLE'));
+  // No pattern-based checks remain in the log sanitizer.
+  assert.doesNotMatch(read('src/lib/commuteRouting.js'), /SAFE_(CODE|NAME|DB_CODE)/);
 });

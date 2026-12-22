@@ -92,8 +92,20 @@ The browser half is `src/lib/commuteScheduler.js`. The server half is
     every pair past it. It never drops a pair silently.
   - The browser asks again for a deferred pair, up to 3 times. After that the
     pair shows as Unknown.
+  - Groups past the eighth are deferred too, pair by pair.
+  - Hard safety bounds are 64 groups and 200 ids in a group. A request
+    beyond them is rejected whole with a 413, before anything is read.
+- **Identifiers are validated.** Every home and place id must be a plain id:
+  letters, digits, `_` and `-`, at most 64 characters, starting with a letter
+  or digit, and never a prototype key such as `__proto__` or `constructor`.
+  A request with any other id is rejected whole with a 400. Every dictionary
+  keyed by a request value, nested ones included, has no prototype.
 - **Failures** are cached as unavailable for the session.
-- **Logs** contain counts and allow-listed codes only (`safeLogFields`).
+- **Logs** contain counts and values from explicit, enumerated allowlists
+  only (`safeLogFields`, `routeRowSummary`). The allowlists cover error names,
+  Google Geocoding and google.rpc statuses, a short list of Postgres and
+  PostgREST codes, Routes conditions and rpc codes 0-16.
+  - Any other value is logged as `OTHER`, or as `Error` for an error name.
   - A provider, database or route error message is never logged, because it
     can echo an address, coordinate or key.
   - Logs never contain an address, label, coordinate, limit or API key.

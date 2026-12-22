@@ -224,7 +224,8 @@ test('commute response coordinates bridge server geocoding to Home Detail withou
   // cache to commuteScheduler.js; the bridge is the same.
   const observer = read('src/lib/commuteScheduler.js');
   const commuteRoute = read('src/lib/commuteRouting.js');
-  assert.match(commuteRoute, /const coordinates = \{ homes: \{\}, destinations: \{\} \};/);
+  // Package 6 re-review: response dictionaries have no prototype (dict()).
+  assert.match(commuteRoute, /const coordinates = \{ homes: dict\(\), destinations: dict\(\) \};/);
   assert.match(commuteRoute, /coordinates\.homes\[id\] = \{ latitude: location\.latitude, longitude: location\.longitude \}/);
   assert.match(observer, /homeCoordinates: coordinates\.homes\?\.\[home\.id\] \|\| null/);
   assert.match(observer, /const destinationCoordinates = coordinates\.destinations\?\.\[destination\.id\] \|\| data\.privatePoints\?\.\[destination\.id\] \|\| null;/);

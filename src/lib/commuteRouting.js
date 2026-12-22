@@ -37,9 +37,18 @@ export const ROUTES_URL = 'https://routes.googleapis.com/distanceMatrix/v2:compu
 export const GEOCODING_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 export const MAX_IDS = COMMUTE_REQUEST_LIMITS.homes;
 export const MAX_GROUPS = COMMUTE_REQUEST_LIMITS.groups;
-// A sanity bound on what is read from one request at all (our client sends at
-// most MAX_IDS of each); pairs past MAX_IDS are deferred, not dropped.
-const MAX_PARSED = 200;
+// Hard safety bounds on one request. Within them, anything past the routing
+// limits above (homes, places, groups) is answered 'deferred', never dropped.
+// A request beyond them, or with an identifier that is not a plain id, is
+// rejected whole (nothing is read or requested); our client never sends one.
+export const HARD_LIMITS = Object.freeze({ groups: 64, idsPerGroup: 200 });
+// Home and legacy place ids are UUIDs; private ids are pd_ + 16 hex; test
+// fixtures use short slugs. Never a prototype key.
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'hasOwnProperty', 'toString', 'valueOf']);
+export const isCommuteId = (id) => typeof id === 'string' && ID_PATTERN.test(id) && !RESERVED_KEYS.has(id);
+// Every dictionary keyed by a request value has no prototype.
+const dict = () => Object.create(null);
 const SETTLED_BAD = new Set(['invalid', 'ambiguous']);
 
 function durationSeconds(value) {
@@ -47,19 +56,34 @@ function durationSeconds(value) {
   return match ? Number(match[1]) : null;
 }
 
-// Only enumerated codes ever reach a log line. Provider and database messages
-// can echo the request (an address, a coordinate, a key), so they are dropped.
-const SAFE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const SAFE_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-const SAFE_DB_CODE = /^[0-9A-Z]{5}$|^PGRST[0-9]{3}$/;
+// Only enumerated values ever reach a log line. Provider and database
+// messages, and any value not listed here, can echo the request (an address,
+// a coordinate, a key), so they are replaced with a generic fallback.
+const LOG_ERROR_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'AbortError', 'TimeoutError', 'FetchError', 'PostgrestError']);
+const LOG_PROVIDER_CODES = new Set([
+  // Geocoding API statuses
+  'OK', 'ZERO_RESULTS', 'OVER_DAILY_LIMIT', 'OVER_QUERY_LIMIT', 'REQUEST_DENIED', 'INVALID_REQUEST', 'UNKNOWN_ERROR',
+  // google.rpc statuses (Routes API)
+  'CANCELLED', 'UNKNOWN', 'INVALID_ARGUMENT', 'DEADLINE_EXCEEDED', 'NOT_FOUND', 'ALREADY_EXISTS', 'PERMISSION_DENIED',
+  'RESOURCE_EXHAUSTED', 'FAILED_PRECONDITION', 'ABORTED', 'OUT_OF_RANGE', 'UNIMPLEMENTED', 'INTERNAL', 'UNAVAILABLE',
+  'DATA_LOSS', 'UNAUTHENTICATED',
+]);
+const LOG_DB_CODES = new Set(['42501', '42P01', '42703', '23505', '23503', '23514', '22P02', '57014', '08006', 'PGRST116', 'PGRST301']);
+const LOG_ROUTE_CONDITIONS = new Set(['ROUTE_EXISTS', 'ROUTE_NOT_FOUND', 'ROUTE_MATRIX_ELEMENT_CONDITION_UNSPECIFIED']);
+export const LOG_FALLBACK = 'OTHER';
+
 export function safeLogFields(error) {
   const providerCode = error?.error?.status ?? error?.status;
   const dbCode = error?.code;
+  let code = null;
+  if (LOG_PROVIDER_CODES.has(providerCode)) code = providerCode;
+  else if (LOG_DB_CODES.has(dbCode)) code = dbCode;
+  else if (providerCode != null || dbCode != null) code = LOG_FALLBACK;
+  const status = error?.httpStatus;
   return {
-    errorName: typeof error?.name === 'string' && SAFE_NAME.test(error.name) ? error.name : 'Error',
-    code: typeof providerCode === 'string' && SAFE_CODE.test(providerCode) ? providerCode
-      : typeof dbCode === 'string' && SAFE_DB_CODE.test(dbCode) ? dbCode : null,
-    httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+    errorName: LOG_ERROR_NAMES.has(error?.name) ? error.name : 'Error',
+    code,
+    httpStatus: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
   };
 }
 
@@ -75,14 +99,17 @@ function statusCounts(locations) {
   }, {});
 }
 
+// Counts by enumerated condition and google.rpc code (0-16) only.
 function routeRowSummary(rows) {
   return rows.reduce((summary, row) => {
-    const condition = row?.condition || 'CONDITION_UNSPECIFIED';
-    const status = row?.status?.code == null ? 'none' : String(row.status.code);
+    const raw = row?.condition;
+    const condition = raw == null ? 'CONDITION_UNSPECIFIED' : LOG_ROUTE_CONDITIONS.has(raw) ? raw : LOG_FALLBACK;
+    const code = row?.status?.code;
+    const status = code == null ? 'none' : Number.isInteger(code) && code >= 0 && code <= 16 ? String(code) : LOG_FALLBACK;
     summary.conditions[condition] = (summary.conditions[condition] || 0) + 1;
     summary.statusCodes[status] = (summary.statusCodes[status] || 0) + 1;
     return summary;
-  }, { conditions: {}, statusCodes: {} });
+  }, { conditions: dict(), statusCodes: dict() });
 }
 
 async function geocode(address, apiKey, fetchImpl, log) {
@@ -181,27 +208,48 @@ async function resolvePrivate(destination, ctx) {
 // address fingerprint. Lost on restart, never persisted, never shared.
 const sharedPrivateCache = new Map();
 
-const idsOf = (list) => [...new Set((Array.isArray(list) ? list : []).map((entry) => (typeof entry === 'string' ? entry : entry?.id)).filter((id) => typeof id === 'string'))];
-const addressesOf = (list) => new Map((Array.isArray(list) ? list : []).filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.address === 'string').map((entry) => [entry.id, entry.address]));
+const entriesOf = (list) => (Array.isArray(list) ? list : []);
+const rawIdOf = (entry) => (typeof entry === 'string' ? entry : entry?.id);
 
 // The request's groups. The current client sends
 //   { scope, groups: [{ homes: [{ id, address }], destinations: [{ id, address }] }], points }
 // and an older open page may still send { homeIds, destinationIds } (one group).
+// Returns { error } for a request beyond HARD_LIMITS or with an invalid id.
+// Groups past MAX_GROUPS are kept as overflowGroups: their pairs are deferred.
 export function parseCommuteRequest(body) {
-  const raw = Array.isArray(body?.groups) ? body.groups.slice(0, MAX_GROUPS)
+  const raw = Array.isArray(body?.groups) ? body.groups
     : [{ homes: body?.homeIds, destinations: body?.destinationIds }];
-  const groups = raw.map((group) => ({
-    homeIds: idsOf(group?.homes).slice(0, MAX_PARSED),
-    destinationIds: idsOf(group?.destinations).slice(0, MAX_PARSED),
-    homeAddresses: addressesOf(group?.homes),
-    destinationAddresses: addressesOf(group?.destinations),
-  })).filter((group) => group.homeIds.length && group.destinationIds.length);
-  const points = body?.points && typeof body.points === 'object' && !Array.isArray(body.points) ? body.points : {};
-  return { scope: typeof body?.scope === 'string' ? body.scope : null, groups, points };
+  if (raw.length > HARD_LIMITS.groups) return { error: 'request_too_large' };
+  const parsed = [];
+  for (const group of raw) {
+    const homesIn = entriesOf(group?.homes);
+    const destinationsIn = entriesOf(group?.destinations);
+    if (homesIn.length > HARD_LIMITS.idsPerGroup || destinationsIn.length > HARD_LIMITS.idsPerGroup) return { error: 'request_too_large' };
+    if (![...homesIn, ...destinationsIn].every((entry) => isCommuteId(rawIdOf(entry)))) return { error: 'invalid_request' };
+    const addresses = (list) => new Map(list.filter((entry) => typeof entry === 'object' && typeof entry.address === 'string').map((entry) => [entry.id, entry.address]));
+    parsed.push({
+      homeIds: [...new Set(homesIn.map(rawIdOf))],
+      destinationIds: [...new Set(destinationsIn.map(rawIdOf))],
+      homeAddresses: addresses(homesIn),
+      destinationAddresses: addresses(destinationsIn),
+    });
+  }
+  const nonEmpty = parsed.filter((group) => group.homeIds.length && group.destinationIds.length);
+  // Only points for valid ids are kept, in a dictionary with no prototype.
+  const points = dict();
+  if (body?.points && typeof body.points === 'object' && !Array.isArray(body.points)) {
+    Object.keys(body.points).filter(isCommuteId).forEach((id) => { points[id] = body.points[id]; });
+  }
+  return {
+    scope: typeof body?.scope === 'string' ? body.scope : null,
+    groups: nonEmpty.slice(0, MAX_GROUPS),
+    overflowGroups: nonEmpty.slice(MAX_GROUPS),
+    points,
+  };
 }
 
 function setResult(results, homeId, destinationId, value) {
-  if (!results[homeId]) results[homeId] = {};
+  if (!Object.hasOwn(results, homeId)) results[homeId] = dict();
   results[homeId][destinationId] = value;
 }
 
@@ -211,10 +259,15 @@ function setResult(results, homeId, destinationId, value) {
  */
 export async function computeCommute(body, deps) {
   const { supabase, user, search, env = {}, fetchImpl, log = console, privateCache = sharedPrivateCache, includePrivate = false } = deps;
-  const { scope, groups, points } = parseCommuteRequest(body);
-  if (!groups.length) return { status: 200, body: { results: {} } };
+  const parsed = parseCommuteRequest(body);
+  if (parsed.error) {
+    log.error('Commute request rejected', { reason: parsed.error === 'request_too_large' ? 'request_too_large' : 'invalid_request' });
+    return { status: parsed.error === 'request_too_large' ? 413 : 400, body: { error: parsed.error } };
+  }
+  const { scope, groups, overflowGroups, points } = parsed;
+  if (!groups.length) return { status: 200, body: { results: dict() } };
   // A page left open from another account or search: answer nothing at all.
-  if (scope !== null && scope !== `${user.id}:${search?.id || ''}`) return { status: 200, body: { results: {}, stale: true } };
+  if (scope !== null && scope !== `${user.id}:${search?.id || ''}`) return { status: 200, body: { results: dict(), stale: true } };
 
   // Within the request limits, in the order asked. Private ids are honoured
   // only while confirmed destinations are released.
@@ -225,11 +278,18 @@ export async function computeCommute(body, deps) {
   const acceptedDestinations = new Set(allDestinationIds.slice(0, COMMUTE_REQUEST_LIMITS.destinations));
   const privateIds = [...acceptedDestinations].filter(isPrivateDestinationId);
   const legacyIds = [...acceptedDestinations].filter((id) => !isPrivateDestinationId(id));
+  // Every pair past a routing limit (a home, a place or a whole group) is
+  // answered 'deferred'; a pair also routed in an accepted group is then
+  // overwritten with its real result below.
   const deferredResults = () => {
-    const deferred = {};
+    const deferred = dict();
+    const visible = (id) => includePrivate || !isPrivateDestinationId(id);
     groups.forEach((group) => group.homeIds.forEach((homeId) => group.destinationIds.forEach((destinationId) => {
-      if (!allDestinationIds.includes(destinationId)) return;
+      if (!visible(destinationId)) return;
       if (!acceptedHomes.has(homeId) || !acceptedDestinations.has(destinationId)) setResult(deferred, homeId, destinationId, { minutes: null, status: 'deferred' });
+    })));
+    overflowGroups.forEach((group) => group.homeIds.forEach((homeId) => group.destinationIds.forEach((destinationId) => {
+      if (visible(destinationId)) setResult(deferred, homeId, destinationId, { minutes: null, status: 'deferred' });
     })));
     return deferred;
   };
@@ -327,8 +387,8 @@ export async function computeCommute(body, deps) {
   }));
   log.info('Commute coordinates resolved', { homes: statusCounts([...homeLocations.values()]), destinations: statusCounts([...destinationLocations.values()]) });
 
-  const coordinates = { homes: {}, destinations: {} };
-  const privatePoints = {};
+  const coordinates = { homes: dict(), destinations: dict() };
+  const privatePoints = dict();
   homeLocations.forEach((location, id) => {
     if (location.status === 'resolved') coordinates.homes[id] = { latitude: location.latitude, longitude: location.longitude };
   });
