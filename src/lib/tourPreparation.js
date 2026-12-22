@@ -85,7 +85,7 @@ function categoryOf(key) {
 // Whether a criterion can reasonably be investigated in person (§7.1 step 3).
 export function isVisitObservable(criterion, searchType) {
   const key = criterion?.key;
-  if (!key || EXCLUDED_KEYS.has(key)) return false;
+  if (!key || EXCLUDED_KEYS.has(key) || key.startsWith('destination:')) return false;
   if (STRUCTURED_KEYS.has(key)) return true;
   const category = categoryOf(key);
   if (!category || SHARED_BOOLEAN_FACT_FIELDS[key]) return false;

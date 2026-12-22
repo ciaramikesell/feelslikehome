@@ -220,11 +220,14 @@ test('the map keeps its canvas mounted through async coordinate loading and has 
 });
 
 test('commute response coordinates bridge server geocoding to Home Detail without a duplicate client geocoder', () => {
-  const observer = read('src/lib/useCommuteObserver.js');
-  const commuteRoute = read('src/app/api/commute/route.js');
-  assert.match(commuteRoute, /coordinates = \{[\s\S]*homes: resolvedCoordinates\(homes, homeLocations\)[\s\S]*destinations: resolvedCoordinates\(destinations, destinationLocations\)/);
+  // Package 6 moved the route's logic to commuteRouting.js and the browser
+  // cache to commuteScheduler.js; the bridge is the same.
+  const observer = read('src/lib/commuteScheduler.js');
+  const commuteRoute = read('src/lib/commuteRouting.js');
+  assert.match(commuteRoute, /const coordinates = \{ homes: \{\}, destinations: \{\} \};/);
+  assert.match(commuteRoute, /coordinates\.homes\[id\] = \{ latitude: location\.latitude, longitude: location\.longitude \}/);
   assert.match(observer, /homeCoordinates: coordinates\.homes\?\.\[home\.id\] \|\| null/);
-  assert.match(observer, /destinationCoordinates: coordinates\.destinations\?\.\[destination\.id\] \|\| null/);
+  assert.match(observer, /const destinationCoordinates = coordinates\.destinations\?\.\[destination\.id\] \|\| data\.privatePoints\?\.\[destination\.id\] \|\| null;/);
   assert.match(detailLocation, /validMapPoint\(selectedCommute\?\.homeCoordinates\)/);
   assert.match(detailLocation, /validMapPoint\(selectedCommute\?\.destinationCoordinates\)/);
   assert.doesNotMatch(detailLocation, /geocode|\/api\/commute/);

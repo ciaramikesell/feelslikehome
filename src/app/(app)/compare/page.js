@@ -3,17 +3,20 @@ import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import CompareBoard from '@/components/CompareBoard';
 import { PageIntro } from '@/components/ui';
 import { normalizePriorities } from '@/lib/constants';
-import { resolveActiveSearch, resolvePriorities, getHomesForUser, getCommuteDestinations, resolveCoBuyerComparePerspectives, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, getHomesForUser, resolveCoBuyerComparePerspectives, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 
 export default async function ComparePage() {
   return withAuthRecovery(async () => {
     const supabase = await createClient();
     const user = await requireUser(supabase);
     const { search } = await resolveActiveSearch(supabase, user.id);
+    // Own priorities, read once: Match and the private places list both use them.
+    const prioritiesRead = resolvePriorities(supabase, search, user.id);
     const [priorities, homes, commuteDestinations] = await Promise.all([
-      resolvePriorities(supabase, search, user.id),
+      prioritiesRead,
       getHomesForUser(supabase, user.id, search.id),
-      getCommuteDestinations(supabase, search.id, user.id),
+      getPersonalDestinations(supabase, search.id, user.id, prioritiesRead),
     ]);
     // Every home this buyer can read, archived ones included. CompareBoard
     // applies this tab's confirmed saves (src/lib/confirmedHomeSaves.js) and

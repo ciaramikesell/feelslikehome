@@ -147,7 +147,8 @@ test('only the existing sort modes and Match threshold are offered', () => {
 
 test('My Homes filters, sorts, and counts with the same Match the cards render (including Commute)', () => {
   const board = read('src/components/HomesBoard.jsx');
-  assert.match(board, /evaluateCommute\(initialCommuteDestinations, \(destination\) => readCommuteResult\(home, destination\)\)/);
+  // Package 6: Commute plus the buyer's own destination criteria, from the same results.
+  assert.match(board, /evaluateDestinations\(initialCommuteDestinations, \(destination\) => readCommuteResult\(home, destination\)\)/);
   assert.match(board, /cache\.set\(home, computeMatch\(home, priorities, commuteEvaluation\)\)/);
   // Quick filters, then Filter My Homes, then the chosen sort — every step with the same evaluate.
   assert.match(board, /applyContenderFilters\(baseList, filters, evaluate, query\)/);
@@ -233,7 +234,7 @@ test('Match stays participant-specific: pages evaluate the signed-in participant
   // from the shared workspace instead of resolving its own.
   assert.match(read('src/app/(app)/homes/(board)/layout.js'), /resolvePriorities\(supabase, search, user\.id\)/);
   assert.match(read('src/components/HomeOverlay.jsx'), /const \{ priorities, [^}]*\} = workspace;/);
-  assert.match(read('src/components/HomeOverlay.jsx'), /computeMatch\(home, priorities, evaluateCommute\(commuteDestinations, getState\)\)/);
+  assert.match(read('src/components/HomeOverlay.jsx'), /computeMatch\(home, priorities, evaluateDestinations\(commuteDestinations, getState\)\)/);
   // The co-buyer's Match stays a separate, server-resolved perspective.
   assert.match(read('src/components/HomeDetail.jsx'), /coBuyerPerspective\.match\.pct/);
 });

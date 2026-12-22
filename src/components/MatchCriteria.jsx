@@ -91,6 +91,9 @@ function FactResult({ item, onOpenFact, tourHref }) {
   let source = null;
   if (link && onOpenFact) source = <button type="button" className="flh-mc2-source" onClick={() => onOpenFact(link[0])}>{link[1]} <ArrowUpRight size={11} aria-hidden="true" /><span className="sr-only"> — go to this fact in Home Facts</span></button>;
   else if (item.key === 'location:Commute') source = <a className="flh-mc2-source" href="/search/places">Places <ArrowUpRight size={11} aria-hidden="true" /></a>;
+  // Package 6: a drive-time destination shows its drive and limit, and links
+  // to where the buyer keeps their places.
+  else if (item.key.startsWith('destination:')) source = <a className="flh-mc2-source" href="/profile">{item.evaluated ? item.detail : 'Your places'} <ArrowUpRight size={11} aria-hidden="true" /></a>;
   else if (isAfterTour(item) && tourHref) source = <a className="flh-mc2-source" href={tourHref}>After tour <ArrowUpRight size={11} aria-hidden="true" /></a>;
   return <span className="flh-mc2-result">
     <span className={`flh-mc2-state is-${state.tone}`} title={item.evaluated && item.detail ? item.detail : undefined}>{state.icon}{state.text}</span>

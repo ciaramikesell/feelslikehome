@@ -44,15 +44,21 @@ test('fetchWithTimeout passes through a fast, successful response untouched and 
 
 test('RentCast and Google Geocoding/Routes calls all go through fetchWithTimeout, not a bare fetch', () => {
   const importListing = read('src/lib/rentcastLookup.js');
-  const commute = read('src/app/api/commute/route.js');
+  // Package 6: the route hands fetchWithTimeout to src/lib/commuteRouting.js,
+  // which makes every provider call through it (the injected fetchImpl).
+  const commuteRoute = read('src/app/api/commute/route.js');
+  const commute = read('src/lib/commuteRouting.js');
 
   assert.match(importListing, /import \{ fetchWithTimeout \} from '\.\/fetchWithTimeout\.js'/);
   assert.match(importListing, /const res = await fetchWithTimeout\(url,/);
   assert.doesNotMatch(importListing, /await fetch\(url,/);
 
-  assert.match(commute, /import \{ fetchWithTimeout \} from '@\/lib\/fetchWithTimeout'/);
-  assert.match(commute, /const response = await fetchWithTimeout\(`\$\{GEOCODING_URL\}/);
-  assert.match(commute, /const response = await fetchWithTimeout\(ROUTES_URL,/);
+  assert.match(commuteRoute, /import \{ fetchWithTimeout \} from '@\/lib\/fetchWithTimeout'/);
+  assert.match(commuteRoute, /fetchImpl: fetchWithTimeout/);
+  assert.doesNotMatch(commuteRoute, /await fetch\(/);
+  assert.match(commute, /const response = await fetchImpl\(`\$\{GEOCODING_URL\}/);
+  assert.match(commute, /const response = await fetchImpl\(ROUTES_URL,/);
+  assert.doesNotMatch(commute, /\bfetch\(/);
   assert.doesNotMatch(commute, /await fetch\(`\$\{GEOCODING_URL\}/);
   assert.doesNotMatch(commute, /await fetch\(ROUTES_URL,/);
 });

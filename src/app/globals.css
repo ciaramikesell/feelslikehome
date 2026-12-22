@@ -510,6 +510,7 @@ table.hh-table tr:hover td { background: rgba(193,89,47,0.035); }
 .hh-compare-perspective { padding: 9px 10px; border-top: 1px solid rgba(138,124,110,.18); background: rgba(250,246,239,.5); }
 .hh-compare-perspective:first-child { border-radius: 10px 10px 0 0; }
 .hh-compare-perspective:last-child { border-radius: 0 0 10px 10px; }
+.hh-compare-perspective-note { margin-top: 2px; color: var(--ink-soft); font-size: 10.5px; font-style: italic; }
 .hh-compare-perspective-label { margin-bottom: 4px; color: var(--ink-soft); font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 /* Canonical --positive/--negative/--unknown language (same tokens the Homes
    card Match snapshot already uses) -- Unknown is never styled as a
@@ -3655,6 +3656,30 @@ body:has(.rl-root) { --flh-status-bar-bg: #f8f4ec; }
 .flh-mc2-state.is-unknown, .flh-mc2-state.is-neutral { color: var(--unknown); font-weight: 600; }
 .flh-mc2-source { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--brick); font: 600 12px var(--font-ui); text-decoration: none; cursor: pointer; }
 .flh-mc2-source:hover { text-decoration: underline; }
+/* Package 6: the buyer's own places on Home Detail (HomeDestinations). One
+   compact row per place: name · drive and limit · status. */
+.flh-destinations { display: grid; gap: 8px; }
+.flh-destinations-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.flh-destinations-head .flh-hf-block-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.flh-destinations-head small { color: var(--ink-soft); font-size: 11.5px; }
+.flh-destinations-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.flh-destination-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.flh-destination-row:first-child { border-top: 0; }
+.flh-destination-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--ink); }
+.flh-destination-time { display: inline-flex; align-items: baseline; gap: 6px; justify-self: end; white-space: nowrap; }
+.flh-destination-time strong { font-size: 13.5px; color: var(--ink); }
+.flh-destination-time small, .flh-destination-note { color: var(--ink-soft); font-size: 11.5px; }
+.flh-destination-row .flh-mc2-state { justify-self: end; min-width: 74px; justify-content: flex-end; }
+.flh-destination-row .flh-mc2-state.is-neutral { font-size: 11.5px; }
+@media (max-width: 480px) {
+  .flh-destination-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .flh-destination-time { grid-column: 1; grid-row: 2; justify-self: start; }
+  .flh-destination-row .flh-mc2-state { grid-column: 2; grid-row: 1 / span 2; }
+}
+.hh-card-commute-route small { font-size: 11.5px; font-weight: 600; }
+.hh-card-commute-route .is-met { color: var(--positive); }
+.hh-card-commute-route .is-missed { color: var(--negative); }
+
 .flh-mc2-answer { display: inline-flex; flex-shrink: 0; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
 .flh-mc2-answer label { position: relative; display: grid; place-items: center; min-width: 40px; min-height: 30px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
 .flh-mc2-answer label + label { border-left: 1px solid var(--line); }

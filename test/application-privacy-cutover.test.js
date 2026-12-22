@@ -51,7 +51,8 @@ test('runtime search and home metadata reads contain no broad select star', asyn
   const paths = [
     'src/lib/supabase/collaboration.js',
     'src/lib/supabase/data.js',
-    'src/app/api/commute/route.js',
+    // Package 6 moved the commute route's reads into src/lib/commuteRouting.js.
+    'src/lib/commuteRouting.js',
   ];
   const contents = await Promise.all(paths.map(source));
   for (let i = 0; i < paths.length; i += 1) {

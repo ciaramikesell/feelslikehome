@@ -80,7 +80,9 @@ test('home snapshot shows only known facts and strips unsupported legacy school 
 test('map adds only current-user search-scoped destinations and distinct accessible markers', () => {
   const page = read('src/app/(app)/map/page.js');
   const map = read('src/components/SavedHomesMap.jsx');
-  assert.match(page, /getCommuteDestinations\(supabase, search\.id, user\.id\)/);
+  // Package 6: the participant's own places (legacy pins only on the map).
+  assert.match(page, /getPersonalDestinations\(supabase, search\.id, user\.id, prioritiesRead\)/);
+  assert.match(page, /personalDestinations\.filter\(\(destination\) => destination\.kind === 'legacy'\)/);
   assert.match(page, /currentDestinationCoordinates/);
   assert.match(map, /hh-map-destination-marker/);
   assert.match(map, /Selected place/);

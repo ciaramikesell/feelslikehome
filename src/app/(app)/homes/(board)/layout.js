@@ -8,7 +8,8 @@ import { normalizePriorities } from '@/lib/constants';
 import { floorPlansEnabled } from '@/lib/featureFlags';
 import { loadFloorPlanCardState } from '@/lib/homeFloorPlans';
 import { loadBoardTourRecords, resolveTouringAccess } from '@/lib/supabase/touringAccess';
-import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getCommuteDestinations, getSuggestions, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getSuggestions, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 
 // My Homes is a layout so it stays mounted under the home overlay
 // (/homes/[homeId]): opening and closing a home never rebuilds the board, and
@@ -18,12 +19,14 @@ export default async function HomesLayout({ children }) {
     const supabase = await createClient();
     const user = await requireUser(supabase);
     const { search, isOwner } = await resolveActiveSearch(supabase, user.id);
+    // Own priorities, read once: Match and the private places list both use them.
+    const prioritiesRead = resolvePriorities(supabase, search, user.id);
     const [priorities, homes, participantIds, sharedFactAwareness, commuteDestinations, suggestions] = await Promise.all([
-      resolvePriorities(supabase, search, user.id),
+      prioritiesRead,
       getHomesForUser(supabase, user.id, search.id),
       getSearchParticipantIds(supabase, search),
       resolveSharedFactPriorityAwareness(supabase, search),
-      getCommuteDestinations(supabase, search.id, user.id),
+      getPersonalDestinations(supabase, search.id, user.id, prioritiesRead),
       getSuggestions(supabase, search.id),
     ]);
     const isCollaborative = participantIds.length > 1;

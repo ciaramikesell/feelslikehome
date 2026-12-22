@@ -15,7 +15,7 @@ import Link from 'next/link';
 import { ArrowLeft, Smartphone } from 'lucide-react';
 import HomePhoto from '@/components/HomePhoto';
 import { createClient } from '@/lib/supabase/client';
-import { evaluateCommute } from '@/lib/commute';
+import { evaluateDestinations } from '@/lib/personalDestinations';
 import { useCommuteObserver } from '@/lib/useCommuteObserver';
 import { homeIdentity } from '@/lib/homePresentation';
 import { formatHomePrice } from '@/lib/homeDisplay';
@@ -129,7 +129,7 @@ export default function BeforeYourVisit({ home, priorities, commuteDestinations 
   const shownState = useRef(null);
 
   const { setRef: commuteRef, getState: getCommuteState } = useCommuteObserver(home, commuteDestinations);
-  const commuteEvaluation = evaluateCommute(commuteDestinations, getCommuteState);
+  const commuteEvaluation = evaluateDestinations(commuteDestinations, getCommuteState);
   const preparation = useMemo(() => buildTourPreparation(home, priorities, commuteEvaluation), [home, priorities, commuteEvaluation]);
   const identity = homeIdentity(home, priorities);
   const price = formatHomePrice(home.price, priorities?.searchType);

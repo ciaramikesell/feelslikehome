@@ -13,7 +13,7 @@ import {
 import { CriteriaDisclosure, MatchSummary } from '@/components/ui';
 import { useFeatureFlag } from '@/components/FeatureFlags';
 import { useCommuteObserver, readCommuteResult, useCommuteCacheVersion } from '@/lib/useCommuteObserver';
-import { evaluateCommute } from '@/lib/commute';
+import { evaluateDestinations } from '@/lib/personalDestinations';
 import HomeModal from '@/components/HomeModal';
 import PostTourModal from '@/components/PostTourModal';
 import ArchiveConfirmModal from '@/components/ArchiveConfirmModal';
@@ -84,20 +84,28 @@ function ConfirmModal({ title, body, cancelLabel = 'Cancel', confirmLabel, confi
 
 // Long commute-route labels and pending/failed routes keep an honest status;
 // a resolved route reads "Mom 14 min" (label, then the time).
+// One place on the card: the drive and, for a place with a limit, whether it
+// is met. Unknown stays a quiet note, never a miss (Package 6).
 function commuteRouteParts(destination, state) {
   const name = destination.label;
-  if (state.status === 'ok') return { name, value: `${state.minutes} min` };
+  if (state.status === 'ok') {
+    const limit = destination.maxDriveMinutes;
+    if (limit == null) return { name, value: `${state.minutes} min` };
+    const met = state.minutes <= limit;
+    return { name, value: `${state.minutes} min`, tone: met ? 'met' : 'missed', limitText: met ? `≤ ${limit}` : `over ${limit}` };
+  }
   if (state.status === 'loading') return { name, value: 'Calculating…', quiet: true };
+  if (state.status === 'home_unestablished') return { name, value: 'Address not confirmed', quiet: true };
   if (state.status === 'destination_invalid') return { name, value: 'Check the address', quiet: true };
   if (state.status === 'destination_ambiguous') return { name, value: 'Add a city or ZIP', quiet: true };
-  if (['unavailable', 'no_route', 'home_unavailable', 'destination_unavailable'].includes(state.status)) return { name, value: 'Not available', quiet: true };
+  if (['unavailable', 'no_route', 'home_unavailable', 'destination_unavailable', 'home_invalid', 'home_ambiguous'].includes(state.status)) return { name, value: 'Not available', quiet: true };
   return { name, value: null };
 }
 
 // My Homes card (approved Phase 1 design), shared by Homes, Want to Tour and
 // Archive: identity → photo → price/specs → Match → property facts → commute →
 // actions. Every value comes from the same helpers as before (computeMatch,
-// selectHomeCardCriteria, homeCardSnapshot, evaluateCommute); only the
+// selectHomeCardCriteria, homeCardSnapshot, evaluateDestinations); only the
 // presentation changed.
 function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null, tourStrip = null }) {
   const guidedPriorities = useFeatureFlag('guidedPriorities');
@@ -124,7 +132,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
   const reflectionLink = entry ? { href: reflectHref(home.id, { edit: entry === 'edit' }), label: REFLECTION_ENTRY_LABELS[entry] } : null;
 
   const { setRef: commuteRef, getState: getCommuteState } = useCommuteObserver(home, commuteDestinations);
-  const commuteEvaluation = evaluateCommute(commuteDestinations, getCommuteState);
+  const commuteEvaluation = evaluateDestinations(commuteDestinations, getCommuteState);
   const match = computeMatch(home, priorities, commuteEvaluation);
   const cardCriteria = selectHomeCardCriteria(match);
   const { showsPurchaseFinancials } = searchIntentCapabilities(priorities.searchType);
@@ -317,10 +325,11 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
                 <div className="hh-card-commute-label"><Car size={13} aria-hidden="true" /> Commute</div>
                 <ul className="hh-card-commute-routes">
                   {commuteDestinations.map((d) => {
-                    const { name, value, quiet } = commuteRouteParts(d, getCommuteState(d));
+                    const { name, value, quiet, tone, limitText } = commuteRouteParts(d, getCommuteState(d));
                     return (
                       <li className="hh-card-commute-route" key={d.id}>
                         <span>{name}</span>{value && <> <strong className={quiet ? 'is-quiet' : undefined}>{value}</strong></>}
+                        {limitText && <> <small className={`is-${tone}`}>{limitText}</small></>}
                       </li>
                     );
                   })}
@@ -861,7 +870,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     const cache = new Map();
     return (home) => {
       if (!cache.has(home)) {
-        const commuteEvaluation = evaluateCommute(initialCommuteDestinations, (destination) => readCommuteResult(home, destination));
+        const commuteEvaluation = evaluateDestinations(initialCommuteDestinations, (destination) => readCommuteResult(home, destination));
         cache.set(home, computeMatch(home, priorities, commuteEvaluation));
       }
       return cache.get(home);
@@ -872,7 +881,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
 
   // Search text and the quick chips narrow first; Filter My Homes then
   // classifies what is left. The buyer's sort is applied last and never changed.
-  const filterCriteria = useMemo(() => filterableCriteria(priorities), [priorities]);
+  const filterCriteria = useMemo(() => filterableCriteria(priorities, initialCommuteDestinations), [priorities, initialCommuteDestinations]);
   const isRental = normalizeSearchIntent(priorities.searchType) === 'rental';
   const quickFiltered = useMemo(() => (mode === 'homes' ? applyContenderFilters(baseList, filters, evaluate, query) : baseList), [baseList, query, mode, filters, evaluate]);
   const refinement = useMemo(

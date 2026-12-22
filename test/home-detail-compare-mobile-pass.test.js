@@ -125,7 +125,8 @@ test('PickerChip never labels a number "% Match" unless matchTrustworthy says so
 test('the picker only ever trusts its no-commute Match when Commute is not actually a selected priority', () => {
   assert.match(compareBoard, /const commuteIsSelectedPriority = useMemo\(/);
   assert.match(compareBoard, /m\?\.allSelected\?\.some\(\(c\) => c\.key === 'location:Commute'\)/);
-  assert.match(compareBoard, /const pickerMatchTrustworthy = !commuteIsSelectedPriority;/);
+  // Package 6: the buyer's own drive-time destinations withhold it the same way.
+  assert.match(compareBoard, /const pickerMatchTrustworthy = !commuteIsSelectedPriority && !commuteDestinations\.some\(\(d\) => d\.criterion === 'destination'\);/);
   assert.match(compareBoard, /matchTrustworthy=\{pickerMatchTrustworthy\}/);
 });
 

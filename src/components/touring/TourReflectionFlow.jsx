@@ -25,7 +25,7 @@ import { loadTourRecord } from '@/lib/supabase/tourReflections';
 import { archiveOwnHome, personalFieldsFromRow, readOwnPersonalRow, savePostTourAnswers } from '@/lib/supabase/personalAnswers';
 import { recordConfirmedHomeSave } from '@/lib/confirmedHomeSaves';
 import { broadcastPersonalState, broadcastTourRecord, useTourRecordState } from '@/lib/tourRecordSync';
-import { evaluateCommute } from '@/lib/commute';
+import { evaluateDestinations } from '@/lib/personalDestinations';
 import { useCommuteObserver } from '@/lib/useCommuteObserver';
 import { computeMatch } from '@/lib/matching';
 import { criterionAnswer } from '@/lib/matchCriteria';
@@ -124,7 +124,7 @@ export default function TourReflectionFlow({
   const shownStep = useRef(null);
 
   const { setRef: commuteRef, getState: getCommuteState } = useCommuteObserver(home, commuteDestinations);
-  const commuteEvaluation = evaluateCommute(commuteDestinations, getCommuteState);
+  const commuteEvaluation = evaluateDestinations(commuteDestinations, getCommuteState);
   const currentHome = freshHome || home;
   const identity = homeIdentity(home, priorities);
   const price = formatHomePrice(home.price, priorities?.searchType);

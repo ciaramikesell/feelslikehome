@@ -13,9 +13,11 @@ import { homeIdentity, homeVocabulary } from '@/lib/homePresentation';
 import { formatDateOnly, formatHomePrice, formatLotSizeDisplay, formatPropertyType, formatTriState, freeformText } from '@/lib/homeDisplay';
 import { searchIntentCapabilities } from '@/lib/searchIntent';
 import { useCommuteMatrix } from '@/lib/useCommuteObserver';
-import { commuteResultSignature, evaluateCommute, uniqueShortestIndex } from '@/lib/commute';
+import { commuteResultSignature, uniqueShortestIndex } from '@/lib/commute';
+import { evaluateDestinations } from '@/lib/personalDestinations';
 
 const MAX_COMPARE = 4;
+const PRIVATE_DRIVE_TIMES_NOTE = 'Leaves out private drive times';
 
 // Compare's rows come from computeMatch's `allSelected`, whose `key` is either a plain
 // field key (e.g. "budget") or a "categoryKey:label" pair for itemlist criteria (e.g.
@@ -125,11 +127,12 @@ function MatchSummary({ match, emptyCopy }) {
   );
 }
 
-function Perspective({ label, match, feeling, emptyCopy }) {
+function Perspective({ label, match, feeling, emptyCopy, note = null }) {
   return (
     <div className="hh-compare-perspective">
       <div className="hh-compare-perspective-label">{label} perspective</div>
       <MatchSummary match={match} emptyCopy={emptyCopy} />
+      {note && match && <div className="hh-compare-perspective-note">{note}</div>}
       {feeling > 0 ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5 }}>
           <MiniStars value={feeling} />
@@ -146,7 +149,10 @@ function CollaboratorState({ state }) {
   return choices.length ? <div className="hh-collaborator-state">{choices.join(' · ')}</div> : null;
 }
 
-function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchType, priorities, basePath = '/homes', vocabulary, isCollaborative }) {
+function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchType, priorities, basePath = '/homes', vocabulary, isCollaborative, readOnly = false }) {
+  // A read-only view computes the buyer's Match without the buyer's private
+  // places, so it says so (Package 6).
+  const ownNote = readOnly ? PRIVATE_DRIVE_TIMES_NOTE : null;
   const showPhoto = Boolean(home.photoUrl);
   const overallRating = home.ratings?.[TOUR_RATING_KEY] || 0;
 
@@ -185,8 +191,11 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
 
       {coBuyerPerspective ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <Perspective label="You" match={match} feeling={overallRating} emptyCopy="Set priorities in My Search to see Match" />
-          <Perspective label="Collaborator" match={coBuyerPerspective.match} feeling={coBuyerPerspective.overallFeeling} emptyCopy="Your collaborator hasn't set relevant priorities yet" />
+          <Perspective label="You" match={match} feeling={overallRating} emptyCopy="Set priorities in My Search to see Match" note={ownNote} />
+          {/* Package 6: another participant's Match is computed without their
+              private places (never shared, never routed for anyone else). The
+              note is the same for everyone, so it reveals nothing about them. */}
+          <Perspective label="Collaborator" match={coBuyerPerspective.match} feeling={coBuyerPerspective.overallFeeling} emptyCopy="Your collaborator hasn't set relevant priorities yet" note={PRIVATE_DRIVE_TIMES_NOTE} />
           <CollaboratorState state={coBuyerPerspective.state} />
         </div>
       ) : match ? (
@@ -196,6 +205,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
             {match.evaluatedCount < match.selectedCount && (
               <div style={{ fontSize: 10.5, color: 'var(--ink-soft)', fontStyle: 'italic' }}>Based on {match.evaluatedCount} of {match.selectedCount} priorities evaluated</div>
             )}
+            {ownNote && <div className="hh-compare-perspective-note">{ownNote}</div>}
           </div>
         ) : (
           <div style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontStyle: 'italic', marginBottom: 4 }}>Not enough information yet</div>
@@ -283,6 +293,7 @@ function CommuteValue({ result, destination, emphasized }) {
     <div className="hh-commute-value" style={{ color: emphasized ? 'var(--moss)' : 'var(--ink)', fontWeight: emphasized ? 700 : 500 }}>
       <div className="hh-mono">{text}</div>
       {overBy > 0 && <div style={{ color: 'var(--brick)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
+      {known && destination.maxDriveMinutes != null && overBy <= 0 && <div style={{ color: 'var(--positive)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Within {destination.maxDriveMinutes} min</div>}
     </div>
   );
 }
@@ -415,14 +426,15 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
     () => Array.from(pickerMatches.values()).some((m) => m?.allSelected?.some((c) => c.key === 'location:Commute')),
     [pickerMatches]
   );
-  const pickerMatchTrustworthy = !commuteIsSelectedPriority;
+  // Package 6: the buyer's own drive-time destinations are route-based too.
+  const pickerMatchTrustworthy = !commuteIsSelectedPriority && !commuteDestinations.some((d) => d.criterion === 'destination');
 
   const selected = useMemo(() => selectedIds.map((id) => homes.find((h) => h.id === id)).filter(Boolean), [selectedIds, homes]);
   const getCommuteResult = useCommuteMatrix(selected, commuteDestinations);
   const matches = selected.map((home) => computeMatch(
     home,
     priorities,
-    evaluateCommute(commuteDestinations, (destination) => getCommuteResult(home, destination))
+    evaluateDestinations(commuteDestinations, (destination) => getCommuteResult(home, destination))
   ));
   const factRows = homeFactRows(priorities).filter((row) => {
     if (!diffsOnly) return true;
@@ -504,7 +516,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
           <div className="hh-compare-identity-scroll">
             <div className="hh-compare-identity-grid" data-count={selected.length} style={{ '--compare-count': selected.length }}>
               {selected.map((h, i) => (
-                <HomeHeaderCard key={h.id} home={h} match={matches[i]} isFavorite={h.isFavorite} coBuyerPerspective={coBuyerPerspectives[h.id]} searchType={priorities.searchType} priorities={priorities} basePath={basePath} vocabulary={vocabulary} isCollaborative={isCollaborative} />
+                <HomeHeaderCard key={h.id} home={h} match={matches[i]} isFavorite={h.isFavorite} coBuyerPerspective={coBuyerPerspectives[h.id]} searchType={priorities.searchType} priorities={priorities} basePath={basePath} vocabulary={vocabulary} isCollaborative={isCollaborative} readOnly={readOnly} />
               ))}
             </div>
           </div>

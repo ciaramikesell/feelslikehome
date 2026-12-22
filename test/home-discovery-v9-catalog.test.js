@@ -307,7 +307,9 @@ test('flag-gated: only the Discovery route, its dev preview and the onboarding r
   assert.deepEqual(readers.sort(), [
     'app/(app)/layout.js', 'app/(app)/search/page.js', 'app/discovery/page.js', 'app/onboarding/page.js', 'app/profile/page.js',
     'lib/homeProfile.js',
-  ]);
+    // Package 6: read only to decide whether confirmed destinations are used.
+    'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
+  ].sort());
   // Live onboarding and Match are untouched: the live flow version and the
   // (app) feature map are exactly as before.
   assert.match(read('src/lib/onboardingFlow.js'), /export const CURRENT_ONBOARDING_VERSION = 1;/);
