@@ -85,16 +85,37 @@ The browser half is `src/lib/commuteScheduler.js`. The server half is
   other end of the pair is already known to be unroutable (unestablished,
   invalid or ambiguous). A home is geocoded before its places, and a place
   only once a home it pairs with has resolved.
-- **Shared request limits.** The browser and server use the same limits
-  (`COMMUTE_REQUEST_LIMITS` in `commute.js`): 25 distinct homes, 25 distinct
-  places and 8 groups per request. The browser packs requests to fit them.
-  - If a request still exceeds a limit, the server answers `deferred` for
-    every pair past it. It never drops a pair silently.
-  - The browser asks again for a deferred pair, up to 3 times. After that the
-    pair shows as Unknown.
-  - Groups past the eighth are deferred too, pair by pair.
-  - Hard safety bounds are 64 groups and 200 ids in a group. A request
-    beyond them is rejected whole with a 413, before anything is read.
+- **Strict request limits, shared by browser and server.** The limits are
+  `COMMUTE_REQUEST_LIMITS` in `commute.js` and `REQUEST_LIMITS` in
+  `commuteRouting.js`. One request may hold at most:
+  - 8 groups;
+  - 25 entries in any group's `homes` or `destinations` array (raw length,
+    so a repeated id still counts);
+  - 25 distinct home ids and 25 distinct place ids across the whole request,
+    however the groups overlap;
+  - 25 points sent back, and addresses of at most 1,000 characters;
+  - a body of at most 256 KB.
+
+  This allows at most 625 unique pairs per request (25 × 25), and per-group
+  expansion of at most 5,000 (8 × 25 × 25).
+  - **Packing.** The browser packs every request to these limits, so no real
+    pair is ever rejected.
+  - **Rejection.** A request past any limit is rejected whole with
+    `413 {"error":"request_too_large"}`. A malformed structure or id is
+    rejected with `400 {"error":"invalid_request"}`. Both bodies are constant
+    and small.
+  - **When the checks run.** After sign-in, and before the active-search read,
+    any other database read, any matrix and any provider request.
+  - **No partial answers.** Nothing is truncated, postponed or answered in
+    part. There is no server-side deferral.
+  - **In the browser.** A rejected request is cached as Unknown for the
+    session, and never retried in a loop.
+  - **Largest response.** The largest valid response (625 pairs with
+    UUID-length ids) is about 47 KB.
+  - **Pages open across the deploy.** A page loaded before this package can
+    send its old `{ homeIds, destinationIds }` batch with more than 25 ids.
+    That batch now gets a 413, where it was silently cut to 25 before, and
+    those pairs show Unknown until the page reloads.
 - **Identifiers are validated.** Every home and place id must be a plain id:
   letters, digits, `_` and `-`, at most 64 characters, starting with a letter
   or digit, and never a prototype key such as `__proto__` or `constructor`.

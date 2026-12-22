@@ -23,9 +23,11 @@
 //   - each group is one Routes matrix of only the elements it needs, and a
 //     location is geocoded only when it belongs to an eligible, non-stale pair
 //     whose other end is not already known to be unroutable;
-//   - a request holds at most MAX_IDS distinct homes and MAX_IDS distinct
-//     places (the client packs requests to the same limits). Any pair beyond
-//     them is answered 'deferred', never dropped, so the client asks again.
+//   - a request holds at most 8 groups, 25 entries per group array, and 25
+//     distinct homes and 25 distinct places in all (COMMUTE_REQUEST_LIMITS;
+//     the browser packs requests to the same limits). A larger request is
+//     rejected whole with a small 413 before anything is read, so no pair is
+//     ever truncated, postponed or answered in part.
 // Logs carry counts and whitelisted codes only: never a provider or database
 // message, address, label, coordinate, limit or key (safeLogFields).
 
@@ -37,11 +39,21 @@ export const ROUTES_URL = 'https://routes.googleapis.com/distanceMatrix/v2:compu
 export const GEOCODING_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 export const MAX_IDS = COMMUTE_REQUEST_LIMITS.homes;
 export const MAX_GROUPS = COMMUTE_REQUEST_LIMITS.groups;
-// Hard safety bounds on one request. Within them, anything past the routing
-// limits above (homes, places, groups) is answered 'deferred', never dropped.
-// A request beyond them, or with an identifier that is not a plain id, is
-// rejected whole (nothing is read or requested); our client never sends one.
-export const HARD_LIMITS = Object.freeze({ groups: 64, idsPerGroup: 200 });
+// Strict request limits. Anything past them is rejected whole with 413 and a
+// constant body; a malformed request or identifier is rejected with 400.
+// Unique pairs per request are at most homes x destinations (625); per-group
+// pair expansion is at most groups x homes x destinations (5000).
+export const REQUEST_LIMITS = Object.freeze({
+  groups: COMMUTE_REQUEST_LIMITS.groups,
+  entriesPerGroupArray: Math.max(COMMUTE_REQUEST_LIMITS.homes, COMMUTE_REQUEST_LIMITS.destinations),
+  distinctHomes: COMMUTE_REQUEST_LIMITS.homes,
+  distinctDestinations: COMMUTE_REQUEST_LIMITS.destinations,
+  pairExpansion: COMMUTE_REQUEST_LIMITS.groups * COMMUTE_REQUEST_LIMITS.homes * COMMUTE_REQUEST_LIMITS.destinations,
+  points: COMMUTE_REQUEST_LIMITS.destinations,
+  addressLength: 1000,
+});
+export const TOO_LARGE = Object.freeze({ status: 413, body: Object.freeze({ error: 'request_too_large' }) });
+export const INVALID = Object.freeze({ status: 400, body: Object.freeze({ error: 'invalid_request' }) });
 // Home and legacy place ids are UUIDs; private ids are pd_ + 16 hex; test
 // fixtures use short slugs. Never a prototype key.
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -208,44 +220,59 @@ async function resolvePrivate(destination, ctx) {
 // address fingerprint. Lost on restart, never persisted, never shared.
 const sharedPrivateCache = new Map();
 
-const entriesOf = (list) => (Array.isArray(list) ? list : []);
 const rawIdOf = (entry) => (typeof entry === 'string' ? entry : entry?.id);
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const validEntry = (entry) => typeof entry === 'string'
+  ? isCommuteId(entry)
+  : isPlainObject(entry) && isCommuteId(entry.id)
+    && (entry.address === undefined || (typeof entry.address === 'string' && entry.address.length <= REQUEST_LIMITS.addressLength));
 
 // The request's groups. The current client sends
 //   { scope, groups: [{ homes: [{ id, address }], destinations: [{ id, address }] }], points }
 // and an older open page may still send { homeIds, destinationIds } (one group).
-// Returns { error } for a request beyond HARD_LIMITS or with an invalid id.
-// Groups past MAX_GROUPS are kept as overflowGroups: their pairs are deferred.
+// Returns { error: 'request_too_large' } past REQUEST_LIMITS (checked first,
+// on raw array lengths, so repeated ids and overlapping groups count), or
+// { error: 'invalid_request' } for a malformed structure or identifier.
 export function parseCommuteRequest(body) {
-  const raw = Array.isArray(body?.groups) ? body.groups
-    : [{ homes: body?.homeIds, destinations: body?.destinationIds }];
-  if (raw.length > HARD_LIMITS.groups) return { error: 'request_too_large' };
-  const parsed = [];
-  for (const group of raw) {
-    const homesIn = entriesOf(group?.homes);
-    const destinationsIn = entriesOf(group?.destinations);
-    if (homesIn.length > HARD_LIMITS.idsPerGroup || destinationsIn.length > HARD_LIMITS.idsPerGroup) return { error: 'request_too_large' };
-    if (![...homesIn, ...destinationsIn].every((entry) => isCommuteId(rawIdOf(entry)))) return { error: 'invalid_request' };
-    const addresses = (list) => new Map(list.filter((entry) => typeof entry === 'object' && typeof entry.address === 'string').map((entry) => [entry.id, entry.address]));
-    parsed.push({
-      homeIds: [...new Set(homesIn.map(rawIdOf))],
-      destinationIds: [...new Set(destinationsIn.map(rawIdOf))],
-      homeAddresses: addresses(homesIn),
-      destinationAddresses: addresses(destinationsIn),
-    });
-  }
-  const nonEmpty = parsed.filter((group) => group.homeIds.length && group.destinationIds.length);
-  // Only points for valid ids are kept, in a dictionary with no prototype.
+  if (!isPlainObject(body)) return { error: 'invalid_request' };
+  if (body.groups !== undefined && !Array.isArray(body.groups)) return { error: 'invalid_request' };
+  const raw = body.groups ?? [{ homes: body.homeIds ?? [], destinations: body.destinationIds ?? [] }];
+  // 1. Sizes, before anything is inspected further.
+  if (raw.length > REQUEST_LIMITS.groups) return { error: 'request_too_large' };
+  if (!raw.every((group) => isPlainObject(group)
+    && (group.homes === undefined || Array.isArray(group.homes))
+    && (group.destinations === undefined || Array.isArray(group.destinations)))) return { error: 'invalid_request' };
+  const lists = raw.map((group) => ({ homes: group.homes ?? [], destinations: group.destinations ?? [] }));
+  if (lists.some(({ homes, destinations }) => homes.length > REQUEST_LIMITS.entriesPerGroupArray || destinations.length > REQUEST_LIMITS.entriesPerGroupArray)) return { error: 'request_too_large' };
+  const expansion = lists.reduce((sum, { homes, destinations }) => sum + homes.length * destinations.length, 0);
+  if (expansion > REQUEST_LIMITS.pairExpansion) return { error: 'request_too_large' };
+  const pointsIn = body.points;
+  if (pointsIn !== undefined && !isPlainObject(pointsIn)) return { error: 'invalid_request' };
+  if (pointsIn && Object.keys(pointsIn).length > REQUEST_LIMITS.points) return { error: 'request_too_large' };
+  // 2. Structure and identifiers.
+  if (!lists.every(({ homes, destinations }) => homes.every(validEntry) && destinations.every(validEntry))) return { error: 'invalid_request' };
+  if (body.scope !== undefined && body.scope !== null && typeof body.scope !== 'string') return { error: 'invalid_request' };
+  // 3. Distinct ids across the whole request.
+  const distinctHomes = new Set(lists.flatMap(({ homes }) => homes.map(rawIdOf)));
+  const distinctDestinations = new Set(lists.flatMap(({ destinations }) => destinations.map(rawIdOf)));
+  if (distinctHomes.size > REQUEST_LIMITS.distinctHomes || distinctDestinations.size > REQUEST_LIMITS.distinctDestinations) return { error: 'request_too_large' };
+
+  const addresses = (list) => new Map(list.filter((entry) => typeof entry === 'object' && typeof entry.address === 'string').map((entry) => [entry.id, entry.address]));
+  const groups = lists.map(({ homes, destinations }) => ({
+    homeIds: [...new Set(homes.map(rawIdOf))],
+    destinationIds: [...new Set(destinations.map(rawIdOf))],
+    homeAddresses: addresses(homes),
+    destinationAddresses: addresses(destinations),
+  })).filter((group) => group.homeIds.length && group.destinationIds.length);
+  // Points are hints only: kept for valid ids, in a dictionary with no prototype.
   const points = dict();
-  if (body?.points && typeof body.points === 'object' && !Array.isArray(body.points)) {
-    Object.keys(body.points).filter(isCommuteId).forEach((id) => { points[id] = body.points[id]; });
-  }
-  return {
-    scope: typeof body?.scope === 'string' ? body.scope : null,
-    groups: nonEmpty.slice(0, MAX_GROUPS),
-    overflowGroups: nonEmpty.slice(MAX_GROUPS),
-    points,
-  };
+  if (pointsIn) Object.keys(pointsIn).filter(isCommuteId).forEach((id) => { points[id] = pointsIn[id]; });
+  return { scope: typeof body.scope === 'string' ? body.scope : null, groups, points };
+}
+
+// The response for a rejected request: constant and small.
+export function rejectedResponse(error) {
+  return error === 'request_too_large' ? { status: TOO_LARGE.status, body: { ...TOO_LARGE.body } } : { status: INVALID.status, body: { ...INVALID.body } };
 }
 
 function setResult(results, homeId, destinationId, value) {
@@ -262,42 +289,25 @@ export async function computeCommute(body, deps) {
   const parsed = parseCommuteRequest(body);
   if (parsed.error) {
     log.error('Commute request rejected', { reason: parsed.error === 'request_too_large' ? 'request_too_large' : 'invalid_request' });
-    return { status: parsed.error === 'request_too_large' ? 413 : 400, body: { error: parsed.error } };
+    return rejectedResponse(parsed.error);
   }
-  const { scope, groups, overflowGroups, points } = parsed;
+  const { scope, groups, points } = parsed;
   if (!groups.length) return { status: 200, body: { results: dict() } };
   // A page left open from another account or search: answer nothing at all.
   if (scope !== null && scope !== `${user.id}:${search?.id || ''}`) return { status: 200, body: { results: dict(), stale: true } };
 
-  // Within the request limits, in the order asked. Private ids are honoured
-  // only while confirmed destinations are released.
+  // Every id is within REQUEST_LIMITS here. Private ids are honoured only
+  // while confirmed destinations are released.
   const allHomeIds = [...new Set(groups.flatMap((g) => g.homeIds))];
-  const acceptedHomes = new Set(allHomeIds.slice(0, MAX_IDS));
   const allDestinationIds = [...new Set(groups.flatMap((g) => g.destinationIds))]
     .filter((id) => includePrivate || !isPrivateDestinationId(id));
-  const acceptedDestinations = new Set(allDestinationIds.slice(0, COMMUTE_REQUEST_LIMITS.destinations));
-  const privateIds = [...acceptedDestinations].filter(isPrivateDestinationId);
-  const legacyIds = [...acceptedDestinations].filter((id) => !isPrivateDestinationId(id));
-  // Every pair past a routing limit (a home, a place or a whole group) is
-  // answered 'deferred'; a pair also routed in an accepted group is then
-  // overwritten with its real result below.
-  const deferredResults = () => {
-    const deferred = dict();
-    const visible = (id) => includePrivate || !isPrivateDestinationId(id);
-    groups.forEach((group) => group.homeIds.forEach((homeId) => group.destinationIds.forEach((destinationId) => {
-      if (!visible(destinationId)) return;
-      if (!acceptedHomes.has(homeId) || !acceptedDestinations.has(destinationId)) setResult(deferred, homeId, destinationId, { minutes: null, status: 'deferred' });
-    })));
-    overflowGroups.forEach((group) => group.homeIds.forEach((homeId) => group.destinationIds.forEach((destinationId) => {
-      if (visible(destinationId)) setResult(deferred, homeId, destinationId, { minutes: null, status: 'deferred' });
-    })));
-    return deferred;
-  };
-  if (!legacyIds.length && !privateIds.length) return { status: 200, body: { results: deferredResults() } };
+  const privateIds = allDestinationIds.filter(isPrivateDestinationId);
+  const legacyIds = allDestinationIds.filter((id) => !isPrivateDestinationId(id));
+  if (!legacyIds.length && !privateIds.length) return { status: 200, body: { results: dict() } };
 
   const [homesRead, legacyRead, privateRead] = await Promise.all([
     supabase.from('homes').select('id,address,latitude,longitude,coordinate_address_fingerprint,coordinate_status')
-      .eq('search_id', search.id).in('id', [...acceptedHomes]),
+      .eq('search_id', search.id).in('id', allHomeIds),
     legacyIds.length
       ? supabase.from('commute_destinations').select('*').eq('search_id', search.id)
         .eq('user_id', user.id).in('id', legacyIds)
@@ -315,7 +325,7 @@ export async function computeCommute(body, deps) {
     ...(legacyRead.data || []).map((row) => [row.id, { ...row, private: false }]),
     ...privateRows.map((row) => [row.id, { ...row, private: true }]),
   ]);
-  const results = deferredResults();
+  const results = dict();
   if (!homes.size || !destinations.size) return { status: 200, body: { results } };
 
   // Late or crossed requests: an address that changed since the page asked is

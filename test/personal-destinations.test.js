@@ -14,7 +14,11 @@ import { applyHomeFilters, filterableCriteria, normalizeHomeFilters } from '../s
 import { isCompletenessEligible } from '../src/lib/matchReveal.js';
 import { isVisitObservable } from '../src/lib/tourPreparation.js';
 import { commuteCacheKey, createCommuteScheduler, homeIsRoutable } from '../src/lib/commuteScheduler.js';
-import { computeCommute as computeCommuteRaw, parseCommuteRequest } from '../src/lib/commuteRouting.js';
+import * as commuteRouting from '../src/lib/commuteRouting.js';
+
+const { computeCommute: computeCommuteRaw, parseCommuteRequest } = commuteRouting;
+// Read lazily, so each limit test fails on its own against older code.
+const REQUEST_LIMITS = commuteRouting.REQUEST_LIMITS;
 
 // What the browser receives: the route answers with NextResponse.json, so the
 // server's prototype-free dictionaries are compared as plain JSON here.
@@ -563,7 +567,10 @@ test('review 2: 26 homes in one batch are all answered — requests stay within 
   assert.equal(scheduler._state().inFlight, 0);
 });
 
-test('review 2: the server defers (never drops) pairs past its limits, and the browser asks again', async () => {
+test('review 2: past its limits the server rejects the whole request (413), never truncates or drops a pair', async () => {
+  // Replaced (amplification fix after 73c2af0): the server no longer defers
+  // overflow pairs; the browser packs within the limits (test above) and a
+  // larger request is rejected whole before anything is read.
   const tables = await tablesFor();
   tables.homes = await manyHomes(26);
   const body = { scope: `${USER}:${SEARCH}`, groups: [
@@ -571,24 +578,20 @@ test('review 2: the server defers (never drops) pairs past its limits, and the b
     { homes: [{ id: 'm26', address: tables.homes[25].address }], destinations: [{ id: 'legacy-1', address: '1 Main St, Columbus, OH 43215' }] },
   ] };
   const p = provider();
-  const out = await computeCommute(body, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, includePrivate: true });
-  assert.equal(out.body.results.m26['legacy-1'].status, 'deferred');
-  assert.deepEqual(out.body.results.m25['legacy-1'], ok(10));
-  // A deferred pair is asked again (not cached); repeated deferral ends as Unknown.
-  for (const always of [false, true]) {
-    const timer = manual();
-    let n = 0;
-    const server = fakeServer((b) => {
-      n += 1;
-      const deferred = always || n === 1;
-      return { results: { [b.groups[0].homes[0].id]: { [b.groups[0].destinations[0].id]: deferred ? { status: 'deferred', minutes: null } : ok(7) } } };
-    });
-    const scheduler = createCommuteScheduler({ fetchImpl: server.fetchImpl, ...timer });
-    scheduler.schedule(homes[0], [places[0]]);
-    for (let i = 0; i < 6; i += 1) await timer.run();
-    const state = scheduler.read(homes[0], places[0]);
-    if (always) { assert.equal(state.status, 'unavailable'); assert.equal(server.calls.length, 4); } else { assert.equal(state.minutes, 7); assert.equal(server.calls.length, 2); }
-  }
+  const supabase = fakeSupabase(tables);
+  const out = await computeCommute(body, { supabase, user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, includePrivate: true });
+  assert.equal(out.status, 413);
+  assert.deepEqual(out.body, { error: 'request_too_large' });
+  assert.deepEqual(supabase.queries, []);
+  assert.deepEqual(p.calls, { geocode: [], routes: [] });
+  // A rejected request is Unknown in the browser, never a miss.
+  const timer = manual();
+  const server = { calls: [] };
+  const scheduler = createCommuteScheduler({ fetchImpl: async (url, o) => { server.calls.push(JSON.parse(o.body)); return { ok: false, status: 413, json: async () => ({ error: 'request_too_large' }) }; }, ...timer });
+  scheduler.schedule(homes[0], [places[0]]);
+  await timer.run();
+  assert.equal(scheduler.read(homes[0], places[0]).status, 'unavailable');
+  assert.equal(server.calls.length, 1); // cached for the session: no retry loop
 });
 
 test('review 3: provider, database and route errors never put an address, label, coordinate, limit or key in a log', async () => {
@@ -640,8 +643,9 @@ const LEGACY_PLACE = { id: 'legacy-1', address: '1 Main St, Columbus, OH 43215' 
 test('re-review 1: a crafted overflow request cannot modify Object.prototype', async () => {
   const many = Array.from({ length: 25 }, (_, i) => ({ id: `m${i + 1}`, address: `${i + 1} Maple St` }));
   const crafted = [
-    // past the 25-home limit, so the old deferred path wrote results['__proto__'][…]
-    { scope: `${USER}:${SEARCH}`, groups: [{ homes: [...many, { id: '__proto__', address: 'x' }], destinations: [{ id: 'polluted', address: 'x' }, LEGACY_PLACE] }] },
+    // 24 homes + '__proto__': within the size limits (after 73c2af0 a 26-entry
+    // group is a 413 before ids are looked at), so this reaches id validation
+    { scope: `${USER}:${SEARCH}`, groups: [{ homes: [...many.slice(0, 24), { id: '__proto__', address: 'x' }], destinations: [{ id: 'polluted', address: 'x' }, LEGACY_PLACE] }] },
     // the same through JSON, where "__proto__" is an own property
     JSON.parse(`{"scope":"${USER}:${SEARCH}","groups":[{"homes":${JSON.stringify(many)},"destinations":[{"id":"legacy-1","address":"x"}]},{"homes":[{"id":"__proto__","address":"x"}],"destinations":[{"id":"polluted","address":"x"}]}]}`),
     // nested dictionary: a place id that is a prototype key
@@ -658,6 +662,13 @@ test('re-review 1: a crafted overflow request cannot modify Object.prototype', a
       assert.deepEqual(out.body, { error: 'invalid_request' });
       assert.deepEqual(d.supabase.queries, []); // rejected before anything is read
     }
+    // The original oversized crafted request (26 entries) is now a 413, still
+    // without pollution or any read.
+    const d = await routeDeps();
+    const big = await computeCommuteRaw({ scope: `${USER}:${SEARCH}`, groups: [{ homes: [...many, { id: '__proto__', address: 'x' }], destinations: [{ id: 'polluted', address: 'x' }, LEGACY_PLACE] }] }, d);
+    assert.equal(big.status, 413);
+    assert.equal(({}).polluted, undefined);
+    assert.deepEqual(d.supabase.queries, []);
   } finally {
     delete Object.prototype.polluted;
   }
@@ -672,30 +683,26 @@ test('re-review 1: a crafted overflow request cannot modify Object.prototype', a
   assert.deepEqual(Object.keys(parsed.points), ['pd_0123456789abcdef']);
 });
 
-test('re-review 2: a ninth group is deferred, never dropped; past the hard bounds the request is rejected whole', async () => {
+test('re-review 2: a ninth group is never dropped: the whole request is rejected (413) before anything is read', async () => {
+  // Replaced (amplification fix after 73c2af0): overflow groups were deferred;
+  // now no request past 8 groups is processed at all.
   const tables = await tablesFor();
   tables.homes = await Promise.all(Array.from({ length: 9 }, (_, i) => resolvedHome(`g${i + 1}`, `${i + 1} Oak St, Columbus, OH 43206`)));
-  const p = provider();
   const groups = tables.homes.map((h) => ({ homes: [{ id: h.id, address: h.address }], destinations: [LEGACY_PLACE] }));
-  const out = await computeCommute({ scope: `${USER}:${SEARCH}`, groups }, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, includePrivate: true });
-  for (let i = 1; i <= 8; i += 1) assert.deepEqual(out.body.results[`g${i}`]['legacy-1'], ok(10));
-  assert.deepEqual(out.body.results.g9['legacy-1'], { minutes: null, status: 'deferred' });
-  assert.equal(p.calls.routes.length, 8); // the deferred group costs nothing now
-  // A pair that is both in an accepted group and in an overflow group is routed.
-  const twice = await computeCommute({ scope: `${USER}:${SEARCH}`, groups: [...groups.slice(0, 8), groups[0]] }, { supabase: fakeSupabase(tables), user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: provider().fetchImpl, log: silent().log });
-  assert.deepEqual(twice.body.results.g1['legacy-1'], ok(10));
-  // Hard bounds: more than 64 groups, or more than 200 ids in a group.
-  for (const body of [
-    { groups: Array.from({ length: 65 }, () => groups[0]) },
-    { groups: [{ homes: Array.from({ length: 201 }, (_, i) => ({ id: `x${i}`, address: 'x' })), destinations: [LEGACY_PLACE] }] },
-    { groups: [{ homes: [{ id: 'h1', address: 'x' }], destinations: Array.from({ length: 201 }, (_, i) => ({ id: `d${i}`, address: 'x' })) }] },
-  ]) {
-    const d = await routeDeps();
-    const rejected = await computeCommute({ scope: `${USER}:${SEARCH}`, ...body }, d);
-    assert.equal(rejected.status, 413);
-    assert.deepEqual(rejected.body, { error: 'request_too_large' });
-    assert.deepEqual(d.supabase.queries, []);
-  }
+  const at = async (list) => {
+    const p = provider();
+    const supabase = fakeSupabase(tables);
+    const out = await computeCommute({ scope: `${USER}:${SEARCH}`, groups: list }, { supabase, user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, includePrivate: true });
+    return { out, p, supabase };
+  };
+  const eight = await at(groups.slice(0, 8));
+  for (let i = 1; i <= 8; i += 1) assert.deepEqual(eight.out.body.results[`g${i}`]['legacy-1'], ok(10));
+  assert.equal(eight.p.calls.routes.length, 8);
+  const nine = await at(groups);
+  assert.equal(nine.out.status, 413);
+  assert.deepEqual(nine.out.body, { error: 'request_too_large' });
+  assert.deepEqual(nine.supabase.queries, []);
+  assert.deepEqual(nine.p.calls, { geocode: [], routes: [] });
 });
 
 test('re-review 3: log fields come only from explicit allowlists, with generic fallbacks', async () => {
@@ -729,4 +736,131 @@ test('re-review 3: log fields come only from explicit allowlists, with generic f
   assert.ok(!JSON.stringify(failing.lines).includes('MAPLE'));
   // No pattern-based checks remain in the log sanitizer.
   assert.doesNotMatch(read('src/lib/commuteRouting.js'), /SAFE_(CODE|NAME|DB_CODE)/);
+});
+
+/* ------------------- response amplification (final review of 73c2af0) ------------------- */
+
+// Counts every read and provider call; nothing here touches a real service.
+function countingDeps(tables) {
+  const p = provider();
+  const supabase = fakeSupabase(tables);
+  return { p, supabase, deps: { supabase, user: { id: USER }, search: { id: SEARCH }, env: ENV, fetchImpl: p.fetchImpl, log: silent().log, privateCache: new Map(), includePrivate: true } };
+}
+const ids = (prefix, n, offset = 0) => Array.from({ length: n }, (_, i) => `${prefix}${i + offset}`);
+const tooLarge = async (body) => {
+  const { p, supabase, deps: d } = countingDeps(await tablesFor());
+  const out = await computeCommuteRaw(body, d);
+  assert.equal(out.status, 413);
+  assert.deepEqual(out.body, { error: 'request_too_large' });
+  assert.ok(JSON.stringify(out.body).length <= 64, 'constant, small body');
+  assert.deepEqual(supabase.queries, [], 'no search-specific read');
+  assert.deepEqual(p.calls, { geocode: [], routes: [] }, 'no provider call');
+};
+const accepted = async (body) => {
+  const { deps: d } = countingDeps(await tablesFor());
+  const out = await computeCommuteRaw(body, d);
+  assert.equal(out.status, 200);
+  return out;
+};
+
+test('amplification: both reviewed requests (9 x 200 x 200 and 64 x 200 x 200 ids) are rejected whole', async () => {
+  for (const groupCount of [9, 64]) {
+    const groups = Array.from({ length: groupCount }, (_, g) => ({ homes: ids(`h${g}x`, 200), destinations: ids(`d${g}x`, 200) }));
+    await tooLarge({ groups });
+    await tooLarge({ scope: `${USER}:${SEARCH}`, groups });
+  }
+});
+
+test('amplification: each limit accepts its exact maximum and rejects one more, independently', async () => {
+  const L = REQUEST_LIMITS;
+  assert.deepEqual([L.groups, L.distinctHomes, L.distinctDestinations, L.entriesPerGroupArray, L.points], [8, 25, 25, 25, 25]);
+  const one = { homes: ['h1'], destinations: ['legacy-1'] };
+  // groups
+  await accepted({ groups: Array.from({ length: 8 }, () => one) });
+  await tooLarge({ groups: Array.from({ length: 9 }, () => one) });
+  // distinct homes across the request (13 + 12 = 25; 13 + 13 = 26)
+  await accepted({ groups: [{ homes: ids('a', 13), destinations: ['legacy-1'] }, { homes: ids('a', 12, 13), destinations: ['legacy-1'] }] });
+  await tooLarge({ groups: [{ homes: ids('a', 13), destinations: ['legacy-1'] }, { homes: ids('a', 13, 13), destinations: ['legacy-1'] }] });
+  // distinct places across the request
+  await accepted({ groups: [{ homes: ['h1'], destinations: ids('d', 13) }, { homes: ['h1'], destinations: ids('d', 12, 13) }] });
+  await tooLarge({ groups: [{ homes: ['h1'], destinations: ids('d', 13) }, { homes: ['h1'], destinations: ids('d', 13, 13) }] });
+  // a single group array (homes, then places)
+  await accepted({ groups: [{ homes: ids('a', 25), destinations: ['legacy-1'] }] });
+  await tooLarge({ groups: [{ homes: ids('a', 26), destinations: ['legacy-1'] }] });
+  await accepted({ groups: [{ homes: ['h1'], destinations: ids('d', 25) }] });
+  await tooLarge({ groups: [{ homes: ['h1'], destinations: ids('d', 26) }] });
+  // points sent back
+  const pts = (n) => Object.fromEntries(ids('pd', n).map((id) => [id, { address: 'x', latitude: 1, longitude: 1 }]));
+  await accepted({ groups: [one], points: pts(25) });
+  await tooLarge({ groups: [one], points: pts(26) });
+  // the legacy { homeIds, destinationIds } shape has the same limits
+  await accepted({ homeIds: ids('a', 25), destinationIds: ids('d', 25) });
+  await tooLarge({ homeIds: ids('a', 26), destinationIds: ['legacy-1'] });
+  await tooLarge({ homeIds: ['h1'], destinationIds: ids('d', 26) });
+});
+
+test('amplification: repeated ids and overlapping groups cannot get past the limits', async () => {
+  // 26 copies of one id in one array: raw length counts, not distinct ids.
+  await tooLarge({ groups: [{ homes: Array(26).fill('h1'), destinations: ['legacy-1'] }] });
+  await tooLarge({ groups: [{ homes: ['h1'], destinations: Array(26).fill('legacy-1') }] });
+  // Eight groups that overlap completely are accepted: 25 x 25 unique pairs at most.
+  const full = { homes: ids('a', 25), destinations: ids('d', 25) };
+  await accepted({ groups: Array.from({ length: 8 }, () => full) });
+  // Overlapping groups whose union is 26 distinct homes or places are not.
+  await tooLarge({ groups: [...Array.from({ length: 7 }, () => full), { homes: ['a25'], destinations: ['d0'] }] });
+  await tooLarge({ groups: [...Array.from({ length: 7 }, () => full), { homes: ['a0'], destinations: ['d25'] }] });
+  // A ninth copy of an identical group is still a ninth group.
+  await tooLarge({ groups: Array.from({ length: 9 }, () => full) });
+});
+
+test('amplification: malformed structures stay 400, before any read', async () => {
+  for (const body of [null, [], 'x', { groups: {} }, { groups: [null] }, { groups: [[]] }, { groups: [{ homes: 'h1', destinations: ['legacy-1'] }] },
+    { groups: [{ homes: ['h1'], destinations: [{ id: 'legacy-1', address: 7 }] }] },
+    { groups: [{ homes: ['h1'], destinations: [{ id: 'legacy-1', address: 'x'.repeat(1001) }] }] },
+    { groups: [{ homes: ['h1'], destinations: ['legacy-1'] }], points: [] },
+    { scope: 7, groups: [{ homes: ['h1'], destinations: ['legacy-1'] }] }]) {
+    const { p, supabase, deps: d } = countingDeps(await tablesFor());
+    const out = await computeCommuteRaw(body, d);
+    assert.equal(out.status, 400, JSON.stringify(body)?.slice(0, 60));
+    assert.deepEqual(out.body, { error: 'invalid_request' });
+    assert.deepEqual(supabase.queries, []);
+    assert.deepEqual(p.calls, { geocode: [], routes: [] });
+  }
+});
+
+test('amplification: the largest valid request has a bounded response; every pair is answered once', async () => {
+  // 25 resolved homes x 25 resolved legacy places with UUID-length ids, in 8
+  // overlapping groups: the largest response the server can produce.
+  const uuid = (kind, i) => `00000000-0000-4000-8000-${kind}${String(i).padStart(11, '0')}`;
+  const tables = await tablesFor();
+  tables.homes = await Promise.all(Array.from({ length: 25 }, (_, i) => resolvedHome(uuid(1, i), `${i + 1} Birch St, Columbus, OH 43206`)));
+  tables.commute_destinations = await Promise.all(Array.from({ length: 25 }, async (_, i) => ({ id: uuid(2, i), search_id: SEARCH, user_id: USER, label: `P${i}`, address: `${i + 1} Main St, Columbus, OH 43215`, latitude: 39.96, longitude: -83, coordinate_status: 'resolved', coordinate_address_fingerprint: await addressFingerprint(`${i + 1} Main St, Columbus, OH 43215`) })));
+  const homesIn = tables.homes.map((h) => ({ id: h.id, address: h.address }));
+  const placesIn = tables.commute_destinations.map((d) => ({ id: d.id, address: d.address }));
+  const groups = Array.from({ length: 8 }, () => ({ homes: homesIn, destinations: placesIn }));
+  const { p, deps: d } = countingDeps(tables);
+  const out = await computeCommuteRaw({ scope: `${USER}:${SEARCH}`, groups }, d);
+  assert.equal(out.status, 200);
+  let pairs = 0;
+  for (const h of Object.keys(out.body.results)) pairs += Object.keys(out.body.results[h]).length;
+  assert.equal(pairs, 625); // 25 x 25, each exactly once
+  for (const h of homesIn) for (const place of placesIn) assert.equal(out.body.results[h.id][place.id].status, 'ok');
+  const bytes = JSON.stringify(out.body).length;
+  assert.ok(bytes < 96 * 1024, `response ${bytes} bytes`);
+  console.log(`# max valid response: ${pairs} pairs, ${bytes} bytes`);
+  assert.equal(p.calls.geocode.length, 0); // stored coordinates reused
+  assert.equal(p.calls.routes.length, 8); // one matrix per group, as before
+});
+
+test('amplification: the route checks size, structure and ids before the search-specific read', () => {
+  const route = read('src/app/api/commute/route.js');
+  const auth = route.indexOf('supabase.auth.getUser()');
+  const validate = route.indexOf('parseCommuteRequest(body)');
+  const searchRead = route.indexOf('resolveActiveSearch(supabase, user.id)');
+  assert.ok(auth > 0 && auth < validate && validate < searchRead, 'auth, then validation, then the search read');
+  assert.match(route, /const MAX_BODY_BYTES = 256 \* 1024;/);
+  assert.match(route, /declared > MAX_BODY_BYTES\) return \{ tooLarge: true \}/);
+  // Overflow expansion and deferral are gone, server and browser.
+  assert.doesNotMatch(read('src/lib/commuteRouting.js'), /deferred|overflowGroups|HARD_LIMITS/);
+  assert.doesNotMatch(read('src/lib/commuteScheduler.js'), /deferr|MAX_DEFERRALS/);
 });
