@@ -41,6 +41,14 @@ const checkedRadios = (scope) => scope.locator('input[type="radio"]:checked').co
 // A Design Foundation option: its radio input covers the label, so it is the input that is checked.
 const option = (scope, text) => scope.locator('label.fdn-option').filter({ hasText: text }).locator('input[type="radio"]');
 
+// Package 5c: a card is in the next three or under "Review more" (a Sheet).
+async function card(page, role, name) {
+  const review = page.getByTestId('property-evidence-review');
+  const inline = review.getByRole(role, { name });
+  if (await inline.count()) return inline;
+  await review.getByRole('button', { name: /^Review more/ }).click();
+  return page.locator('.fdn-sheet[role="dialog"]').getByRole(role, { name });
+}
 async function overflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
@@ -82,14 +90,15 @@ const JOURNEYS = [
     await option(beds, /5$/).check();
     await beds.getByRole('button', { name: 'Keep this one' }).click();
     await page.waitForFunction(() => document.querySelector('[data-testid="preview-evidence"]').dataset.beds === '5');
-    await review.getByText('Saved. Match uses it now.').waitFor();
-    const hoa = review.getByRole('group', { name: 'Is there no HOA?' });
+    await review.getByText('Saved. Match uses it now.').first().waitFor();
+    const hoa = await card(page, 'group', 'Is there no HOA?');
     await option(hoa, /^Yes$/).check();
     await page.waitForFunction(() => document.querySelector('[data-testid="preview-evidence"]').dataset.hasHoa === 'false');
-    const layout = review.getByRole('group', { name: 'Is this a single-story home?' });
+    const layout = await card(page, 'group', 'Is this a single-story home?');
     await option(layout, /^Not sure$/).click();
-    await layout.waitFor({ state: 'detached' });
+    await page.waitForTimeout(200);
     expect(await state.getAttribute('data-layout') === '', 'Not sure writes nothing');
+    if (await page.locator('.fdn-sheet[role="dialog"]').count()) await page.keyboard.press('Escape');
     const writes = JSON.parse(await state.getAttribute('data-writes'));
     expect(writes.length === 2 && writes[0].actions.beds === 'chose_in_conflict' && writes[1].actions.hasHoa === 'confirmed_from_listing', `writes: ${JSON.stringify(writes)}`);
     await review.scrollIntoViewIfNeeded();
@@ -118,9 +127,10 @@ const JOURNEYS = [
     // 5b review #1: a co-buyer moved the home to another property before this
     // member's Yes landed. The write carried its basis and is refused; nothing saved.
     const review = page.getByTestId('property-evidence-review');
-    const hoa = review.getByRole('group', { name: 'Is there no HOA?' });
+    const hoa = await card(page, 'group', 'Is there no HOA?');
     await option(hoa, /^Yes$/).check();
-    await review.getByText(/changed to a different property/).waitFor();
+    await review.getByText(/changed to a different property/).first().waitFor();
+    if (await page.locator('.fdn-sheet[role="dialog"]').count()) await page.keyboard.press('Escape');
     const state = page.getByTestId('preview-evidence');
     const basis = JSON.parse(await state.getAttribute('data-basis'));
     expect(basis?.address === '51613 Sass Rd, New Baltimore, MI 48047' && basis?.claim?.type === 'offer' && basis.claim.id === 'hasHoa:false', 'the write names its property and evidence');
@@ -132,7 +142,9 @@ const JOURNEYS = [
   { name: 'realtor', query: 'view=evidence&state=realtor', act: async (page, shot) => {
     const review = page.getByTestId('property-evidence-review');
     await review.waitFor();
-    expect(await review.locator('input, button').count() === 0, 'read-only view has no controls');
+    // No answer or dismiss controls; 5c's "Review more" / "More we found" only open lists.
+    expect(await review.locator('input').count() === 0, 'read-only view has no answer controls');
+    expect(await review.locator('button').filter({ hasNotText: /^(Review more|More we found|The listing describes it as…) \(\d+\)$/ }).count() === 0, 'read-only view has no controls');
     await review.getByText('Sources disagree on bedroom count').waitFor();
     await review.scrollIntoViewIfNeeded();
     await shot('6-realtor-read-only');

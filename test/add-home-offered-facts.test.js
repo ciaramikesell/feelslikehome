@@ -91,22 +91,20 @@ test('provenance: a later-added offer reads From listing only while it holds the
   assert.equal(fieldProvenance(null, home.listingImport, 'laundryLocation'), 'unknown');
 });
 
-test('wiring: Save keeps the offers; Home Facts shows one row and a sheet, unchecked; Add uses the ordinary save, empty fields only', () => {
+test('wiring: Save keeps the offers; Home Facts confirms each in the ordered queue, unchecked; Add uses the ordinary save, empty fields only', () => {
   assert.match(modal, /importResultWithOfferedFacts\(importResultWithHomeFacts\(importResult, usedFacts, form\), offeredHomeFacts\(factSuggestions, usedFacts, form\)\)/);
-  // Home Facts: one quiet row, no inline fold-out; Review opens the shared checklist in a sheet.
-  const entry = facts.match(/function OfferedFactsEntry[\s\S]*?\n\}/)[0];
-  assert.match(entry, /From the listing · \{count\} detail\{count === 1 \? '' : 's'\} not added yet/);
-  assert.match(entry, /<button type="button" className="flh-offered-review" onClick=\{\(\) => setOpen\(true\)\} aria-haspopup="dialog">Review<\/button>/);
-  assert.match(entry, /if \(!count\) return null;/);
-  assert.doesNotMatch(facts.slice(facts.indexOf('function OfferedFactsEntry'), facts.indexOf('export default function')), /<details/, 'offered facts still use their review sheet');
-  assert.match(facts, /\{!isReadOnly && <OfferedFactsEntry home=\{home\} onAdd=\{save\} \/>\}/, 'Realtors and read-only views never see it');
-  const sheet = read('src/components/FactChecklist.jsx').match(/export function OfferedFactsSheet[\s\S]*?\n\}/)[0];
-  assert.match(sheet, /<Sheet open=\{open && offered\.length > 0\}/);
-  assert.match(sheet, /const \[chosen, setChosen\] = useState\(\{\}\);/, 'nothing preselected');
-  assert.match(sheet, /isSelected=\{\(item\) => !!chosen\[item\.id\]\}/);
-  assert.match(sheet, /const after = applyHomeFactSuggestion\(next, item\);/, 'empty fields only, values that fit');
-  assert.match(sheet, /<FactChecklistRows /, 'the same checklist as Add Home');
-  assert.doesNotMatch(sheet, /checks|onAnswer|listingImport/, 'no Match answers, no listing_import write');
+  // Package 5c: Home Facts confirms each offered fact in the one ordered queue
+  // (PropertyEvidenceReview), not in a separate row and sheet. Nothing preselected
+  // (ConfirmCard); empty fields only, with values that fit; read-only views never see them.
+  assert.doesNotMatch(facts, /OfferedFactsEntry|OfferedFactsSheet/);
+  const queue = read('src/lib/confirmationOrder.js');
+  assert.match(queue, /for \(const fact of pendingOfferedFacts\(home\)\)/);
+  const review = read('src/components/PropertyEvidenceReview.jsx');
+  assert.match(review, /if \(applyHomeFactSuggestion\(home, item\.fact\) === home\) \{[^\n]*Nothing was changed/, 'empty fields only, values that fit');
+  assert.match(review, /onAddFact\(\{ \[item\.fact\.field\]: item\.fact\.value \}\);/, 'the ordinary Home Facts save');
+  assert.match(review, /item\.type !== 'fact' \|\| \(editable && typeof onAddFact === 'function'\)/, 'Realtors and read-only views never see them');
+  assert.match(facts, /onAddFact: canEdit && editor \? save : null,/);
+  assert.doesNotMatch(review.slice(review.indexOf('const answerFact'), review.indexOf('const answerPersonal')).replace(/\/\/[^\n]*/g, ''), /checks|onAnswerCriterion|listingImport/, 'no Match answers, no listing_import write');
   // A re-paste that only restates kept facts or personal mentions never claims the text said nothing.
   assert.match(modal, /if \(!details && !answers && !facts && mentioned\) return \[reset, 'Nothing new to add from that text\. What it mentions is noted below, and anything you already added is kept\.'\]/);
   assert.match(modal, /const mentioned = homeFactDisagreements\(pasteText, next\)\.length \+ \(personalDeferred/);

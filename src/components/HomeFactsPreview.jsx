@@ -16,7 +16,7 @@ import { combineImportResults } from '@/lib/listingTextHomeFacts';
 import { listingImportSnapshot } from '@/lib/importSnapshot';
 import { extractListingEvidence } from '@/lib/extractListing';
 import { recordAttribution } from '@/lib/propertyEvidence';
-import { recordListingAnswers, recordPresenceAnswers } from '@/lib/listingTextAnswers';
+import { recordListingAnswers, recordPresenceAnswers, savedListingAnswers } from '@/lib/listingTextAnswers';
 
 // Fixtures for the development-only Home Facts preview (src/app/dev/home-facts/page.dev.js, never part of a production build).
 // Renders the real <HomeDetail> and <HomeModal> with deterministic data; no
@@ -140,7 +140,11 @@ function AddHomePreview({ state, priorities }) {
 const EVIDENCE_ADDRESS = '51613 Sass Rd, New Baltimore, MI 48047';
 const COBUYER_ID = '00000000-0000-4000-8000-000000000099';
 const MOVED_ADDRESS = '51700 Sass Rd, New Baltimore, MI 48047';
-function evidenceHome() {
+// Package 5c (state=queue, queue-b): the same kind of home with more to
+// confirm (a fireplace line, a subjective claim, an offered laundry fact), for
+// two buyers whose priorities differ (queue-b), so the order differs.
+const QUEUE_LINES = 'Fireplace: Yes\nGorgeous, sun-filled kitchen.\nLaundry room on the main floor.';
+function evidenceHome(queue = false) {
   const lookup = {
     fields: { address: EVIDENCE_ADDRESS, price: '335000', beds: '5', baths: '2', sqft: '2080', lotSize: '0.29 acres', yearBuilt: '1993', propertyType: 'house' },
     listingFacts: [
@@ -149,29 +153,40 @@ function evidenceHome() {
     ],
     descriptionFeatures: [], listing: null, sources: { property: 'ok', listing: 'none' }, searchedAddress: EVIDENCE_ADDRESS,
   };
-  const text = `${EVIDENCE_ADDRESS}\n$335,000\n4 bd 2 ba 2,080 sqft\nNo HOA. Quiet street close to the marina.`;
+  const text = `${EVIDENCE_ADDRESS}\n$335,000\n4 bd 2 ba 2,080 sqft\nNo HOA. Quiet street close to the marina.${queue ? `\n${QUEUE_LINES}` : ''}`;
   const textResult = {
     fields: {}, sourceFields: { text: { address: EVIDENCE_ADDRESS, price: '335000', beds: '4', baths: '2', sqft: '2080' } },
     descriptionFeatures: [], suggestions: [], source: 'raw-text',
     extraction: extractListingEvidence(text, { capturedAt: '2026-12-14T15:02:00.000Z', searchType: 'purchase' }),
   };
-  const listingImport = listingImportSnapshot(combineImportResults(lookup, textResult), '2026-12-14T15:04:00.000Z', { addedBy: USER_ID, address: EVIDENCE_ADDRESS });
+  const snapshot = listingImportSnapshot(combineImportResults(lookup, textResult), '2026-12-14T15:04:00.000Z', { addedBy: USER_ID, address: EVIDENCE_ADDRESS });
+  const listingImport = queue ? { ...snapshot, offeredFacts: [{ field: 'laundryLocation', value: 'first_floor', display: 'First floor', sourceProvider: 'user_paste', evidence: 'Laundry room on the main floor.' }] } : snapshot;
   return {
     ...emptyHome(), id: HOME_ID, userId: USER_ID, createdAt: '2026-12-14T15:04:00.000Z', photoUrl: PHOTO,
     address: EVIDENCE_ADDRESS, price: '335000', baths: '2', sqft: '2080', lotSize: '0.29 acres', yearBuilt: '1993', propertyType: 'house',
     listingImport, checks: {},
   };
 }
-function evidencePriorities() {
+function evidencePriorities(state) {
+  if (state === 'queue-b') {
+    // Another buyer: No HOA and Fireplace are Must Haves; bedrooms are Nice to Have.
+    let other = previewPriorities();
+    other.bedsMin = { ...other.bedsMin, tier: 'nice' };
+    other = addCriterion(other, { categoryKey: 'location', label: 'No HOA', kind: 'check' }, 'must');
+    other = addCriterion(other, { categoryKey: 'features', label: 'Fireplace', kind: 'check' }, 'must');
+    return addCriterion(other, { categoryKey: 'features', label: 'First-Floor Primary', kind: 'check' }, 'nice');
+  }
   let next = previewPriorities();
+  if (state === 'queue') next = addCriterion(next, { categoryKey: 'features', label: 'Fireplace', kind: 'check' }, 'nice');
   next = addCriterion(next, { categoryKey: 'features', label: 'First-Floor Primary', kind: 'check' }, 'must');
   next = addCriterion(next, { categoryKey: 'location', label: 'No HOA', kind: 'check' }, 'important');
   return next;
 }
 function EvidencePreview({ state }) {
-  const priorities = evidencePriorities();
+  const priorities = evidencePriorities(state);
   const vocabulary = homeVocabulary(priorities);
-  const [home, setHome] = useState(evidenceHome);
+  const queue = state === 'queue' || state === 'queue-b';
+  const [home, setHome] = useState(() => evidenceHome(queue));
   const [writes, setWrites] = useState([]);
   const [basis, setBasis] = useState(null);
   const readOnly = state === 'realtor';
@@ -201,7 +216,10 @@ function EvidencePreview({ state }) {
     },
     registerDraft: () => {}, failed: [], settle: async () => true,
   };
-  const listingAnswers = [...recordListingAnswers(home.listingImport, priorities, home.checks, { address: home.address }), ...recordPresenceAnswers(home, priorities, home.checks)];
+  // As HomeOverlay builds them: pasted text first, then the property record.
+  const pastedAnswers = savedListingAnswers(home.listingImport, priorities, home.checks, { address: home.address });
+  const recordAnswers = [...recordListingAnswers(home.listingImport, priorities, home.checks, { address: home.address }), ...recordPresenceAnswers(home, priorities, home.checks)];
+  const listingAnswers = [...pastedAnswers, ...recordAnswers.filter((item) => !pastedAnswers.some((pasted) => pasted.key === item.key))];
   const match = computeMatch(home, priorities);
   const answer = (item, next) => {
     const patch = criterionAnswerPatch(home, item.key, next, priorities.searchType);
@@ -209,8 +227,9 @@ function EvidencePreview({ state }) {
   };
   return <main className="hh-root flh-evidence-preview" style={{ padding: 16 }}>
     <p role="status" data-testid="preview-evidence" data-beds={home.beds ?? ''} data-has-hoa={String(home.hasHoa ?? '')} data-layout={(home.homeLayout || []).join('|')}
-      data-garage-check={String(home.checks?.['exterior:Garage'] ?? '')} data-writes={JSON.stringify(writes)} data-basis={JSON.stringify(basis)} data-address={home.address} data-match={match.pct ?? ''} className="sr-only">Preview state</p>
-    <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} readOnly={readOnly} editor={editor} userId={USER_ID} showHeading />
+      data-garage-check={String(home.checks?.['exterior:Garage'] ?? '')} data-writes={JSON.stringify(writes)} data-basis={JSON.stringify(basis)} data-address={home.address} data-match={match.pct ?? ''} data-checks={JSON.stringify(home.checks || {})} data-laundry={home.laundryLocation ?? ''} className="sr-only">Preview state</p>
+    <HomeFacts home={home} priorities={priorities} vocabulary={vocabulary} readOnly={readOnly} editor={editor} userId={USER_ID} showHeading
+      confirmations={readOnly ? null : { listingAnswers, onAnswerCriterion: (key, next) => answer({ key }, next) }} />
     <MatchCriteria home={home} priorities={priorities} match={match} readOnly={readOnly} onAnswer={answer} listingAnswers={listingAnswers} />
   </main>;
 }

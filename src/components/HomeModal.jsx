@@ -19,7 +19,9 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import NoteListFields from '@/components/NoteListFields';
 import { AddFactsButton, FactChecklistRows } from '@/components/FactChecklist';
 import { resolveImport } from '@/lib/importDomain';
-import { ConflictChoice, EvidenceBadge } from '@/components/foundation/Foundation';
+import { Button, ConflictChoice, EvidenceBadge } from '@/components/foundation/Foundation';
+import { conflictItemKey } from '@/lib/confirmationOrder';
+import { DISMISSED_ON_DEVICE_LABEL, createDraftDismissals } from '@/lib/evidenceDismissals';
 import { allowlistedPatch, applyPastedFields, applyRecordFields, draftConflicts, nextAppliedFields, textStatesNoHoa } from '@/lib/evidenceConflicts';
 import { appendAllSuggestions, appendSuggestionToNotes, extractEnrichmentSuggestions } from '@/lib/importReview';
 import { applyListingAnswer, hasRecordedAnswer, listingTextEvidence, resuggestListingAnswers, undoListingAnswer } from '@/lib/listingTextAnswers';
@@ -572,7 +574,7 @@ function conflictValueText(field, value, rental = false) {
   return String(value);
 }
 function DraftConflicts({ review }) {
-  if (!review?.conflicts.length) return null;
+  if (!review?.conflicts.length && !review?.dismissed?.length) return null;
   return <div className="flh-foundation flh-draft-conflicts" data-testid="draft-conflicts">
     {review.conflicts.map((conflict) => <div key={conflict.field} className="flh-draft-conflict">
       <ConflictChoice
@@ -590,7 +592,17 @@ function DraftConflicts({ review }) {
           ? `These say different things. Your value, ${conflictValueText(conflict.field, conflict.current, review.rental)}, stays until you choose.`
           : 'These say different things. Choose one to keep, or decide later. Until then it stays Unknown.'}
       />
+      {review.onDismiss && <Button variant="quiet" onClick={() => review.onDismiss(conflict)} aria-label={`Dismiss: which ${conflict.label} is right`}>Dismiss suggestion</Button>}
     </div>)}
+    {review.dismissed?.length > 0 && <section className="flh-cq-group" data-group="dismissed" aria-label={`Dismissed (${review.dismissed.length})`}>
+      <p className="flh-cq-dismissed-head">Dismissed ({review.dismissed.length})</p>
+      <p className="flh-cq-note">Only you see these, and only on this device once the home is saved. Each stays Unknown.</p>
+      <ul className="flh-cq-list flh-cq-dismissed">{review.dismissed.map((conflict) => <li key={conflict.field} className="flh-cq-dismissed-item">
+        <span className="flh-cq-dismissed-title">Sources disagree on {conflict.label}</span>
+        <small className="flh-cq-dismissed-label">{DISMISSED_ON_DEVICE_LABEL}</small>
+        <Button variant="quiet" onClick={() => review.onUndoDismiss(conflict)} aria-label={`Undo dismiss: ${conflict.label}`}>Undo</Button>
+      </li>)}</ul>
+    </section>}
   </div>;
 }
 
@@ -960,6 +972,10 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   const pastedNoHoa = () => !!pastedResultRef.current?.sourceFields?.textNoHoa;
   const [conflictChoices, setConflictChoices] = useState({});
   const [conflictsLater, setConflictsLater] = useState([]);
+  // Package 5c (§8): a disagreement this member dismisses before the home is
+  // saved is held in memory for the property the draft names, written to this
+  // device under the new home only after a successful save of that property.
+  const [draftDismissals, setDraftDismissals] = useState(() => createDraftDismissals());
   const networkLookups = useRef(0);
   const lookupInFlight = useRef(false);
   const cooldownUntil = useRef(0);
@@ -1169,6 +1185,12 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         if (quickSave && saved?.id) {
           setSavedHome(savedHomeSummary(form, { id: saved.id, photoUrl: finalPhotoUrl, photoFailed, searchType: priorities.searchType, listingStatus: providerResult?.listing?.status }));
         }
+        // Saved: this member's draft dismissals for the property saved are
+        // remembered on this device under its home id (never sent anywhere).
+        // Any for another property are dropped with the draft.
+        const savedId = saved?.id || form.id;
+        if (savedId && userId && draftDismissals.entries.length) draftDismissals.persist({ userId, homeId: savedId, address: form.address });
+        setDraftDismissals((draft) => draft.clear());
       } catch (saveErr) {
         console.error('Save home failed', saveErr);
         // If the shared home row was already persisted before this failure
@@ -1223,7 +1245,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
         return clearListingMaterial(f, clearValues ? held : { fields: held.fields.filter((key) => COORDINATE_FIELDS.includes(key)), answers: [] });
       });
       importApplied.current = {};
-      setConflictChoices({}); setConflictsLater([]);
+      setConflictChoices({}); setConflictsLater([]); setDraftDismissals((draft) => draft.clear());
       pastedResultRef.current = null;
       setProviderResult(null); setImportResult(null); setLastLookupAddress(''); bindPasted('');
       if (!keepText) { setPasteText(''); setParseMsg(''); }
@@ -1452,9 +1474,15 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
   // Package 5b: where the property lookup and pasted text disagree. Read from
   // what each source stated, so the result is the same in either order.
   textOwnRef.current = pastedResultRef.current?.sourceFields?.text || null;
+  const openConflicts = draftConflicts({ recordFields: allowlistedPatch(providerResult?.fields || {}, 'record'), textFields: textOwnRef.current || {}, form, chosen: conflictChoices })
+    .filter((conflict) => conflict.state !== 'chosen');
+  const draftDismissed = draftDismissals.forAddress(form.address);
+  const dismissKey = (conflict) => conflictItemKey(conflict.field, conflict.options.map((option) => option.value));
   const conflictReview = {
-    conflicts: draftConflicts({ recordFields: allowlistedPatch(providerResult?.fields || {}, 'record'), textFields: textOwnRef.current || {}, form, chosen: conflictChoices })
-      .filter((conflict) => conflict.state !== 'chosen' && !conflictsLater.includes(conflict.field)),
+    conflicts: openConflicts.filter((conflict) => !conflictsLater.includes(conflict.field) && !draftDismissed[dismissKey(conflict)]),
+    dismissed: openConflicts.filter((conflict) => draftDismissed[dismissKey(conflict)]),
+    onDismiss: (conflict) => setDraftDismissals((draft) => draft.add({ itemKey: dismissKey(conflict), address: form.address })),
+    onUndoDismiss: (conflict) => setDraftDismissals((draft) => draft.remove({ itemKey: dismissKey(conflict), address: form.address })),
     capturedAt: importResult?.extraction?.capturedAt || null,
     lookedUpAt: providerResult?.lookedUpAt || null,
     rental: searchIntentCapabilities(priorities.searchType).showsRentalFacts,
@@ -1533,7 +1561,7 @@ export default function HomeModal({ initial, priorities, sharedFactAwareness = {
     setImportResult(null); setProviderResult(null); setImportErrorMsg(''); setSaveErrorMsg(''); setStaleHold(false);
     setLastLookupAddress(''); setEditDetailsOpen(false); bindPasted(''); setLinkFor(null);
     importApplied.current = {};
-    setConflictChoices({}); setConflictsLater([]);
+    setConflictChoices({}); setConflictsLater([]); setDraftDismissals((draft) => draft.clear());
     if (carry) setForm(carry.draft);
     else setForm((f) => freshDraft(f, { apartment: vocabulary.apartment }));
     const { line1 } = splitAddressLines(fromAddress);
