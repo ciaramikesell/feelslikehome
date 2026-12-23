@@ -342,7 +342,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     needs: ['Buyer-answered only. A street name ("Court", "Circle") is not evidence.'],
   }),
   preset('location', 'walkable-neighborhood', 'Walkable neighborhood', identity('location', 'Walkable Neighborhood'), {
-    image: illustration('walkable-neighborhood', 'Store'),
+    image: photo('sidewalks'),
     needs: ['Buyer-answered only. Never assumed from a municipality or an address; no walkability score is used.'],
     relationships: [
       rel('distinct_from', 'location:Walkable to Town', 'An earlier, narrower choice; buyers who chose it keep it.'),

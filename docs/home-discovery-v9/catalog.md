@@ -63,7 +63,7 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 | Outdoor | Attached garage | `exterior:Garage` + qualifier `attached` | catalog | Buyer · Home Fact | photo `garage-attached` | alternative Detached garage; not `exterior:Attached garage` |
 | Outdoor | Detached garage | `exterior:Garage` + qualifier `detached` | catalog | Buyer · Home Fact | photo `garage-detached` | alternative Attached garage; not `exterior:Detached garage` |
 | Location & Neighborhood | Cul-de-sac | `location:Cul-de-Sac` | catalog | Buyer | photo `cul-de-sac` | — |
-| Location & Neighborhood | Walkable neighborhood | `location:Walkable Neighborhood` | catalog | Buyer | illustration `walkable-neighborhood` (photo needed) | never inferred from an address |
+| Location & Neighborhood | Walkable neighborhood | `location:Walkable Neighborhood` | catalog | Buyer | photo `sidewalks` | never inferred from an address |
 | Location & Neighborhood | Low-traffic street | `location:Low-Traffic Street` | catalog | Buyer | photo `low-traffic-street` | — |
 | Location & Neighborhood | No HOA | `location:No HOA` | catalog | Buyer · Home Fact | illustration `no-hoa` (photo needed) | missing HOA information stays Unknown |
 | Location & Neighborhood | Public transportation access | `location:Public Transportation Access` | new | Buyer | illustration `public-transportation` (photo needed) | not the unscored amenity `public_transit` |
@@ -85,7 +85,7 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 
 - Status: 23 catalog, 2 active_unoffered, 2 existing_custom, 15 new.
 - Evidence: 5 presets can be answered by a Home Fact today (Finished basement, Walkout basement, Attached garage, Detached garage, No HOA). 12 can get a listing-text suggestion. Every preset can be answered by the buyer.
-- Images: 26 have photographs, 8 (all standard) show an FLH illustration until theirs is delivered, and 8 no longer appear as cards.
+- Images: 27 have photographs, 7 (all standard) show an FLH illustration until theirs is delivered, and 8 no longer appear as cards.
 
 ## 3. Follow-up work this catalog documents (none is built here)
 

@@ -64,7 +64,7 @@ This PR and #232 both stay in draft and unmerged during visual acceptance testin
 
 ### Outstanding founder photography
 
-Eight photographs are still required. The illustrations are temporary, marked `approved: false` in the catalog and noted as unapproved in each file.
+Seven photographs are still required. The illustrations are temporary, marked `approved: false` in the catalog and noted as unapproved in each file.
 
 | Standard feature | Temporary illustration (`public/images/discovery/`) | Note |
 |---|---|---|
@@ -72,12 +72,11 @@ Eight photographs are still required. The illustrations are temporary, marked `a
 | Accessibility features | `accessibility-features.svg` | |
 | Full basement | `full-basement.svg` | |
 | Walk-in closet | `walk-in-closet.svg` | |
-| Walkable neighborhood | `walkable-neighborhood.svg` | The approved `sidewalks` photograph might serve; founder decision |
 | No HOA | `no-hoa.svg` | |
 | Public transportation access | `public-transportation.svg` | |
 | Privacy | `privacy.svg` | `privacy-fence` was not used: it would suggest fencing means privacy |
 
-Cul-de-sac and Low-traffic street already have approved photographs.
+Cul-de-sac and Low-traffic street already have approved photographs. Walkable neighborhood uses the approved `sidewalks` photograph (founder decision).
 
 ### Identities for the six location features
 
@@ -123,7 +122,7 @@ So a dealbreaker on a new number becomes Important or Nice to Have. The loss is 
 
 ## 5. Known limitations
 
-- The eight photographs in §3 are outstanding.
+- The seven photographs in §3 are outstanding.
 - A code rollback loses number levels and newly chosen location features in unfinished drafts (§4).
 - `/dev/discovery` and `/dev/profile` exist in development only. On a Preview, use `/discovery`, signed in.
 - The two people questions record an answer only. Inviting someone still happens in the Home Profile.

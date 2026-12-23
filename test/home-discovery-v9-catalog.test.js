@@ -248,9 +248,9 @@ test('images: every preset has a founder photo with card derivatives, an FLH ill
       assert.ok(FEATURE_VISUAL_ICONS.has(icon), `${entry.id}: ${icon} is not a FeatureVisual icon`);
     }
   }
-  // The eight still waiting for a founder photograph. Their stand-ins are
+  // The seven still waiting for a founder photograph. Their stand-ins are
   // marked unapproved, in the catalog and in the files themselves.
-  const waiting = ['Accessibility features', 'Full basement', 'No HOA', 'Privacy', 'Public transportation access', 'Single-floor living', 'Walk-in closet', 'Walkable neighborhood'];
+  const waiting = ['Accessibility features', 'Full basement', 'No HOA', 'Privacy', 'Public transportation access', 'Single-floor living', 'Walk-in closet'];
   assert.deepEqual(HOME_DISCOVERY_PRESETS.filter((entry) => entry.image.status === 'illustration').map((entry) => entry.label).sort(), waiting);
   assert.deepEqual(OUTSTANDING_PHOTOGRAPHY.map((entry) => entry.label).sort(), waiting);
   for (const entry of HOME_DISCOVERY_PRESETS.filter((preset) => preset.image.status === 'illustration')) {
