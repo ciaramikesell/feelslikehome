@@ -111,7 +111,7 @@ test('view: confirmed preferences only; Fresh Picks never shown; an empty profil
   const view = homeProfileView(doc, { importantDestinations: [{ label: 'Work', address: '1 Main St', maxDriveMinutes: 30 }] });
   assert.deepEqual(view.collection.map((bucket) => bucket.key), ['must', 'important', 'nice']);
   assert.equal(view.featureCount, 5);
-  assert.deepEqual(view.essentials.slice(0, 2).map((entry) => [entry.display, entry.firmness]), [['$650,000', 'Firm'], ['3 beds', 'Flexible']]);
+  assert.deepEqual(view.essentials.slice(0, 2).map((entry) => [entry.display, entry.levelLabel]), [['$650,000', 'Must Have'], ['3 beds', 'Important']]);
   assert.equal(view.essentials[2].display, 'Not set');
   assert.deepEqual(view.location.destinations.map((entry) => entry.label), ['Work']);
   const empty = homeProfileView({ ...defaultPriorities(), searchType: 'purchase' }, null);
@@ -137,10 +137,10 @@ test('essentials: Firm makes a Must Have, Flexible lowers it explicitly, blank c
   assert.equal(computeMatch(home, cleared)?.score, computeMatch(home, never)?.score);
 });
 
-test('essentials: a new flexible lot size starts at Nice to Have; garage capacity keeps its existing storage', () => {
+test('essentials: a new lot size starts at Important; garage capacity keeps its existing storage', () => {
   const doc = buyer();
   const lot = saved(doc, edit(doc, (d) => setSearchEssential(d, 'lotSizeTarget', { value: '0.25' })));
-  assert.deepEqual(lot.lotSizeTarget, { ...(doc.lotSizeTarget || {}), value: '0.25', tier: 'nice' });
+  assert.deepEqual(lot.lotSizeTarget, { ...(doc.lotSizeTarget || {}), value: '0.25', tier: 'important' });
   const garage = saved(doc, edit(doc, (d) => setSearchEssential(d, 'garageSpacesMin', { value: '2' })));
   assert.equal(garage.garageSpacesMin.value, '2');
 });
@@ -217,13 +217,14 @@ test('collection: removal is never a negative preference, and undo restores the 
   assert.equal(profileEditHasChanges(draft, doc), false);
 });
 
-test('collection: garage alternatives stay one criterion; gated presets stay unavailable', () => {
+test('collection: garage alternatives stay one criterion; gated presets are not offered', () => {
   let draft = edit(null, (d) => addProfilePreset(d, 'additional.attached-garage'), (d) => addProfilePreset(d, 'additional.detached-garage'));
   assert.equal(saved(null, draft).exterior.garagePreference, 'any');
   draft = removeProfilePreset(draft, 'additional.detached-garage');
   assert.equal(saved(null, draft).exterior.garagePreference, 'attached');
   const catalog = profileCatalogView(draft).flatMap((section) => section.presets);
-  assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom').available, false);
+  assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom'), undefined);
+  assert.equal(catalog.length, 24, 'the same standard features as Discovery');
   assert.throws(() => addProfilePreset(draft, 'lifestyle.mudroom'), /./);
   assert.equal(catalog.find((preset) => preset.id === 'additional.attached-garage').selected, true);
   assert.equal(catalog.find((preset) => preset.id === 'additional.detached-garage').selected, false);

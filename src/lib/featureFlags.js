@@ -26,7 +26,7 @@ export function onboardingV3Enabled(env = process.env) {
 }
 
 //   FLH_HOME_DISCOVERY_V9=on  Home Discovery V9 (docs/home-discovery-v9/).
-//                        On: /discovery (Welcome and the six steps) opens, and
+//                        On: /discovery (the introduction and three steps) opens, and
 //                        account onboarding for Home to Buy starts there. Off:
 //                        /discovery is a 404 and onboarding is unchanged.
 //                        Keep it off in Production; Preview only, and only

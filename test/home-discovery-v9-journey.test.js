@@ -1,4 +1,4 @@
-// Home Discovery V9 — Work package B: the six-step journey's pure rules.
+// Home Discovery V9 — Work package B: the journey's pure rules.
 // docs/home-discovery-v9/work-package-b.md. Persistence and atomic
 // confirmation against real PostgreSQL are in home-discovery-v9-journey-db.test.js.
 import test from 'node:test';
@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   addCustomFeature, createHomeDiscoveryDraft, deselectPreset, discoveryLocationView, FRESH_PICKS, homeCollectionView,
-  moveCollectionItem, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, presetSelectionsForStep, relaxFirmRequirement,
+  moveCollectionItem, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, discoveryGalleryView, relaxFirmRequirement,
   removeCollectionItem, resolveConfirmationConflict, selectPreset, setAmenitiesNoPreference, setImportantDestinations, setNearbyAmenities,
   setNeighborhoodPreference, setNeighborhoodSettings, setNeighborhoodSettingsNoPreference, setSearchEssential, undoCollectionRemoval,
   DRAFT_ERRORS,
@@ -31,6 +31,7 @@ const ROOT = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 const apply = (draft, ...ops) => ops.reduce((next, op) => op(next), draft);
 const buckets = (draft) => Object.fromEntries(homeCollectionView(draft).map((bucket) => [bucket.key, bucket.items.map((item) => item.displayLabel)]));
+const card = (draft, id) => discoveryGalleryView(draft).groups.flatMap((group) => group.cards).find((entry) => entry.id === id);
 const roundTrip = (draft) => normalizeHomeDiscoveryDraft(JSON.parse(JSON.stringify(draft)));
 const tiers = (priorities, category) => normalizePriorities(priorities)[category].tiers;
 const buyer = () => normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
@@ -118,9 +119,8 @@ test('destinations: validated input, a fixed set of driving times, no result inv
   const bad = parseDestinationInput({ label: '', address: '', maxDriveMinutes: '7' });
   assert.deepEqual(Object.keys(bad.errors).sort(), ['address', 'label', 'maxDriveMinutes']);
   assert.ok(DESTINATION_MINUTES.every((minutes) => Number.isInteger(minutes)));
-  const screen = read('src/components/discovery/NeighborhoodScreen.jsx');
-  assert.match(screen, /not checked yet/);
-  assert.match(screen, /Driving-time checks aren’t available yet\./);
+  // An edit never refuses a limit the place already had.
+  assert.equal(parseDestinationInput({ label: 'Gym', address: 'Elm Rd', maxDriveMinutes: '25' }, { keepMinutes: 25 }).destination.maxDriveMinutes, 25);
 });
 
 test('destinations: private context only, never in the shared preferences document', () => {
@@ -135,9 +135,9 @@ test('destinations: private context only, never in the shared preferences docume
 test('a selection lands in Fresh Picks at once; deselecting removes it; the cards follow the collection', () => {
   let draft = selectPreset(createHomeDiscoveryDraft(null), 'kitchen.walk-in-pantry');
   assert.deepEqual(buckets(draft)[FRESH_PICKS], ['Walk-in pantry']);
-  assert.equal(presetSelectionsForStep(draft, 3).find((entry) => entry.id === 'kitchen.walk-in-pantry').selected, true);
+  assert.equal(card(draft, 'kitchen.walk-in-pantry').selected, true);
   draft = moveCollectionItem(draft, 'features:Walk-in Pantry', 'must');
-  assert.equal(presetSelectionsForStep(draft, 3).find((entry) => entry.id === 'kitchen.walk-in-pantry').bucket, 'must');
+  assert.equal(card(draft, 'kitchen.walk-in-pantry').selected, true);
   draft = deselectPreset(draft, 'kitchen.walk-in-pantry');
   assert.equal(collectionSummary(homeCollectionView(draft)).total, 0);
 });
@@ -167,13 +167,10 @@ test('garage: attached and detached are alternatives (one feature); capacity is 
 });
 
 test('Mudroom stays behind its gate; single-floor living never implies accessibility', () => {
-  const step4 = presetSelectionsForStep(createHomeDiscoveryDraft(null), 4);
-  const step3 = presetSelectionsForStep(createHomeDiscoveryDraft(null), 3);
-  assert.equal(step3.find((entry) => entry.id === 'lifestyle.mudroom').available, false);
+  assert.equal(card(createHomeDiscoveryDraft(null), 'lifestyle.mudroom'), undefined);
   const draft = selectPreset(createHomeDiscoveryDraft(null), 'functionality.single-floor-living');
   assert.deepEqual(buckets(draft)[FRESH_PICKS], ['Single-floor living']);
-  assert.ok(step4.some((entry) => entry.id === 'functionality.ada-accessibility'));
-  assert.equal(presetSelectionsForStep(draft, 4).find((entry) => entry.id === 'functionality.ada-accessibility').selected, false);
+  assert.equal(card(draft, 'functionality.ada-accessibility').selected, false);
 });
 
 /* ---------------------------- Home Collection ---------------------------- */
@@ -183,9 +180,9 @@ test('removal is undoable and is not a negative preference; a removed pick is ne
   draft = removeCollectionItem(draft, 'features:Fireplace');
   const plan = planHomeDiscoveryConfirmation(draft, buyer());
   assert.equal(tiers(plan.priorities, 'features').Fireplace, undefined, 'not recorded as unwanted');
-  assert.deepEqual(buckets(roundTrip(draft))[FRESH_PICKS], ['Patio or deck']);
+  assert.deepEqual(buckets(roundTrip(draft))[FRESH_PICKS], ['Patio / deck']);
   draft = undoCollectionRemoval(draft, 'features:Fireplace');
-  assert.deepEqual(buckets(draft)[FRESH_PICKS], ['Patio or deck', 'Fireplace']);
+  assert.deepEqual(buckets(draft)[FRESH_PICKS], ['Patio / deck', 'Fireplace']);
 });
 
 test('prioritizing is optional: unsorted Fresh Picks confirm as Important; sorted levels are kept', () => {
@@ -209,11 +206,11 @@ test('returning buyer: confirmed levels and manual levels are preserved; an unso
 
 /* ------------------------------ Final review ------------------------------ */
 
-test('review: essentials show a value and Firm / Flexible, or "Not set"', () => {
-  assert.deepEqual(essentialReview({ field: 'budget', value: '650000', firm: true }), { field: 'budget', label: 'Maximum budget', display: '$650,000', firmness: 'Firm' });
-  assert.equal(essentialReview({ field: 'garageSpacesMin', value: '1', firm: false }).display, '1 car');
-  assert.equal(essentialReview({ field: 'bedsMin', value: '3', firm: false }).firmness, 'Flexible');
-  assert.deepEqual(essentialReview({ field: 'lotSizeTarget', value: '', firm: false }).firmness, null);
+test('review: essentials show a value and its level, or "Not set"', () => {
+  assert.deepEqual(essentialReview({ field: 'budget', value: '650000', tier: 'must' }), { field: 'budget', label: 'Maximum budget', display: '$650,000', level: 'must', levelLabel: 'Must Have' });
+  assert.equal(essentialReview({ field: 'garageSpacesMin', value: '1', tier: 'nice' }).display, '1 car');
+  assert.equal(essentialReview({ field: 'bedsMin', value: '3', tier: 'important' }).levelLabel, 'Important');
+  assert.equal(essentialReview({ field: 'lotSizeTarget', value: '', tier: null }).levelLabel, null);
 });
 
 test('conflict: a budget changed elsewhere is shown as the approved card and resolved either way', () => {
@@ -221,8 +218,8 @@ test('conflict: a budget changed elsewhere is shown as the approved card and res
   const atStart = { ...buyer(), budget: { value: '600000', tier: 'must' } };
   const draft = relaxFirmRequirement(setSearchEssential(createHomeDiscoveryDraft(atStart), 'budget', { value: '700000' }), 'budget');
   const [conflict] = planHomeDiscoveryConfirmation(draft, confirmed).conflicts;
-  assert.equal(conflictValueText(conflict, conflict.current), '$650,000 · Firm');
-  assert.equal(conflictValueText(conflict, conflict.discovery), '$700,000 · Flexible');
+  assert.equal(conflictValueText(conflict, conflict.current), '$650,000 · Must Have');
+  assert.equal(conflictValueText(conflict, conflict.discovery), '$700,000 · Important');
   const kept = planHomeDiscoveryConfirmation(resolveConfirmationConflict(draft, conflict.id, 'keep_current', confirmed), confirmed);
   assert.deepEqual(kept.conflicts, []);
   assert.deepEqual([kept.priorities.budget.value, kept.priorities.budget.tier], ['650000', 'must']);
@@ -237,7 +234,7 @@ test('screens: approved copy, no Skip on the review, and the post-confirmation h
   assert.match(flow, /continueLabel=\{isReview \? 'Reveal my Home Profile' : 'Continue'\}/);
   assert.match(flow, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/, 'no Skip on the last step');
   const review = read('src/components/discovery/FinalReviewScreen.jsx');
-  assert.match(review, /Any Fresh Picks you leave unsorted become Important when you reveal your Home Profile\./);
+  assert.match(flow, /Everything else is Important\./);
   assert.match(review, /This choice is applied only when you confirm your Home Profile\./);
   // Work package C: confirmation opens the permanent Home Profile, as its reveal.
   assert.equal(DISCOVERY_COMPLETION.href, '/profile?reveal=1');

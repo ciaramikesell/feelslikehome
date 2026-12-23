@@ -5,36 +5,31 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   LoadingFields, Masthead, NavFooter, NdButton, NdRoot, Notice, QuestionShell, SaveStatus,
 } from '@/components/neighborhood-desk/NeighborhoodDesk';
-import HomeCollection from '@/components/neighborhood-desk/HomeCollection';
-import { AddInline } from '@/components/neighborhood-desk/Cards';
 import WelcomeScreen from '@/components/discovery/WelcomeScreen';
 import SearchEssentialsScreen from '@/components/discovery/SearchEssentialsScreen';
-import NeighborhoodScreen from '@/components/discovery/NeighborhoodScreen';
-import FeatureStepScreen, { customFeatureOutcome, draftErrorMessage } from '@/components/discovery/FeatureStepScreen';
+import FeatureGallery from '@/components/discovery/FeatureGallery';
+import PriorityPass from '@/components/discovery/PriorityPass';
 import FinalReviewScreen, { ConfirmedScreen, ConflictChoice } from '@/components/discovery/FinalReviewScreen';
 import { useDiscoveryDraft } from '@/components/discovery/useDiscoveryDraft';
 import { DESKTOP_QUERY, useMediaQuery } from '@/components/discovery/useMediaQuery';
+import { homeCollectionView, setDiscoveryStep } from '@/lib/homeDiscoveryDraft';
 import {
-  addCustomFeature, homeCollectionView, moveCollectionItem, removeCollectionItem, setDiscoveryStep, undoCollectionRemoval,
-} from '@/lib/homeDiscoveryDraft';
-import {
-  DISCOVERY_COMPLETION, DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep,
-  parseDiscoveryStep, previousDiscoveryStep,
+  DISCOVERY_COMPLETION, DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, RENTAL_EXPERIENCES, WELCOME, collectionSummary, discoveryHref, discoveryProgress,
+  discoveryScreen, isDiscoveryScreenBefore, nextDiscoveryScreen, parseDiscoveryScreen, previousDiscoveryScreen, resumeScreen,
 } from '@/lib/homeDiscoveryFlow';
 import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
 
-const PRIVATE_NOTE = 'Private draft · Active Match results stay unchanged until confirmation.';
-const LEVEL_TITLES = { must: 'Must Have', important: 'Important', nice: 'Nice to Have' };
+const PRIVATE_NOTE = 'This is your private draft. Your Match results don’t change until you confirm.';
 const REVEAL = 'reveal';
+const BASICS_ID = 'discovery-basics';
 
-// Approved titles and leads, per step.
-const STEP_COPY = {
-  1: { title: 'Set your search essentials.', lead: 'Fill in what you know. Leave anything open if you’re still deciding.' },
-  2: { title: 'Where could you see yourself living?', lead: 'Picture the area around your home. Pick more than one, or leave it open.' },
-  3: { title: 'How do you like to live?', lead: 'Choose the spaces and details you’d enjoy at home.' },
-  4: { title: 'Make it work for you.', lead: 'Think about the spaces and features that would make everyday life a little easier.' },
-  5: { title: 'It’s the little things.', lead: 'Choose the outdoor spaces and details you’d love at home.' },
-  6: { title: 'Your home is taking shape.', lead: 'Review what you’ve chosen. Change anything you like, or keep it just as it is.' },
+// Approved titles and leads, per screen.
+const SCREEN_COPY = {
+  basics: { title: 'Let’s start with the basics.', lead: 'Fill in what you know. Leave anything open if you’re still deciding.' },
+  features: { title: 'What feels like home to you?', lead: 'Pick everything you’d love. You’ll decide what matters most next.' },
+  dealbreakers: { title: 'Which of these are dealbreakers?', lead: 'Only the things you couldn’t live without. None is fine too.' },
+  bonuses: { title: 'Which of these would be nice bonuses?', lead: 'Lovely to have, easy to let go. Everything else is Important.' },
+  review: { title: 'Here’s what home looks like to you.', lead: 'Change anything you like, or keep it just as it is.' },
 };
 
 // Shown when a step change (or the confirmation) was stopped because the draft
@@ -44,7 +39,7 @@ function SaveBlocked({ direction, busy, onRetry }) {
   return (
     <div className="nd-save-blocked" role="alert">
       <p>
-        <strong>We couldn’t save your latest change, so you’re still on this step.</strong>
+        <strong>We couldn’t save your latest change, so you’re still on this screen.</strong>
         {' '}Your answers are still here. Check your connection, then try again{goal}.
       </p>
       <NdButton variant="secondary" onClick={onRetry} busy={busy}>Try again</NdButton>
@@ -52,9 +47,10 @@ function SaveBlocked({ direction, busy, onRetry }) {
   );
 }
 
-// Home Discovery: the Welcome and the six numbered steps on one route. The
-// step lives in the URL (?step=N) so Back/Forward and refresh behave; the
-// draft is opened only once the buyer starts (or returns to) a step.
+// Home Discovery: the introduction and three steps on one route. The screen
+// lives in the URL (?step=N&part=…) so Back/Forward and refresh behave; the
+// draft is opened only once the buyer starts (or returns to) a step. Step 1
+// opens beneath the introduction, on the same page.
 export default function HomeDiscovery({
   services, role = 'owner', invitedBy = null, initialChoice = null, onboardingComplete = true, basePath: basePathProp,
 }) {
@@ -66,16 +62,22 @@ export default function HomeDiscovery({
     // Keep any other query (the preview's fixture switches) across steps.
     const params = new URLSearchParams(searchParams?.toString() || '');
     params.delete('step');
+    params.delete('part');
     params.delete(DISCOVERY_CONFIRMED_PARAM);
     return params.toString();
   }, [searchParams]);
   const confirmedView = searchParams?.get(DISCOVERY_CONFIRMED_PARAM) === '1';
-  const step = parseDiscoveryStep(searchParams?.get('step') ?? undefined);
+  const screen = parseDiscoveryScreen(searchParams?.get('step') ?? undefined, searchParams?.get('part') ?? undefined);
   const isCoBuyer = role === 'co_buyer';
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const discovery = useDiscoveryDraft(services);
   const { draft, status, apply, flush, open, adopt, reload } = discovery;
+  const introRef = useRef(null);
   const titleRef = useRef(null);
+  const placesRef = useRef(null);
+  // Someone already in the basics is buying: only Home to Buy has a draft.
+  const [choice, setChoice] = useState(isCoBuyer || screen === 'basics' ? 'home_buy' : initialChoice);
+  const renting = RENTAL_EXPERIENCES.includes(choice);
   const [busy, setBusy] = useState(null);
   const [welcomeError, setWelcomeError] = useState(null);
 
@@ -88,29 +90,42 @@ export default function HomeDiscovery({
   // A numbered step needs the draft: open (or resume) it on arrival,
   // including after a refresh or a Forward into a step.
   useEffect(() => {
-    if (!confirmedView && isDiscoveryStep(step) && status === 'idle') open().catch(() => {});
-  }, [confirmedView, step, status, open]);
+    if (!confirmedView && screen !== WELCOME && status === 'idle') open().catch(() => {});
+  }, [confirmedView, screen, status, open]);
 
   // Record where the buyer is, for resuming later.
   useEffect(() => {
-    if (confirmedView || !isDiscoveryStep(step) || !draft || draft.progress.step === step) return;
-    apply((current) => setDiscoveryStep(current, step));
-  }, [confirmedView, step, draft, apply]);
+    if (confirmedView || screen === WELCOME || !draft || resumeScreen(draft.progress) === screen) return;
+    const { step, part } = discoveryScreen(screen);
+    apply((current) => setDiscoveryStep(current, step, part));
+  }, [confirmedView, screen, draft, apply]);
 
-  // On every screen change: to the top, and focus on the screen's title so
-  // keyboard and screen-reader users start at the new question.
-  const firstRender = useRef(true);
+  // On every screen change, focus goes to the new screen's title, so keyboard
+  // and screen-reader users start at the new question. From the introduction
+  // the page scrolls down to the basics that opened beneath it (gently, unless
+  // the person prefers reduced motion); everything else starts at the top
+  // at once ('instant': the page's own scroll-behavior is smooth).
+  const shownScreen = useRef(null);
   useEffect(() => {
-    if (firstRender.current) { firstRender.current = false; return; }
-    window.scrollTo({ top: 0 });
-    titleRef.current?.focus({ preventScroll: true });
-  }, [step, confirmedView]);
+    const previous = shownScreen.current;
+    shownScreen.current = confirmedView ? DISCOVERY_CONFIRMED_PARAM : screen;
+    if (previous === null || previous === shownScreen.current) return;
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (screen === 'basics' && !confirmedView) {
+      document.getElementById(BASICS_ID)?.scrollIntoView({ behavior: previous === WELCOME && smooth ? 'smooth' : 'instant', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: previous === 'basics' && screen === WELCOME && smooth ? 'smooth' : 'instant' });
+    }
+    (screen === WELCOME && !confirmedView ? introRef : titleRef).current?.focus({ preventScroll: true });
+  }, [screen, confirmedView]);
 
   // Moving between steps saves first. If the save fails the buyer stays on
   // this step with their answers in place, and is told how to retry; nothing
   // unsaved is left behind or hidden behind another screen.
   const [blocked, setBlocked] = useState(null);
   const goTo = useCallback(async (target) => {
+    // A place still being typed is kept, or its missing detail is shown.
+    if (placesRef.current && !placesRef.current.commit()) return false;
     setBusy('continue');
     try {
       const saved = await flush();
@@ -119,7 +134,7 @@ export default function HomeDiscovery({
         return false;
       }
       setBlocked(null);
-      router.push(hrefFor(target));
+      router.push(hrefFor(target), { scroll: false });
       return true;
     } finally {
       setBusy(null);
@@ -127,9 +142,9 @@ export default function HomeDiscovery({
   }, [flush, router, hrefFor]);
 
   // Once everything is saved (a background retry, say), the warning is moot;
-  // and it belongs to the step it was raised on.
+  // and it belongs to the screen it was raised on.
   useEffect(() => { if (discovery.saveState === 'saved') setBlocked(null); }, [discovery.saveState]);
-  useEffect(() => { setBlocked(null); }, [step]);
+  useEffect(() => { setBlocked(null); }, [screen]);
 
   // While a change is unsaved after a failure, closing or reloading the tab
   // asks first.
@@ -140,54 +155,12 @@ export default function HomeDiscovery({
     return () => window.removeEventListener('beforeunload', warn);
   }, [discovery.saveState]);
 
-  /* ----------------------------- Home Collection ----------------------------- */
-
-  const collectionMemory = useRef({});
-  const [undo, setUndo] = useState(null);
-  const [announcement, setAnnouncement] = useState('');
-  const [collectionNotice, setCollectionNotice] = useState(null);
-  useEffect(() => { setUndo(null); setCollectionNotice(null); }, [step]);
-  const view = useMemo(() => (draft ? homeCollectionView(draft) : null), [draft]);
-  const labelOf = (key) => view?.flatMap((bucket) => bucket.items).find((item) => item.key === key)?.displayLabel || 'Feature';
-  const onMove = (key, bucket) => {
-    const label = labelOf(key);
-    apply((current) => moveCollectionItem(current, key, bucket));
-    setAnnouncement(`${label} moved to ${LEVEL_TITLES[bucket]}.`);
-  };
-  const onRemove = (key) => {
-    const label = labelOf(key);
-    apply((current) => removeCollectionItem(current, key));
-    setUndo({ key, label });
-    setAnnouncement(`${label} removed from your Home Collection. Undo is available.`);
-  };
-  const onUndo = () => {
-    if (!undo) return;
-    try {
-      apply((current) => undoCollectionRemoval(current, undo.key));
-      setAnnouncement(`${undo.label} is back in your Home Collection.`);
-    } catch (error) {
-      setCollectionNotice(draftErrorMessage(error));
-    }
-    setUndo(null);
-  };
-  const addFromReview = (text) => {
-    try {
-      const after = apply((current) => addCustomFeature(current, text));
-      const outcome = customFeatureOutcome(draft, after, text);
-      setCollectionNotice(null);
-      setAnnouncement(outcome.text);
-      return null;
-    } catch (error) {
-      return { error: draftErrorMessage(error) };
-    }
-  };
-
   /* ---------------------------- Final review / confirm ---------------------------- */
 
   // review: { phase: 'idle' | 'conflicts' | 'error', conflicts, index, message }
   const [review, setReview] = useState({ phase: 'idle', conflicts: [], index: 0, message: null });
   const confirmation = useRef({ revision: null, id: null });
-  useEffect(() => { if (step !== 6) setReview({ phase: 'idle', conflicts: [], index: 0, message: null }); }, [step]);
+  useEffect(() => { if (screen !== 'review') setReview({ phase: 'idle', conflicts: [], index: 0, message: null }); }, [screen]);
 
   // Reveal my Home Profile: save, review, confirm, and recover a confirmation
   // whose response was lost (runDiscoveryConfirmation). One attempt record per
@@ -246,14 +219,20 @@ export default function HomeDiscovery({
     }
   };
 
-  /* -------------------------------- Welcome -------------------------------- */
+  /* ------------------------------ introduction ------------------------------ */
 
   const startDiscovery = async () => {
     setWelcomeError(null);
+    // Already open beneath the introduction: just go to it.
+    if (screen === 'basics') {
+      document.getElementById(BASICS_ID)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+      titleRef.current?.focus({ preventScroll: true });
+      return;
+    }
     setBusy('discover');
     try {
       const opened = await open();
-      router.push(hrefFor(opened?.progress?.step || 1));
+      router.push(hrefFor(resumeScreen(opened?.progress)), { scroll: false });
     } catch {
       setWelcomeError('We couldn’t open your private draft. Check your connection and try again.');
     } finally {
@@ -264,6 +243,12 @@ export default function HomeDiscovery({
     setWelcomeError(null);
     setBusy('save_first');
     try {
+      // Anything already answered beneath the introduction is kept.
+      if (screen === 'basics' && !((placesRef.current?.commit() ?? true) && await flush())) {
+        setWelcomeError('We couldn’t save your latest change, so we’ve kept you here. Check your answers and try again.');
+        setBusy(null);
+        return;
+      }
       if (!onboardingComplete) await services.saveHomeFirst();
       // An already-onboarded co-buyer has no preferences of their own on this
       // shared search yet, so its Homes would send them straight back here.
@@ -304,7 +289,8 @@ export default function HomeDiscovery({
   }, [confirmedView, onboarding.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (confirmedView) {
-    // Unsorted Fresh Picks were confirmed as Important, so they count there.
+    // Anything left unclassified was confirmed as Important, so it counts there.
+    const view = draft ? homeCollectionView(draft) : null;
     const unsorted = view?.find((bucket) => bucket.key === 'fresh_picks')?.items.length || 0;
     const summary = view ? [
       `${collectionSummary(view).total} features`,
@@ -330,62 +316,43 @@ export default function HomeDiscovery({
     );
   }
 
-  if (step === WELCOME) {
+  const intro = (
+    <WelcomeScreen
+      titleRef={introRef}
+      choice={choice}
+      onChoose={setChoice}
+      isCoBuyer={isCoBuyer}
+      invitedBy={invitedBy}
+      onDiscover={startDiscovery}
+      onSaveFirst={saveFirst}
+      onRenter={(href) => (services.leave ? services.leave(href) : router.push(href))}
+      busy={busy}
+      error={welcomeError}
+    />
+  );
+  // The introduction alone; also when someone in the basics says they rent
+  // (their draft stays as it is).
+  if (screen === WELCOME || (screen === 'basics' && renting)) {
     return (
       <NdRoot>
         <Masthead />
-        <main className="nd-main">
-          <WelcomeScreen
-            titleRef={titleRef}
-            initialChoice={initialChoice}
-            isCoBuyer={isCoBuyer}
-            invitedBy={invitedBy}
-            onDiscover={startDiscovery}
-            onSaveFirst={saveFirst}
-            onRenter={(href) => (services.leave ? services.leave(href) : router.push(href))}
-            busy={busy}
-            error={welcomeError}
-          />
-        </main>
+        <main className="nd-main">{intro}</main>
       </NdRoot>
     );
   }
 
-  const copy = STEP_COPY[step];
-  const progress = discoveryProgress(step, draft?.progress.visited || []);
-  const next = nextDiscoveryStep(step);
+  const copy = SCREEN_COPY[screen];
+  const progress = discoveryProgress(screen, draft?.progress.visited || []);
+  const next = nextDiscoveryScreen(screen);
   const ready = status === 'ready' && draft;
-  const isReview = step === 6;
-  const summary = view ? collectionSummary(view) : null;
+  const isReview = screen === 'review';
   const inConflict = isReview && review.phase === 'conflicts' && review.conflicts.length > 0;
-  // Steps 1–2: the compact line everywhere. Steps 3–5: the full collection on
-  // desktop, the compact line on phones and tablets. Final review: always full.
-  const collectionVariant = isReview || (step >= 3 && isDesktop) ? 'panel' : 'disclosure';
-  const collection = ready && (
-    <HomeCollection
-      key={`collection-${step}`}
-      view={view}
-      summary={summary}
-      variant={collectionVariant}
-      compact={!isDesktop}
-      draggable={isDesktop}
-      onMove={onMove}
-      onRemove={onRemove}
-      onUndo={onUndo}
-      undo={undo}
-      announcement={announcement}
-      memory={collectionMemory}
-    >
-      {collectionNotice && <Notice tone="error" role="alert">{collectionNotice}</Notice>}
-      {isReview && <AddInline label="Add something that’s missing" fieldLabel="Describe a feature you’d love" placeholder="A covered spot for muddy boots…" onAdd={addFromReview} />}
-    </HomeCollection>
-  );
-  const blockedDirection = blocked && (blocked.target === REVEAL ? 'reveal' : blocked.target === WELCOME || blocked.target < step ? 'back' : 'forward');
+  const blockedDirection = blocked && (blocked.target === REVEAL ? 'reveal' : isDiscoveryScreenBefore(blocked.target, screen) ? 'back' : 'forward');
   const footer = (
     <NavFooter
-      onBack={() => goTo(previousDiscoveryStep(step))}
+      onBack={() => goTo(previousDiscoveryScreen(screen))}
       onSkip={next ? () => goTo(next) : null}
-      onContinue={ready ? (isReview ? reveal : next ? () => goTo(next) : null) : null}
+      onContinue={ready ? (isReview ? reveal : () => goTo(next)) : null}
       continueLabel={isReview ? 'Reveal my Home Profile' : 'Continue'}
       busy={busy === 'continue' || busy === 'confirm'}
       note={PRIVATE_NOTE}
@@ -404,55 +371,68 @@ export default function HomeDiscovery({
     />
   );
 
+  const question = (
+    <QuestionShell
+      progress={progress}
+      title={copy.title}
+      lead={copy.lead}
+      titleRef={titleRef}
+      level={screen === 'basics' ? 2 : 1}
+      footer={inConflict ? null : footer}
+    >
+      {status === 'error' && (
+        <>
+          <Notice tone="error" role="alert">We couldn’t open your private draft. Your confirmed preferences are unchanged.</Notice>
+          <p><NdButton variant="secondary" onClick={() => open().catch(() => {})}>Try again</NdButton></p>
+        </>
+      )}
+      {!ready && status !== 'error' && <LoadingFields />}
+      {ready && screen === 'basics' && (
+        <SearchEssentialsScreen
+          draft={draft}
+          confirmed={discovery.confirmed}
+          privateContext={discovery.privateContext}
+          apply={apply}
+          isCoBuyer={isCoBuyer}
+          invitedBy={invitedBy}
+          placesRef={placesRef}
+        />
+      )}
+      {ready && screen === 'features' && <FeatureGallery draft={draft} apply={apply} />}
+      {ready && (screen === 'dealbreakers' || screen === 'bonuses') && (
+        <PriorityPass part={screen} draft={draft} confirmed={discovery.confirmed} apply={apply} onEdit={goTo} />
+      )}
+      {ready && inConflict && (
+        <>
+          <ConflictChoice
+            conflict={review.conflicts[review.index]}
+            index={review.index}
+            total={review.conflicts.length}
+            busy={busy === 'resolve'}
+            onKeep={resolve}
+            onBack={() => setReview({ phase: 'idle', conflicts: review.conflicts, index: 0, message: null })}
+          />
+          {review.message && <Notice tone="error" role="alert">{review.message}</Notice>}
+        </>
+      )}
+      {ready && isReview && !inConflict && (
+        <>
+          {review.message && <Notice tone={review.phase === 'error' ? 'error' : 'info'} role={review.phase === 'error' ? 'alert' : 'status'}>{review.message}</Notice>}
+          {review.conflicts.length > 0 && review.phase === 'idle' && (
+            <Notice tone="warm">{`${review.conflicts.length === 1 ? 'One change needs' : `${review.conflicts.length} changes need`} your choice before you can confirm. Reveal your Home Profile to choose.`}</Notice>
+          )}
+          <FinalReviewScreen draft={draft} confirmed={discovery.confirmed} privateContext={discovery.privateContext} apply={apply} onEdit={goTo} isDesktop={isDesktop} />
+        </>
+      )}
+    </QuestionShell>
+  );
+
   return (
-    <NdRoot>
+    <NdRoot className={screen === 'basics' ? 'nd-with-basics' : undefined}>
       <Masthead />
       <main className="nd-main">
-        <QuestionShell
-          progress={progress}
-          title={copy.title}
-          lead={copy.lead}
-          titleRef={titleRef}
-          footer={inConflict ? null : footer}
-        >
-          {status === 'error' && (
-            <>
-              <Notice tone="error" role="alert">We couldn’t open your private draft. Your confirmed preferences are unchanged.</Notice>
-              <p><NdButton variant="secondary" onClick={() => open().catch(() => {})}>Try again</NdButton></p>
-            </>
-          )}
-          {!ready && status !== 'error' && <LoadingFields />}
-          {ready && step === 1 && (
-            <SearchEssentialsScreen draft={draft} confirmed={discovery.confirmed} apply={apply} isCoBuyer={isCoBuyer} invitedBy={invitedBy} />
-          )}
-          {ready && step === 2 && (
-            <NeighborhoodScreen draft={draft} confirmed={discovery.confirmed} privateContext={discovery.privateContext} apply={apply} />
-          )}
-          {ready && step >= 3 && step <= 5 && <FeatureStepScreen step={step} draft={draft} apply={apply} wideFunctionality={isDesktop} />}
-          {ready && step <= 5 && collection}
-          {ready && isReview && inConflict && (
-            <>
-              <ConflictChoice
-                conflict={review.conflicts[review.index]}
-                index={review.index}
-                total={review.conflicts.length}
-                busy={busy === 'resolve'}
-                onKeep={resolve}
-                onBack={() => setReview({ phase: 'idle', conflicts: review.conflicts, index: 0, message: null })}
-              />
-              {review.message && <Notice tone="error" role="alert">{review.message}</Notice>}
-            </>
-          )}
-          {ready && isReview && !inConflict && (
-            <>
-              {review.message && <Notice tone={review.phase === 'error' ? 'error' : 'info'} role={review.phase === 'error' ? 'alert' : 'status'}>{review.message}</Notice>}
-              {review.conflicts.length > 0 && review.phase === 'idle' && (
-                <Notice tone="warm">{`${review.conflicts.length === 1 ? 'One change needs' : `${review.conflicts.length} changes need`} your choice before you can confirm. Reveal your Home Profile to choose.`}</Notice>
-              )}
-              <FinalReviewScreen draft={draft} confirmed={discovery.confirmed} privateContext={discovery.privateContext} onEdit={(target) => goTo(target)} collection={collection} />
-            </>
-          )}
-        </QuestionShell>
+        {screen === 'basics' && intro}
+        {screen === 'basics' ? <section id={BASICS_ID} className="nd-basics" aria-label={copy.title}>{question}</section> : question}
       </main>
     </NdRoot>
   );

@@ -13,7 +13,7 @@ import { computeMatch } from '../src/lib/matching.js';
 import { normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion, setGaragePreference } from '../src/lib/searchProfile.js';
 import {
-  addCustomFeature, homeCollectionView, moveCollectionItem, presetSelectionsForStep, removeCollectionItem, selectPreset,
+  addCustomFeature, homeCollectionView, moveCollectionItem, discoveryGalleryView, removeCollectionItem, selectPreset,
   setDiscoveryStep, setImportantDestinations, setNearbyAmenities, setSearchEssential, undoCollectionRemoval,
 } from '../src/lib/homeDiscoveryDraft.js';
 
@@ -75,7 +75,7 @@ dbTest('a new buyer’s draft is created, persists every change, and resumes on 
   assert.equal(opened.confirmed, null, 'a new buyer has no confirmed preferences');
   assert.deepEqual(labels(opened.draft), { fresh_picks: [], must: [], important: [], nice: [] });
 
-  for (const op of [(d) => setDiscoveryStep(d, 3), (d) => selectPreset(d, 'kitchen.peninsula-island'), (d) => selectPreset(d, 'lifestyle.home-office'),
+  for (const op of [(d) => setDiscoveryStep(d, 2), (d) => selectPreset(d, 'kitchen.peninsula-island'), (d) => selectPreset(d, 'lifestyle.home-office'),
     (d) => moveCollectionItem(d, 'features:Kitchen Island', 'must'), (d) => addCustomFeature(d, 'Sunroom'),
     (d) => setSearchEssential(d, 'budget', { value: '650000', firm: true })]) {
     await updateHomeDiscoveryDraft(phone, p.search, p.owner, op);
@@ -84,10 +84,10 @@ dbTest('a new buyer’s draft is created, persists every change, and resumes on 
   // A refresh, or the laptop: the same draft, the same screen, the same picks.
   const laptop = await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
   assert.equal(laptop.revision, 7);
-  assert.equal(laptop.draft.progress.step, 3);
-  assert.deepEqual(labels(laptop.draft), { fresh_picks: ['Home office', 'Sunroom'], must: ['Peninsula / island'], important: [], nice: [] });
-  assert.deepEqual(presetSelectionsForStep(laptop.draft, 3).filter((entry) => entry.selected).map((entry) => [entry.id, entry.bucket]),
-    [['kitchen.peninsula-island', 'must'], ['lifestyle.home-office', 'fresh_picks']]);
+  assert.equal(laptop.draft.progress.step, 2);
+  assert.deepEqual(labels(laptop.draft), { fresh_picks: ['Home office', 'Sunroom'], must: ['Island / peninsula'], important: [], nice: [] });
+  assert.deepEqual(discoveryGalleryView(laptop.draft).groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.id).sort(),
+    ['kitchen.peninsula-island', 'lifestyle.home-office']);
   assert.deepEqual(laptop.draft.essentials.budget, { value: '650000', firm: true });
   assert.equal(storedPriorities(p.search, p.owner), null, 'nothing confirmed yet');
 });
@@ -125,7 +125,7 @@ dbTest('drafts are private to their participant and their search: co-buyers, Rea
   const { data: realtorView } = await as(p.realtor).from('home_discovery_drafts').select('user_id').eq('search_id', p.search);
   assert.deepEqual(realtorView, []);
   // Each buyer reads only their own, and their drafts are independent.
-  assert.deepEqual(labels((await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner)).draft).fresh_picks, ['Swimming pool']);
+  assert.deepEqual(labels((await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner)).draft).fresh_picks, ['Pool']);
   assert.deepEqual(labels((await loadHomeDiscoveryDraft(as(p.coBuyer), p.search, p.coBuyer)).draft).fresh_picks, ['Fenced yard']);
   assert.equal(await loadHomeDiscoveryDraft(as(p.coBuyer), p.search, p.owner), null);
 
@@ -288,7 +288,7 @@ dbTest('concurrent edits from two devices both persist; a stale raw save is refu
   await rejectsWith(saveHomeDiscoveryDraft(as(fresh.owner), fresh.search, {}, 0), 'home_discovery_draft_conflict');
 
   const stored = await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
-  assert.deepEqual(labels(stored.draft).fresh_picks, ['Swimming pool', 'Fenced yard']);
+  assert.deepEqual(labels(stored.draft).fresh_picks, ['Pool', 'Fenced yard']);
   assert.equal(stored.revision, 3);
 });
 

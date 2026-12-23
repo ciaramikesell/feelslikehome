@@ -31,14 +31,13 @@ function CardMark({ checked }) {
   );
 }
 
-// One selectable card: a square photograph (or an icon tile when no
-// photograph exists yet) with its label below. `variant` 'wide' lays the
-// picture beside a larger label (Step 4 functionality on desktop).
-// `picture`: { kind: 'photo', src, srcSet } | null; `icon`: a catalog icon name.
-export function SelectCard({ label, checked, onChange, picture = null, icon = null, variant = 'square', sizes, name, value, disabled, describedBy }) {
+// One selectable card: a picture (a photograph, an FLH illustration while the
+// photograph is awaited, or an icon tile) with its label below. `picture`:
+// { kind: 'photo' | 'illustration', src, srcSet? } | null; `icon`: an icon name.
+export function SelectCard({ label, checked, onChange, picture = null, icon = null, sizes, name, value, disabled, describedBy }) {
   const Icon = ndIcon(icon);
   return (
-    <label className={cx('nd-card', `nd-card-${variant}`)} data-checked={checked ? 'true' : undefined}>
+    <label className="nd-card" data-checked={checked ? 'true' : undefined}>
       <input
         type="checkbox"
         className="nd-card-input"
@@ -50,7 +49,7 @@ export function SelectCard({ label, checked, onChange, picture = null, icon = nu
         onChange={(event) => onChange(event.target.checked)}
       />
       <span className="nd-card-picture">
-        {picture?.kind === 'photo'
+        {picture
           // eslint-disable-next-line @next/next/no-img-element -- card-sized derivatives with their own srcSet
           ? <img src={picture.src} srcSet={picture.srcSet} sizes={sizes} alt="" loading="lazy" decoding="async" width="400" height="300" />
           : <span className="nd-card-icon" aria-hidden="true">{Icon && <Icon size={28} strokeWidth={1.5} />}</span>}

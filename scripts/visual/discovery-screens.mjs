@@ -1,88 +1,43 @@
 // Home Discovery V9 screenshots from the development preview (/dev/discovery).
 // Usage: start `next dev` (default http://localhost:3000), then
 //   node scripts/visual/discovery-screens.mjs [baseUrl] [outDir]
-// Captures every screen of the six steps (with the collection expanded, a
-// move, removal with undo, the final review, a conflict, a failed save and a
-// failed confirmation, a lost confirmation response, and the confirmed screen) at phone, tablet and desktop
+// Captures every screen and state of the three steps at phone and desktop
 // widths, and fails on any horizontal overflow or touch target under 44px.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 const base = process.argv[2] || 'http://localhost:3000';
-const out = process.argv[3] || 'docs/home-discovery-v9/screenshots';
+const out = process.argv[3] || 'docs/home-discovery-v9/screenshots/three-steps';
 mkdirSync(out, { recursive: true });
 
-const WIDTHS = [
-  ['320', 320, 720], ['375', 375, 812], ['390', 390, 844], ['430', 430, 932], ['tablet-768', 768, 1024], ['desktop-1280', 1280, 900],
-];
-// [name, query, action?]: every screen and state of the six steps.
-const openCollection = async (page) => {
-  const toggle = page.locator('.nd-collection-toggle');
-  if (await toggle.count()) { await toggle.click(); await page.waitForTimeout(300); }
-};
+const only = process.argv[4]; // optional: a single width
+const WIDTHS = [['320', 320, 720], ['390', 390, 844], ['1440', 1440, 900]].filter(([label]) => !only || label === only);
+// [name, query, action?]: every screen and state of the three steps.
+const review = 'step=3&part=review';
+const reveal = (page) => page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
 const SHOTS = [
-  ['welcome-new', 'state=new'],
-  ['essentials-new', 'state=new&step=1'],
-  ['essentials-returning', 'state=returning&step=1', openCollection],
-  ['neighborhood-new', 'state=new&step=2', async (page) => {
-    await page.locator('.nd-cards[data-layout=settings]').getByLabel('Suburban').check();
-    await page.locator('.nd-cards[data-layout=settings]').getByLabel('Lakeside / waterfront').check();
-    await page.locator('.nd-toggles input[value=parks_trails]').check();
-    await page.locator('.nd-toggles input[value=groceries_errands]').check();
-    await page.getByRole('button', { name: /Add an important destination/ }).click();
-    await page.getByLabel('Name').fill('Work');
-    await page.getByLabel('Address or place').fill('100 Main Street, Springfield');
-    await page.getByLabel('Maximum driving time').selectOption('30');
-    await page.getByRole('button', { name: 'Add destination' }).click();
-    await page.getByRole('button', { name: /Add an important destination/ }).click();
+  ['1-introduction', 'state=new'],
+  ['1-basics-new', 'state=new&step=1'],
+  ['1-basics-place', 'state=returning&step=1', async (page) => {
+    await page.getByRole('button', { name: /Work/ }).click();
+    await page.getByLabel('Address').fill('100 Main Street, Springfield');
+    await page.getByLabel('Maximum drive').selectOption('30');
+    await page.getByRole('button', { name: 'Add place' }).click();
+    await page.getByRole('button', { name: /Family/ }).click();
   }],
-  ['kitchen-returning', 'state=returning&step=3'],
-  ['functionality-returning', 'state=returning&step=4'],
-  ['outdoor-architectural-returning', 'state=returning&step=5'],
-  ['collection-expanded-returning', 'state=returning&step=3', async (page) => {
-    await openCollection(page);
-    const closed = page.locator('.nd-bucket-toggle[aria-expanded=false]');
-    while (await closed.count()) await closed.first().click();
-    await page.locator('.nd-collection').scrollIntoViewIfNeeded();
-  }],
-  ['collection-move-returning', 'state=returning&step=3', async (page) => {
-    await openCollection(page);
-    await page.getByRole('button', { name: /^Swimming pool, in Fresh Picks/ }).click();
+  ['2-features-new', 'state=new&step=2'],
+  ['2-features-returning', 'state=returning&step=2'],
+  ['3-dealbreakers', 'state=returning&step=3'],
+  ['3-bonuses', 'state=returning&step=3&part=bonuses'],
+  ['3-review', `state=returning&${review}`],
+  ['3-review-move', `state=returning&${review}`, async (page) => {
+    await page.getByRole('button', { name: /^Pool, in Important/ }).click();
     await page.locator('.nd-chip-menu').waitFor();
   }],
-  ['collection-moved-undo-returning', 'state=returning&step=6', async (page) => {
-    await page.getByRole('button', { name: /^Swimming pool, in Fresh Picks/ }).click();
-    await page.getByRole('button', { name: 'Move to Must Have' }).click();
-    await page.getByRole('button', { name: /^Large windows, in Fresh Picks/ }).click();
-    await page.getByRole('button', { name: 'Remove from collection' }).click();
-    await page.locator('.nd-undo').waitFor();
-  }],
-  ['review-returning', 'state=returning&step=6'],
-  ['review-conflict', 'state=conflict&step=6', async (page) => {
-    await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
-    await page.locator('.nd-conflict').waitFor();
-  }],
-  ['review-confirm-failed', 'state=returning&step=6', async (page) => {
-    await page.evaluate(() => document.documentElement.setAttribute('data-nd-preview-confirm-fails', ''));
-    await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
-    await page.getByText(/We couldn’t confirm your choices/).waitFor();
-  }],
-  ['review-confirm-unknown', 'state=returning&step=6', async (page) => {
-    // Confirmed in the database, but the answer was lost and could not be checked.
-    await page.evaluate(() => {
-      document.documentElement.setAttribute('data-nd-preview-confirm-response-lost', '');
-      document.documentElement.setAttribute('data-nd-preview-status-fails', '');
-    });
-    await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
-    await page.getByText(/couldn’t hear back about your confirmation/).waitFor();
-  }],
-  ['confirmed-returning', 'state=returning&step=6', async (page) => {
-    await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
-    await page.locator('.nd-confirmed').waitFor();
-  }],
-  ['welcome-cobuyer', 'state=cobuyer'],
-  ['essentials-cobuyer', 'state=cobuyer&step=1'],
-  ['essentials-savefail', 'state=savefail&step=1', async (page) => {
+  ['3-review-conflict', `state=conflict&${review}`, async (page) => { await reveal(page); await page.locator('.nd-conflict').waitFor(); }],
+  ['3-confirmed', `state=returning&${review}`, async (page) => { await reveal(page); await page.locator('.nd-confirmed').waitFor(); }],
+  ['1-basics-cobuyer', 'state=cobuyer&step=1'],
+  ['1-basics-savefail', 'state=savefail&step=1', async (page) => {
     // A change that cannot be saved, then Continue: the buyer stays, with a retry.
     await page.fill('#essential-budget', '650000');
     await page.waitForSelector('.nd-save-status[data-state=error]');
@@ -94,10 +49,10 @@ const SHOTS = [
 // PLAYWRIGHT_CHROMIUM: a local Chromium when the pinned Playwright's own build is not installed.
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
 const problems = [];
-for (const [label, width, height] of WIDTHS) {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+await Promise.all(WIDTHS.map(async ([label, width, height]) => {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
   for (const [name, query, action] of SHOTS) {
-    await page.goto(`${base}/dev/discovery?${query}`, { waitUntil: 'networkidle' });
+    await page.goto(`${base}/dev/discovery?${query}`, { waitUntil: 'load' });
     await page.waitForSelector('.nd h1');
     await page.waitForFunction(() => !document.querySelector('.nd-skeleton'));
     await page.evaluate(() => document.fonts.ready);
@@ -122,10 +77,16 @@ for (const [label, width, height] of WIDTHS) {
     });
     if (audit.overflow) problems.push(`${label} ${name}: horizontal overflow`);
     for (const target of audit.small) problems.push(`${label} ${name}: small target ${JSON.stringify(target)}`);
-    await page.screenshot({ path: `${out}/${name}-${label}.png`, fullPage: true });
+    // Load the pictures further down before the full-page capture.
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.body.scrollHeight; y += 500) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 50)); }
+      window.scrollTo(0, 0);
+      await Promise.all([...document.images].filter((img) => img.offsetParent).map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; }))));
+    });
+    await page.screenshot({ path: `${out}/${name}-${label}.jpg`, type: 'jpeg', quality: 78, fullPage: true });
   }
   await page.close();
-}
+}));
 await browser.close();
 if (problems.length) {
   console.log(problems.join('\n'));

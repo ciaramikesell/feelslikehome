@@ -5,7 +5,7 @@
 // `.nd` classes, so these components never restyle an existing screen. They
 // hold no product rules: screens pass values in and receive choices back.
 
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { BrandLogo } from '@/components/ui';
 import './neighborhood-desk.css';
 
@@ -35,7 +35,7 @@ export function Masthead({ context = 'Home Discovery', children = null }) {
   );
 }
 
-// "Search essentials … Step 1 of 6" and one segment per step. `progress` is
+// "Search essentials … Step 1 of 3" and one segment per step. `progress` is
 // discoveryProgress() (src/lib/homeDiscoveryFlow.js).
 export function DiscoveryProgress({ progress }) {
   if (!progress) return null;
@@ -57,13 +57,15 @@ export function DiscoveryProgress({ progress }) {
 }
 
 // One question screen: progress, a focusable title, a lead, the content and
-// the footer. `titleRef` lets the flow move focus to the title on arrival.
-export function QuestionShell({ progress, title, lead, titleRef, children, footer }) {
+// the footer. `titleRef` lets the flow move focus to the title on arrival;
+// `level` 2 when the screen opens beneath the introduction's own title.
+export function QuestionShell({ progress, title, lead, titleRef, children, footer, level = 1 }) {
+  const Heading = `h${level}`;
   return (
     <>
       <DiscoveryProgress progress={progress} />
       <div className="nd-question-header">
-        <h1 className="nd-title" ref={titleRef} tabIndex={-1}>{title}</h1>
+        <Heading className="nd-title" ref={titleRef} tabIndex={-1}>{title}</Heading>
         {lead && <p className="nd-lead">{lead}</p>}
       </div>
       {children}
@@ -123,26 +125,10 @@ export function ChoiceGroup({ legend, legendClassName = 'nd-subheading', options
   );
 }
 
-const FIRMNESS_OPTIONS = [{ key: 'firm', label: 'Firm' }, { key: 'flexible', label: 'Flexible' }];
-
-// Firm or Flexible for one number. Shown only once the number is valid.
-export function FirmFlexibleControl({ fieldLabel, value, onChange, name }) {
-  return (
-    <ChoiceGroup
-      className="nd-firmness"
-      legend={<span className="nd-sr-only">{`${fieldLabel}: firm or flexible`}</span>}
-      legendClassName="nd-legend"
-      name={name}
-      options={FIRMNESS_OPTIONS}
-      value={value}
-      onChange={onChange}
-    />
-  );
-}
-
 // A number with its unit inside the field ("beds", "sq ft", "$").
-export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', children }) {
+export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', unitControl = null, hint = null, children }) {
   const errorId = error ? `${id}-error` : undefined;
+  const hintId = hint && !error ? `${id}-hint` : undefined;
   return (
     <div className="nd-field">
       <label className="nd-field-label" htmlFor={id}>{label}</label>
@@ -159,63 +145,16 @@ export function NumericField({ id, label, unit, unitLabel, placeholder, value, o
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
           aria-invalid={error ? 'true' : undefined}
-          aria-describedby={errorId}
+          aria-describedby={errorId || hintId}
         />
-        {unit && <span className="nd-input-unit" aria-hidden="true">{unit}</span>}
-        {unitLabel && <span className="nd-sr-only">{`in ${unitLabel}`}</span>}
+        {unitControl}
+        {unit && !unitControl && <span className="nd-input-unit" aria-hidden="true">{unit}</span>}
+        {unitLabel && !unitControl && <span className="nd-sr-only">{`in ${unitLabel}`}</span>}
       </div>
       {error && <p id={errorId} className="nd-field-error">{error}</p>}
+      {hintId && <p id={hintId} className="nd-field-hint">{hint}</p>}
       {children}
     </div>
-  );
-}
-
-const BUCKET_EMPTY = {
-  fresh_picks: 'New picks land here.',
-  must: 'Nothing here yet.',
-  important: 'Nothing here yet.',
-  nice: 'Nothing here yet.',
-};
-
-// One collection chip, toned by its level. The grip shows it can be moved
-// (moving arrives with the feature screens).
-export function PriorityChip({ tone, children }) {
-  return <li className="nd-chip" data-tone={tone}><span className="nd-chip-grip" aria-hidden="true" />{children}</li>;
-}
-
-export function CollectionBucket({ bucket }) {
-  return (
-    <section className="nd-bucket" data-bucket={bucket.key} aria-label={`${bucket.title}, ${bucket.items.length}`}>
-      <div className="nd-bucket-head">
-        <h3 className="nd-bucket-title">{bucket.title}</h3>
-        <span className="nd-bucket-count">{bucket.key === 'fresh_picks' && bucket.items.length ? `${bucket.items.length} new` : bucket.items.length}</span>
-      </div>
-      {bucket.items.length
-        ? <ul className="nd-chips">{bucket.items.map((item) => <PriorityChip key={item.key} tone={bucket.key}>{item.displayLabel}</PriorityChip>)}</ul>
-        : <p className="nd-bucket-empty">{BUCKET_EMPTY[bucket.key]}</p>}
-    </section>
-  );
-}
-
-// The compact Home Collection line beneath a question; it expands in place
-// (no navigation, so the page keeps its scroll position). `view` is
-// homeCollectionView(); `summary` is collectionSummary().
-export function CollectionDisclosure({ view, summary, compact = false }) {
-  const [open, setOpen] = useState(false);
-  const bodyId = useId();
-  return (
-    <section className="nd-collection" aria-label="Home Collection">
-      <button type="button" className="nd-collection-toggle" data-compact={compact ? 'true' : undefined} aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((value) => !value)}>
-        <span>
-          <span className="nd-collection-title">Home Collection</span>
-          <span className="nd-collection-count">{summary.text}</span>
-        </span>
-        <span className="nd-chevron" aria-hidden="true" />
-      </button>
-      <div id={bodyId} className="nd-collection-body" hidden={!open}>
-        {view.map((bucket) => <CollectionBucket key={bucket.key} bucket={bucket} />)}
-      </div>
-    </section>
   );
 }
 

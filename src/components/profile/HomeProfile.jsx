@@ -21,14 +21,14 @@ import HomeCollection from '@/components/neighborhood-desk/HomeCollection';
 import { SearchEssentialsFields } from '@/components/discovery/SearchEssentialsScreen';
 import NeighborhoodScreen from '@/components/discovery/NeighborhoodScreen';
 import { ConflictChoice } from '@/components/discovery/FinalReviewScreen';
-import { draftErrorMessage, customFeatureOutcome } from '@/components/discovery/FeatureStepScreen';
+import { draftErrorMessage, customFeatureOutcome } from '@/components/discovery/FeatureGallery';
 import { useMediaQuery, DESKTOP_QUERY } from '@/components/discovery/useMediaQuery';
 import YourPeople from '@/components/YourPeople';
 import {
   FRESH_PICKS, homeCollectionView, moveCollectionItem, removeCollectionItem, resolveConfirmationConflict, setImportantDestinations,
   undoCollectionRemoval,
 } from '@/lib/homeDiscoveryDraft';
-import { collectionSummary, destinationSummary, discoveryHref } from '@/lib/homeDiscoveryFlow';
+import { PLACES_PRIVACY_NOTE, collectionSummary, destinationSummary, discoveryHref, resumeScreen } from '@/lib/homeDiscoveryFlow';
 import {
   PROFILE_SAVE_OUTCOMES, SAVE_A_HOME_HREF, addProfileCustomFeature, addProfilePreset, applyDestinationChoices, hasUnfinishedDiscovery,
   homeProfileView, profileCatalogView, profileEditHasChanges, removeProfilePreset, runProfileSave, searchTeamView,
@@ -91,36 +91,40 @@ function EssentialsSummary({ essentials }) {
         <li key={entry.field}>
           <span className="nd-essential-value">{entry.display}</span>
           <span className="nd-essential-label">{entry.label}</span>
-          {entry.firmness && <span className="nd-essential-firmness" data-firmness={entry.firmness}>{entry.firmness}</span>}
+          {entry.levelLabel && <span className="nd-essential-level" data-level={entry.level}>{entry.levelLabel}</span>}
         </li>
       ))}
     </ul>
   );
 }
 
+// Neighborhood settings and nearby amenities are shown only to a buyer who
+// saved some: Discovery no longer asks for them, and nothing saved is hidden.
+const hasNeighborhoodContext = (location) => Boolean(location.settings.length || location.amenities.length);
+
 function LocationSummary({ location }) {
   return (
     <div className="nd-profile-location">
       <div>
-        <h3>Neighborhood settings</h3>
-        {location.settingLabels.length
-          ? <p>{location.settingLabels.join(' · ')}</p>
-          : <p className="nd-review-empty">{location.settingsNoPreference ? 'No preference' : 'Not chosen yet'}</p>}
-        {location.kept.length > 0 && <p className="nd-private-note">{`Also in your search: ${location.kept.join(', ')}.`}</p>}
-      </div>
-      <div>
-        <h3>Nearby amenities</h3>
-        {location.amenities.length
-          ? <ul>{location.amenities.map((entry) => <li key={entry.key}>{entry.label}</li>)}</ul>
-          : <p className="nd-review-empty">{location.amenitiesNoPreference ? 'No preference' : 'Not chosen yet'}</p>}
-      </div>
-      <div>
-        <h3>Important destinations</h3>
+        <h3>Places that matter to you</h3>
         {location.destinations.length
           ? <ul>{location.destinations.map((entry, index) => <li key={`${entry.label}-${index}`}>{destinationSummary(entry)}</li>)}</ul>
           : <p className="nd-review-empty">None added</p>}
-        <p className="nd-private-note">Private to you · Driving-time checks pending</p>
+        <p className="nd-private-note">{PLACES_PRIVACY_NOTE}</p>
       </div>
+      {(location.settingLabels.length > 0 || location.kept.length > 0) && (
+        <div>
+          <h3>Neighborhood</h3>
+          {location.settingLabels.length > 0 && <p>{location.settingLabels.join(' · ')}</p>}
+          {location.kept.length > 0 && <p className="nd-private-note">{`Also in your search: ${location.kept.join(', ')}.`}</p>}
+        </div>
+      )}
+      {location.amenities.length > 0 && (
+        <div>
+          <h3>Nearby amenities</h3>
+          <ul>{location.amenities.map((entry) => <li key={entry.key}>{entry.label}</li>)}</ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -137,8 +141,7 @@ function AddFeatures({ draft, apply, onClose, onOutcome }) {
   const addOwn = (text) => {
     const result = apply((current) => addProfileCustomFeature(current, text));
     if (result?.error) return { error: result.error };
-    // Same outcomes as Discovery, except that a feature lands in Important here.
-    onOutcome(customFeatureOutcome(draft, result.draft, text).text.replace(' to Fresh Picks.', ' to Important.').replace(' in Fresh Picks', ''));
+    onOutcome(customFeatureOutcome(draft, result.draft, text).text);
     return null;
   };
   return (
@@ -152,7 +155,7 @@ function AddFeatures({ draft, apply, onClose, onOutcome }) {
         <fieldset key={section.key} className="nd-profile-add-group">
           <legend>{section.title}</legend>
           <div className="nd-toggles">
-            {section.presets.filter((preset) => preset.available).map((preset) => (
+            {section.presets.map((preset) => (
               <ToggleChip key={preset.id} label={preset.label} name={`add-${section.key}`} value={preset.id} checked={preset.selected} onChange={(on) => toggle(preset, on)} />
             ))}
           </div>
@@ -239,6 +242,7 @@ export default function HomeProfile({
   //         destinationMerge, destinationChoices }
   const [edit, setEdit] = useState(null);
   const editRef = useRef(null);
+  const placesRef = useRef(null);
   editRef.current = edit;
   const [saved, setSaved] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -327,6 +331,8 @@ export default function HomeProfile({
   };
 
   const save = async () => {
+    // A place still being typed is kept, or its missing detail is shown.
+    if (placesRef.current && !placesRef.current.commit()) return;
     const current = editRef.current;
     if (!current || current.busy) return;
     const busyEdit = { ...current, busy: true, message: null };
@@ -442,7 +448,7 @@ export default function HomeProfile({
   const startEdit = (section) => () => { if (!edit) { begin(section); focusSection(section); } };
   const conflict = edit?.conflicts?.length ? edit.conflicts[edit.index] : null;
   const p = view.personalization;
-  const discoveryResume = unfinishedDiscovery ? discoveryHref(base.discovery.draft?.progress?.step || 1, discoveryPath) : null;
+  const discoveryResume = unfinishedDiscovery ? discoveryHref(resumeScreen(base.discovery.draft?.progress), discoveryPath) : null;
 
   const editFooter = (section, label) => (
     <>
@@ -470,9 +476,9 @@ export default function HomeProfile({
       <SectionHead id="profile-location" title="Location preferences" onEdit={otherEditing('location') ? null : startEdit('location')} editLabel="Edit location preferences" editing={editing('location')} />
       {editing('location') ? (
         <div className="nd-profile-editor">
-          <NeighborhoodScreen draft={edit.draft} confirmed={base.confirmed} privateContext={base.privateContext} apply={applyFor('location')} />
+          <NeighborhoodScreen draft={edit.draft} confirmed={base.confirmed} privateContext={base.privateContext} apply={applyFor('location')} placesRef={placesRef} withContext={hasNeighborhoodContext(view.location)} />
           {view.location.kept.length > 0 && <p className="nd-private-note">{`Also in your search, kept as they are: ${view.location.kept.join(', ')}.`}</p>}
-          <p className="nd-helper">Neighborhood settings and nearby amenities describe what you’re looking for; they don’t change your Match. Destinations are private to you, and driving times aren’t checked yet.</p>
+          {hasNeighborhoodContext(view.location) && <p className="nd-helper">Neighborhood settings and nearby amenities describe what you’re looking for; they don’t change your Match.</p>}
           {editFooter('location', 'Save location')}
         </div>
       ) : <LocationSummary location={view.location} />}
@@ -527,8 +533,8 @@ export default function HomeProfile({
             )}
             <p className="nd-profile-discovery">
               {view.isEmpty && !unfinishedDiscovery
-                ? <>Not sure where to start? <button type="button" className="nd-button-text" onClick={() => leave(discoveryHref(1, discoveryPath))}>Discover my preferences</button> — a few questions, at your own pace.</>
-                : !unfinishedDiscovery && <>Want a fresh look? <button type="button" className="nd-button-text" onClick={() => leave(discoveryHref(1, discoveryPath))}>Walk through Home Discovery again</button>. You can also edit any section right here.</>}
+                ? <>Not sure where to start? <button type="button" className="nd-button-text" onClick={() => leave(discoveryHref('basics', discoveryPath))}>Discover my preferences</button> — three short steps, at your own pace.</>
+                : !unfinishedDiscovery && <>Want a fresh look? <button type="button" className="nd-button-text" onClick={() => leave(discoveryHref('basics', discoveryPath))}>Walk through Home Discovery again</button>. You can also edit any section right here.</>}
             </p>
           </section>
           {isDesktop && locationBlock}
@@ -538,7 +544,7 @@ export default function HomeProfile({
           <SectionHead id="profile-essentials" title="Search essentials" onEdit={otherEditing('essentials') ? null : startEdit('essentials')} editLabel="Edit search essentials" editing={editing('essentials')} />
           {editing('essentials') ? (
             <div className="nd-profile-editor">
-              <SearchEssentialsFields draft={edit.draft} confirmed={base.confirmed} apply={applyFor('essentials')} />
+              <SearchEssentialsFields draft={edit.draft} confirmed={base.confirmed} apply={applyFor('essentials')} withLevels />
               <p className="nd-helper">Leave a field blank and it creates no requirement.</p>
               {editFooter('essentials', 'Save essentials')}
             </div>
@@ -557,7 +563,6 @@ export default function HomeProfile({
           <HomeCollection
             view={collectionView}
             summary={summary}
-            variant="panel"
             compact={!isDesktop}
             draggable={isDesktop && !otherEditing('collection')}
             onMove={onMove}

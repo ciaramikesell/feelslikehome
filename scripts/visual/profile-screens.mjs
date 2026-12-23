@@ -20,8 +20,8 @@ const WIDTHS = [
 const flag = (page, name) => page.evaluate((n) => document.documentElement.setAttribute(n, ''), name);
 const editEssentials = async (page) => {
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Maximum budget').fill('700000');
-  await page.getByRole('group', { name: 'Maximum budget: firm or flexible' }).getByLabel('Flexible').check();
+  await page.getByLabel('Maximum budget', { exact: true }).fill('700000');
+  await page.getByLabel('How much maximum budget matters').selectOption('important');
 };
 const SHOTS = [
   ['profile-reveal', 'state=revealed'],

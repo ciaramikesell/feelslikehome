@@ -1,5 +1,5 @@
-// Home Discovery V9 — navigation and Step 1 presentation rules for the
-// Discovery screens (docs/home-discovery-v9/spec-v9.0.md §2, revision 2).
+// Home Discovery V9 — navigation and presentation rules for the three-step
+// onboarding (docs/home-discovery-v9/three-step-onboarding.md).
 //
 // Pure and framework-free, so the server page, the client screens and the
 // tests share one definition. Nothing here reads or writes a draft or a
@@ -7,52 +7,80 @@
 // supabase/homeDiscoveryDrafts.js. Only the flag-gated /discovery route and
 // its development preview import this module.
 //
-//   • The Welcome comes before the six numbered steps and is not counted in
-//     the progress. The Home Profile follows them and is not a step either.
-//   • The URL carries the step (/discovery?step=3), so browser Back and
-//     Forward move between screens and a refresh reopens the same one.
-//   • Back from Step 1 returns to the Welcome; Back from the Final review
-//     returns to Step 5. Every numbered step can be left with Skip for now.
+//   • Five screens, in order: the introduction and Step 1 (one page: Step 1
+//     opens beneath the introduction), Step 2, and Step 3's three parts:
+//     dealbreakers, bonuses and the final review. The Home Profile follows
+//     them and is not a step.
+//   • The URL carries the screen (/discovery?step=3&part=review), so browser
+//     Back and Forward move between screens and a refresh reopens the same one.
+//   • Back from Step 1 returns to the introduction. Every screen before the
+//     final review can be left with Skip for now.
 
 import { CUSTOM_AMENITY_PREFIX, HOME_DISCOVERY_STEPS, NEARBY_AMENITIES, neighborhoodSetting } from './homeDiscoveryCatalog.js';
+import { LEGACY_STEP_NUMBERS, PRIORITY_PARTS } from './homeDiscoveryDraft.js';
 import { SQFT_PER_ACRE } from './lotSize.js';
 
 export const DISCOVERY_PATH = '/discovery';
 export const WELCOME = 'welcome';
 export const DISCOVERY_STEP_COUNT = HOME_DISCOVERY_STEPS.length;
-const FIRST_STEP = HOME_DISCOVERY_STEPS[0].number;
-const LAST_STEP = HOME_DISCOVERY_STEPS[HOME_DISCOVERY_STEPS.length - 1].number;
 
-export const isDiscoveryStep = (step) => HOME_DISCOVERY_STEPS.some((entry) => entry.number === step);
+// Every screen after the introduction, in order. A screen is named by its key.
+export const DISCOVERY_SCREENS = Object.freeze([
+  Object.freeze({ key: 'basics', step: 1, part: null }),
+  Object.freeze({ key: 'features', step: 2, part: null }),
+  Object.freeze({ key: 'dealbreakers', step: 3, part: 'dealbreakers' }),
+  Object.freeze({ key: 'bonuses', step: 3, part: 'bonuses' }),
+  Object.freeze({ key: 'review', step: 3, part: 'review' }),
+]);
+export const discoveryScreen = (key) => DISCOVERY_SCREENS.find((entry) => entry.key === key) || null;
+const screenIndex = (key) => DISCOVERY_SCREENS.findIndex((entry) => entry.key === key);
 
-// ?step=… → a step number, or the Welcome for anything else (missing,
-// malformed, out of range). Never throws: a hand-edited URL cannot trap anyone.
-export function parseDiscoveryStep(param) {
-  const text = Array.isArray(param) ? param[0] : param;
+const first = (param) => (Array.isArray(param) ? param[0] : param);
+
+// ?step=…&part=… → a screen key, or the introduction for anything else
+// (missing, malformed, out of range). Never throws: a hand-edited URL cannot
+// trap anyone. Links from the six-step version still work: its Steps 4 to 6
+// open the step that holds the same questions now.
+export function parseDiscoveryScreen(stepParam, partParam) {
+  const text = first(stepParam);
   if (typeof text !== 'string' || !/^\d{1,2}$/.test(text)) return WELCOME;
-  const step = Number(text);
-  return isDiscoveryStep(step) ? step : WELCOME;
+  const number = Number(text);
+  const step = number > DISCOVERY_STEP_COUNT ? LEGACY_STEP_NUMBERS[2][number] : number;
+  if (step === 3) return PRIORITY_PARTS.includes(first(partParam)) ? first(partParam) : 'dealbreakers';
+  return DISCOVERY_SCREENS.find((entry) => entry.step === step)?.key || WELCOME;
 }
 
-export function discoveryHref(step, basePath = DISCOVERY_PATH) {
-  return isDiscoveryStep(step) ? `${basePath}?step=${step}` : basePath;
+export function discoveryHref(key, basePath = DISCOVERY_PATH) {
+  const screen = discoveryScreen(key);
+  if (!screen) return basePath;
+  return `${basePath}?step=${screen.step}${screen.part && screen.part !== PRIORITY_PARTS[0] ? `&part=${screen.part}` : ''}`;
 }
 
-export function nextDiscoveryStep(step) {
-  if (step === WELCOME) return FIRST_STEP;
-  return isDiscoveryStep(step) && step < LAST_STEP ? step + 1 : null;
+// Where a saved draft resumes.
+export function resumeScreen(progress) {
+  if (progress?.step === 3) return PRIORITY_PARTS.includes(progress.part) ? progress.part : 'dealbreakers';
+  return DISCOVERY_SCREENS.find((entry) => entry.step === progress?.step)?.key || 'basics';
 }
 
-export function previousDiscoveryStep(step) {
-  if (!isDiscoveryStep(step) || step === FIRST_STEP) return WELCOME;
-  return step - 1;
+export function nextDiscoveryScreen(key) {
+  if (key === WELCOME) return DISCOVERY_SCREENS[0].key;
+  const index = screenIndex(key);
+  return index < 0 ? null : DISCOVERY_SCREENS[index + 1]?.key || null;
 }
 
-// The progress indicator: "Search essentials … Step 1 of 6", with each
-// segment done, current or upcoming. Visited steps the buyer has left are
-// shown as done (skipping counts: every step is optional).
-export function discoveryProgress(step, visited = []) {
-  if (!isDiscoveryStep(step)) return null;
+export function previousDiscoveryScreen(key) {
+  const index = screenIndex(key);
+  return index <= 0 ? WELCOME : DISCOVERY_SCREENS[index - 1].key;
+}
+
+export const isDiscoveryScreenBefore = (key, other) => (key === WELCOME ? other !== WELCOME : screenIndex(key) < screenIndex(other));
+
+// The progress indicator: "The basics … Step 1 of 3", with each segment done,
+// current or upcoming. Visited steps the buyer has left are shown as done
+// (skipping counts: every step is optional).
+export function discoveryProgress(key, visited = []) {
+  const step = discoveryScreen(key)?.step;
+  if (!step) return null;
   const current = HOME_DISCOVERY_STEPS.find((entry) => entry.number === step);
   return {
     number: step,
@@ -100,97 +128,119 @@ export function welcomeDestination(searchChoice, path) {
 
 // The six numeric essentials, in the approved order and wording. `field` is
 // the draft's SEARCH_ESSENTIALS key (existing storage, scored as today).
-// Lot size is asked in square feet (the approved default) and stored in
-// acres, the unit Match's lot-size target already uses (lotSize.js).
+// Lot size is typed in acres or square feet and always stored in acres, the
+// unit Match's lot-size target already uses (lotSize.js).
 export const ESSENTIAL_FIELDS = Object.freeze([
-  Object.freeze({ field: 'budget', label: 'Maximum budget', unit: '$', unitLabel: 'dollars', placeholder: 'Enter amount', kind: 'money' }),
+  Object.freeze({ field: 'budget', label: 'Maximum budget', unit: '$', unitLabel: 'dollars', placeholder: 'Any', kind: 'money' }),
   Object.freeze({ field: 'bedsMin', label: 'Minimum bedrooms', unit: 'beds', unitLabel: 'bedrooms', placeholder: 'Any', kind: 'count' }),
-  Object.freeze({ field: 'bathsMin', label: 'Minimum bathrooms', unit: 'baths', unitLabel: 'bathrooms', placeholder: 'Any', kind: 'half' }),
-  Object.freeze({ field: 'sqftTarget', label: 'Minimum square footage', unit: 'sq ft', unitLabel: 'square feet', placeholder: 'Enter area', kind: 'area' }),
-  Object.freeze({ field: 'lotSizeTarget', label: 'Minimum lot size', unit: 'sq ft', unitLabel: 'square feet', placeholder: 'Enter size', kind: 'lot' }),
-  Object.freeze({ field: 'garageSpacesMin', label: 'Minimum garage capacity', unit: 'cars', unitLabel: 'cars', placeholder: 'Any', kind: 'count' }),
+  Object.freeze({ field: 'bathsMin', label: 'Minimum bathrooms', unit: 'baths', unitLabel: 'bathrooms', placeholder: 'Any', kind: 'baths' }),
+  Object.freeze({ field: 'sqftTarget', label: 'Minimum home square footage', unit: 'sq ft', unitLabel: 'square feet', placeholder: 'Any', kind: 'area' }),
+  Object.freeze({ field: 'lotSizeTarget', label: 'Minimum lot size', unit: 'sq ft', unitLabel: 'square feet', placeholder: 'Any', kind: 'lot' }),
+  Object.freeze({ field: 'garageSpacesMin', label: 'Minimum garage capacity', unit: 'cars', unitLabel: 'cars', placeholder: 'Any', kind: 'garage' }),
 ]);
 export const essentialField = (field) => ESSENTIAL_FIELDS.find((entry) => entry.field === field) || null;
+
+export const LOT_UNITS = Object.freeze([
+  Object.freeze({ key: 'acres', label: 'acres' }),
+  Object.freeze({ key: 'sqft', label: 'sq ft' }),
+]);
+export const isLotUnit = (unit) => LOT_UNITS.some((entry) => entry.key === unit);
+
+// The unit a stored lot size reads best in, when the buyer hasn't chosen one:
+// a round number of acres (0.25, 2) in acres, anything else in square feet.
+export function lotUnitFor(value, chosen = null) {
+  if (isLotUnit(chosen)) return chosen;
+  const acres = Number(value);
+  if (!value || !Number.isFinite(acres)) return 'acres';
+  return Math.abs(acres * 100 - Math.round(acres * 100)) < 1e-6 ? 'acres' : 'sqft';
+}
 
 const ESSENTIAL_ERRORS = Object.freeze({
   money: 'Enter a whole dollar amount, like 650,000.',
   count: 'Enter a whole number, like 3.',
-  half: 'Enter a number, like 2 or 2.5.',
+  baths: 'Enter a number, like 2 or 2.5.',
+  garage: 'Enter a number, like 2 or 2.5.',
   area: 'Enter a whole number of square feet, like 1,500.',
-  lot: 'Enter a whole number of square feet, like 8,000.',
+  acres: 'Enter a number of acres, like 0.25 or 2.',
+  sqft: 'Enter a whole number of square feet, like 8,000.',
 });
+// The smallest step a fraction may have: quarter baths, half garage spaces.
+const FRACTION_STEPS = Object.freeze({ baths: 4, garage: 2 });
 
 const trimDecimals = (number, places) => String(Number(number.toFixed(places)));
 
 // Typed text → the value the draft stores ('' clears it), or an error the
 // field shows. Thousands separators, a $ sign and spaces are allowed; nothing
-// else is guessed at. A refused value is never saved.
-export function parseEssentialInput(field, text) {
+// else is guessed at. A refused value is never saved. `lotUnit` says what a
+// lot size was typed in.
+export function parseEssentialInput(field, text, { lotUnit = 'sqft' } = {}) {
   const spec = essentialField(field);
   if (!spec) return { error: 'Unknown field' };
   const raw = String(text ?? '').replace(/[\s,$]/g, '');
   if (raw === '') return { value: '' };
-  const whole = /^\d+$/.test(raw);
-  const decimal = /^\d+(\.\d+)?$/.test(raw);
   const number = Number(raw);
-  const error = { error: ESSENTIAL_ERRORS[spec.kind] };
-  if (!decimal || !(number > 0)) return error;
-  if (spec.kind === 'half') return number * 2 === Math.round(number * 2) ? { value: String(number) } : error;
-  if (!whole) return error;
+  const error = { error: ESSENTIAL_ERRORS[spec.kind === 'lot' ? lotUnit : spec.kind] };
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(raw) || !(number > 0)) return error;
+  const step = FRACTION_STEPS[spec.kind];
+  if (step) return Number.isInteger(number * step) ? { value: String(number) } : error;
+  if (spec.kind === 'lot' && lotUnit === 'acres') {
+    const value = trimDecimals(number, 6);
+    return Number(value) > 0 ? { value } : error;
+  }
+  if (!Number.isInteger(number)) return error;
   if (spec.kind === 'lot') return { value: trimDecimals(number / SQFT_PER_ACRE, 6) };
   return { value: String(number) };
 }
 
-const withSeparators = (number) => number.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const withSeparators = (number, places = 2) => number.toLocaleString('en-US', { maximumFractionDigits: places });
 
-// The stored value → what the field shows (lot size back in square feet).
-export function formatEssentialValue(field, value) {
+// The stored value → what the field shows. A lot size keeps its stored value
+// whichever unit shows it.
+export function formatEssentialValue(field, value, { lotUnit = null } = {}) {
   const text = String(value ?? '');
   if (text === '') return '';
   const number = Number(text);
   if (!Number.isFinite(number)) return text;
   const spec = essentialField(field);
-  if (spec?.kind === 'lot') return withSeparators(Math.round(number * SQFT_PER_ACRE));
+  if (spec?.kind === 'lot') {
+    return lotUnitFor(value, lotUnit) === 'acres'
+      ? withSeparators(number, 4)
+      : withSeparators(Math.round(number * SQFT_PER_ACRE));
+  }
   if (spec?.kind === 'money' || spec?.kind === 'area') return withSeparators(number);
   return text;
 }
 
-// Firm / Flexible for one essential, as Step 1 shows it:
-//   'firm'      the buyer marked it Firm here, or it is a confirmed Must Have;
-//   'flexible'  the buyer chose Flexible here, or it is a confirmed value at
-//               another level;
-//   null        nothing chosen yet — a new value is never preselected.
-// The control appears only once there is a valid value.
-export function essentialFirmness(draftEntry, viewEntry, confirmedEntry) {
-  if (!viewEntry || viewEntry.value === '') return null;
-  if (draftEntry?.firm === true) return 'firm';
-  if (draftEntry?.relaxed === true) return 'flexible';
-  const confirmedValue = String(confirmedEntry?.value ?? '');
-  if (confirmedValue === '') return null;
-  return confirmedEntry?.tier === 'must' ? 'firm' : 'flexible';
+// "= 10,890 sq ft" beneath a lot size typed in acres, and the other way round.
+export function lotSizeEquivalent(value, lotUnit) {
+  if (!value) return null;
+  return lotUnit === 'acres'
+    ? `= ${formatEssentialValue('lotSizeTarget', value, { lotUnit: 'sqft' })} sq ft`
+    : `= ${formatEssentialValue('lotSizeTarget', value, { lotUnit: 'acres' })} acres`;
 }
 
-// Step 1's two participation questions. Presentation only: stored in the
-// draft's answers, never written to preferences, and never an invitation.
+// Step 1's two questions about who is searching. Presentation only: stored in
+// the draft's answers under their existing keys, never written to preferences,
+// and never an invitation. "No" to a Realtor is a complete answer.
 export const PARTICIPATION_CHOICES = Object.freeze([
-  Object.freeze({ key: 'on_my_own', label: 'On my own' }),
-  Object.freeze({ key: 'with_co_buyer', label: 'With a co-buyer' }),
+  Object.freeze({ key: 'with_co_buyer', label: 'Yes' }),
+  Object.freeze({ key: 'on_my_own', label: 'No' }),
 ]);
 export const REALTOR_CHOICES = Object.freeze([
-  Object.freeze({ key: 'not_yet', label: 'Not yet' }),
-  Object.freeze({ key: 'working_with_one', label: 'Working with one' }),
+  Object.freeze({ key: 'working_with_one', label: 'Yes' }),
+  Object.freeze({ key: 'not_yet', label: 'No' }),
 ]);
 
-// The compact Home Collection line: "24 features · 4 Fresh Picks", or the
-// empty state.
+// How many features a collection view holds ("24 features"), or the empty
+// state.
 export function collectionSummary(view) {
   const total = view.reduce((sum, bucket) => sum + bucket.items.length, 0);
   const fresh = view.find((bucket) => bucket.key === 'fresh_picks')?.items.length || 0;
-  if (!total) return { total, fresh, text: '0 features · Your picks will appear here' };
-  return { total, fresh, text: `${total} ${total === 1 ? 'feature' : 'features'}${fresh ? ` · ${fresh} Fresh ${fresh === 1 ? 'Pick' : 'Picks'}` : ''}` };
+  if (!total) return { total, fresh, text: '0 features' };
+  return { total, fresh, text: `${total} ${total === 1 ? 'feature' : 'features'}` };
 }
 
-/* ------------------------------- Step 2 location ------------------------------- */
+/* ------------------------------- places and context ------------------------------- */
 
 const normalizeText = (text) => String(text ?? '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').toLowerCase();
 
@@ -207,23 +257,39 @@ export function amenityForText(text) {
 }
 export const isCustomAmenity = (entry) => String(entry?.key || '').startsWith(CUSTOM_AMENITY_PREFIX);
 
-// Maximum driving time choices for an important destination. Stored as the
-// buyer's own private context only: no driving-time check runs yet, so these
-// never affect Match and are never shown as verified.
+// "Places that matter to you": shortcuts that open the editor with a name
+// already filled in. A shortcut stores nothing by itself.
+export const PLACE_SHORTCUTS = Object.freeze([
+  Object.freeze({ key: 'family', label: 'Family & friends', name: 'Family & friends' }),
+  Object.freeze({ key: 'work', label: 'Work', name: 'Work' }),
+  Object.freeze({ key: 'school', label: 'School', name: 'School' }),
+  Object.freeze({ key: 'other', label: 'Other', name: '' }),
+]);
+
+// What actually happens to a place (docs/personal-destinations-spec.md): it is
+// private to its owner; once confirmed, a place with a maximum drive time is
+// compared with the estimated drive from each saved home whose address is
+// known; an unknown drive time never counts against a home. Nothing is looked
+// up while the buyer is typing.
+export const PLACES_PRIVACY_NOTE = 'Only you can see these places. Co-buyers and Realtors can’t.';
+export const PLACES_DRIVE_NOTE = 'Add a maximum drive and we’ll compare it with the estimated drive from homes you save. If we can’t get a drive time, it never counts against a home.';
+
+// Maximum driving time choices for an important destination.
 export const DESTINATION_MINUTES = Object.freeze([10, 15, 20, 30, 45, 60, 90]);
 export const MAX_DESTINATIONS = 10;
 
 // The destination editor's fields → a destination, or the errors to show.
-export function parseDestinationInput({ label, address, maxDriveMinutes } = {}) {
+// `keepMinutes` is a limit the place already has, so an edit never refuses it.
+export function parseDestinationInput({ label, address, maxDriveMinutes } = {}, { keepMinutes = null } = {}) {
   const name = String(label ?? '').replace(/\s+/g, ' ').trim();
   const place = String(address ?? '').replace(/\s+/g, ' ').trim();
   const errors = {};
   if (!name) errors.label = 'Give this place a name, like Work or Family.';
   else if (name.length > 80) errors.label = 'Keep the name under 80 characters.';
-  if (!place) errors.address = 'Enter an address or place.';
+  if (!place) errors.address = 'Enter an address.';
   else if (place.length > 300) errors.address = 'Keep the address under 300 characters.';
   const minutes = maxDriveMinutes === '' || maxDriveMinutes == null ? null : Number(maxDriveMinutes);
-  if (minutes !== null && !DESTINATION_MINUTES.includes(minutes)) errors.maxDriveMinutes = 'Choose a driving time.';
+  if (minutes !== null && minutes !== keepMinutes && !DESTINATION_MINUTES.includes(minutes)) errors.maxDriveMinutes = 'Choose a driving time.';
   if (Object.keys(errors).length) return { errors };
   return { destination: { label: name, address: place, maxDriveMinutes: minutes } };
 }
@@ -234,40 +300,55 @@ export const destinationSummary = (destination) => (destination.maxDriveMinutes
 
 export const neighborhoodSettingLabels = (keys = []) => keys.map((key) => neighborhoodSetting(key)?.label).filter(Boolean);
 
-/* ------------------------------- Step 6 review ------------------------------- */
+/* ------------------------------- priorities and review ------------------------------- */
 
 const ESSENTIAL_UNITS = Object.freeze({
   bedsMin: ['bed', 'beds'], bathsMin: ['bath', 'baths'], garageSpacesMin: ['car', 'cars'],
 });
+export const LEVEL_LABELS = Object.freeze({ must: 'Must Have', important: 'Important', nice: 'Nice to Have', dontcare: 'Not selected' });
 
-// One essential as the Final review shows it: "$650,000" · "Firm", "3 beds" ·
-// "Flexible", or "Not set" with no firmness. `entry` is a searchEssentialsView
-// entry ({ field, value, firm }).
-export function essentialReview(entry) {
+// One essential as the Home Profile shows it: "$650,000" · "Must Have", "3
+// beds" · "Important", or "Not set" with no level. A number that is stored but
+// not counted ('dontcare') says so. `entry` is a searchEssentialsView entry
+// ({ field, value, tier }).
+export function essentialReview(entry, { lotUnit = null } = {}) {
   const spec = essentialField(entry.field);
-  if (!spec || entry.value === '' || entry.value == null) return { field: entry.field, label: spec?.label || entry.field, display: 'Not set', firmness: null };
-  const shown = formatEssentialValue(entry.field, entry.value);
+  if (!spec || entry.value === '' || entry.value == null) return { field: entry.field, label: spec?.label || entry.field, display: 'Not set', level: null, levelLabel: null };
+  const shown = formatEssentialValue(entry.field, entry.value, { lotUnit });
   let display;
   if (spec.kind === 'money') display = `$${shown}`;
-  else if (spec.kind === 'area' || spec.kind === 'lot') display = `${shown} sq ft`;
+  else if (spec.kind === 'area') display = `${shown} sq ft`;
+  else if (spec.kind === 'lot') display = lotUnitFor(entry.value, lotUnit) === 'acres' ? `${shown} ${Number(entry.value) === 1 ? 'acre' : 'acres'}` : `${shown} sq ft`;
   else {
     const [one, many] = ESSENTIAL_UNITS[entry.field] || ['', ''];
     display = `${shown} ${Number(entry.value) === 1 ? one : many}`.trim();
   }
-  return { field: entry.field, label: spec.label, display, firmness: entry.firm ? 'Firm' : 'Flexible' };
+  return { field: entry.field, label: spec.label, display, level: entry.tier, levelLabel: entry.tier === 'dontcare' ? 'Not in your Match' : LEVEL_LABELS[entry.tier] || null };
 }
 
-const LEVEL_LABELS = Object.freeze({ must: 'Must Have', important: 'Important', nice: 'Nice to Have', dontcare: 'Not selected' });
+// One entry of discoveryPrioritiesView in a buyer's words: "Budget up to
+// $650,000", "At least 3 beds", "At least 0.25 acres of land"; a feature is
+// already in words.
+export function priorityText(entry, { lotUnit = null } = {}) {
+  if (entry.kind !== 'essential') return entry.label;
+  const { display } = essentialReview({ field: entry.field, value: entry.value, tier: entry.level }, { lotUnit });
+  if (entry.field === 'budget') return `Budget up to ${display}`;
+  if (entry.field === 'sqftTarget') return `Home of at least ${display}`;
+  if (entry.field === 'lotSizeTarget') return `Lot of at least ${display}`;
+  if (entry.field === 'garageSpacesMin') return `Garage for at least ${display}`;
+  return `At least ${display}`;
+}
+
 const GARAGE_LABELS = Object.freeze({ attached: 'Attached garage', detached: 'Detached garage', any: 'Attached or detached garage' });
 
 // How one side of a confirmation conflict reads to the buyer ("$650,000 ·
-// Firm", "Must Have", "Not in your collection"). `value` is the conflict's
-// `current` or `discovery` (planHomeDiscoveryConfirmation).
+// Must Have", "Must Have", "Not in your collection"). `value` is the
+// conflict's `current` or `discovery` (planHomeDiscoveryConfirmation).
 export function conflictValueText(conflict, value) {
   if (conflict.type === 'essential') {
     if (!value || value.value === '') return 'Not set';
-    const review = essentialReview({ field: conflict.key, value: value.value, firm: value.tier === 'must' });
-    return `${review.display} · ${review.firmness}`;
+    const review = essentialReview({ field: conflict.key, value: value.value, tier: value.tier });
+    return review.levelLabel ? `${review.display} · ${review.levelLabel}` : review.display;
   }
   if (conflict.type === 'garage') return GARAGE_LABELS[value] || 'Garage';
   // A private destination (Home Profile, work package C): shown only to its owner.

@@ -75,9 +75,9 @@ await page.close();
 page = await open('returning');
 
 await check('returning: every section shows confirmed values; Discovery is optional', async () => {
-  assert.match(await page.locator('.nd-profile-essentials').innerText(), /\$650,000[\s\S]*Firm/);
+  assert.match(await page.locator('.nd-profile-essentials').innerText(), /\$650,000[\s\S]*Must Have/);
   await page.getByText('Small town · Lakeside').waitFor();
-  await page.getByText(/Private to you · Driving-time checks pending/).waitFor();
+  await page.getByText(/Only you can see these places/).waitFor();
   await chip(page, 'Walk-in pantry', 'Important').waitFor();
   assert.equal(await page.locator('.nd-bucket[aria-label^="Fresh Picks"]').count(), 0, 'no Fresh Picks tier');
   await page.getByRole('button', { name: 'Walk through Home Discovery again' }).click();
@@ -87,23 +87,23 @@ await check('returning: every section shows confirmed values; Discovery is optio
 await check('essentials: Cancel changes nothing', async () => {
   const before = await writes(page);
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Maximum budget').fill('900000');
+  await page.getByLabel('Maximum budget', { exact: true }).fill('900000');
   await page.getByRole('button', { name: 'Cancel' }).click();
   assert.match(await page.locator('.nd-profile-essentials').innerText(), /\$650,000/);
   assert.equal(await writes(page), before);
 });
 
-await check('essentials: Flexible and blank are saved as such; Match uses them', async () => {
+await check('essentials: a level and a blank are saved as such; Match uses them', async () => {
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Maximum budget').fill('700000');
-  await page.getByRole('group', { name: 'Maximum budget: firm or flexible' }).getByLabel('Flexible').check();
-  await page.getByLabel('Minimum square footage').fill('');
+  await page.getByLabel('Maximum budget', { exact: true }).fill('700000');
+  await page.getByLabel('How much maximum budget matters').selectOption('important');
+  await page.getByLabel('Minimum home square footage', { exact: true }).fill('');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await savedNote(page).waitFor();
   const doc = await stored(page);
   assert.deepEqual(doc.priorities.budget, { value: '700000', tier: 'important' });
   assert.ok(!doc.priorities.sqftTarget?.value, 'blank = no requirement');
-  assert.match(await page.locator('.nd-profile-essentials').innerText(), /\$700,000[\s\S]*Flexible/);
+  assert.match(await page.locator('.nd-profile-essentials').innerText(), /\$700,000[\s\S]*Important/);
 });
 
 await check('one section at a time: other Edit buttons step aside while editing', async () => {
@@ -118,11 +118,11 @@ await check('location: settings and destinations; private, unscored', async () =
   await page.getByRole('button', { name: 'Edit location preferences' }).click();
   await page.locator('.nd-cards[data-layout=settings]').getByRole('checkbox', { name: 'Suburban', exact: true }).check();
   await page.getByRole('button', { name: 'Remove Family' }).click();
-  await page.getByRole('button', { name: /Add an important destination/ }).click();
-  await page.getByLabel('Name').fill('School');
-  await page.getByLabel('Address or place').fill('12 Oak Lane');
-  await page.getByLabel('Maximum driving time').selectOption('15');
-  await page.getByRole('button', { name: 'Add destination' }).click();
+  await page.getByRole('button', { name: /Other/ }).click();
+  await page.getByLabel('Name', { exact: true }).fill('School');
+  await page.getByLabel('Address').fill('12 Oak Lane');
+  await page.getByLabel('Maximum drive').selectOption('15');
+  await page.getByRole('button', { name: 'Add place' }).click();
   await page.getByRole('button', { name: 'Save location' }).click();
   await savedNote(page).waitFor();
   const doc = await stored(page);
@@ -138,8 +138,8 @@ await check('collection: add from the catalog lands in Important; dedupe; custom
   assert.equal(await page.getByRole('checkbox', { name: 'Mudroom', exact: true }).count(), 0, 'Mudroom stays behind its gate');
   await page.getByRole('checkbox', { name: 'Fireplace', exact: true }).waitFor();
   assert.equal(await page.getByRole('checkbox', { name: 'Fireplace', exact: true }).isChecked(), true, 'already in the collection');
-  await page.getByRole('checkbox', { name: 'Playroom', exact: true }).check();
-  await chip(page, 'Playroom', 'Important').waitFor();
+  await page.getByRole('checkbox', { name: 'Laundry room', exact: true }).check();
+  await chip(page, 'Laundry room', 'Important').waitFor();
   await page.getByRole('button', { name: 'Add something that’s missing' }).click();
   await page.getByLabel('Describe a feature you’d love').fill('A sunny reading nook');
   await page.getByLabel('Describe a feature you’d love').press('Enter');
@@ -161,12 +161,12 @@ await check('collection: keyboard move, drag and drop, removal with undo; then s
   await chip(page, 'Walk-in pantry', 'Important').dragTo(region(page, 'Must Have'));
   await chip(page, 'Walk-in pantry', 'Must Have').waitFor();
   await chip(page, 'Fireplace', 'Important').click();
-  await page.getByRole('group', { name: 'Move or remove Fireplace' }).getByRole('button', { name: 'Remove from collection' }).click();
+  await page.getByRole('group', { name: 'Move or remove Fireplace' }).getByRole('button', { name: 'Remove' }).click();
   assert.equal(await page.getByRole('button', { name: /^Fireplace, in/ }).count(), 0);
   await page.locator('.nd-undo').getByRole('button', { name: 'Undo' }).click();
   await chip(page, 'Fireplace', 'Important').waitFor();
   await chip(page, 'Space for gardening', 'Nice to Have').click();
-  await page.getByRole('group', { name: 'Move or remove Space for gardening' }).getByRole('button', { name: 'Remove from collection' }).click();
+  await page.getByRole('group', { name: 'Move or remove Space for gardening' }).getByRole('button', { name: 'Remove' }).click();
   const before = await writes(page);
   await page.getByRole('button', { name: 'Save collection' }).click();
   await savedNote(page).waitFor();
@@ -183,10 +183,10 @@ await check('collection: keyboard move, drag and drop, removal with undo; then s
 await check('failed save: work kept, nothing changed, retry succeeds', async () => {
   await setFlag(page, 'data-nd-preview-save-fails');
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Minimum bedrooms').fill('4');
+  await page.getByLabel('Minimum bedrooms', { exact: true }).fill('4');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await page.getByText(/We couldn’t save your changes. Nothing has changed/).waitFor();
-  assert.equal(await page.getByLabel('Minimum bedrooms').inputValue(), '4');
+  assert.equal(await page.getByLabel('Minimum bedrooms', { exact: true }).inputValue(), '4');
   assert.equal((await stored(page)).priorities.bedsMin.value, '3');
   await setFlag(page, 'data-nd-preview-save-fails', false);
   await page.getByRole('button', { name: 'Save essentials' }).click();
@@ -198,7 +198,7 @@ await check('lost response: recovered on its own, saved once', async () => {
   await setFlag(page, 'data-nd-preview-save-response-lost');
   const before = await writes(page);
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Minimum bathrooms').fill('3');
+  await page.getByLabel('Minimum bathrooms', { exact: true }).fill('3');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await page.getByText('Already saved. Match uses these preferences.').waitFor();
   assert.equal(await writes(page), before + 1, 'one write');
@@ -210,10 +210,10 @@ await check('lost response and the connection stays down: "may already be saved"
   await setFlag(page, 'data-nd-preview-offline-after-loss');
   const before = await writes(page);
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Minimum bathrooms').fill('2');
+  await page.getByLabel('Minimum bathrooms', { exact: true }).fill('2');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await page.getByText(/We couldn’t hear back, so your changes may already be saved/).waitFor();
-  assert.equal(await page.getByLabel('Minimum bathrooms').inputValue(), '2', 'the edit is still here');
+  assert.equal(await page.getByLabel('Minimum bathrooms', { exact: true }).inputValue(), '2', 'the edit is still here');
   await setFlag(page, 'data-nd-preview-offline-after-loss', false);
   await setFlag(page, 'data-nd-preview-save-fails', false);
   await page.getByRole('button', { name: 'Save essentials' }).click();
@@ -224,7 +224,7 @@ await check('lost response and the connection stays down: "may already be saved"
 await check('concurrent edit, different preference: merged, nothing overwritten', async () => {
   await setFlag(page, 'data-nd-preview-other-edit-elsewhere');
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Maximum budget').fill('710000');
+  await page.getByLabel('Maximum budget', { exact: true }).fill('710000');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await savedNote(page).waitFor();
   const doc = (await stored(page)).priorities;
@@ -236,7 +236,7 @@ await check('concurrent edit, different preference: merged, nothing overwritten'
 await check('concurrent edit, same preference: the buyer chooses; nothing silently overwritten', async () => {
   await setFlag(page, 'data-nd-preview-edit-elsewhere');
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Maximum budget').fill('720000');
+  await page.getByLabel('Maximum budget', { exact: true }).fill('720000');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await page.getByText('Choose which change to keep').waitFor();
   assert.equal((await stored(page)).priorities.budget.value, '700000', 'not overwritten while choosing');
@@ -283,10 +283,10 @@ await check('unfinished Discovery: kept private and resumable; destinations wait
   await page.getByText(/You have a Home Discovery in progress, and it holds your important destinations too/).waitFor();
   assert.equal((await stored(page)).privateContext.importantDestinations.length, 2, 'nothing replaced');
   await page.locator('.nd-save-blocked').getByRole('button', { name: 'Continue Discovery' }).click();
-  assert.equal(await left(page), '/dev/discovery?step=4');
+  assert.equal(await left(page), '/dev/discovery?step=2');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Minimum bedrooms').fill('2');
+  await page.getByLabel('Minimum bedrooms', { exact: true }).fill('2');
   await page.getByRole('button', { name: 'Save essentials' }).click();
   await savedNote(page).waitFor();
   await page.close();
@@ -328,11 +328,11 @@ await check('phone: tap-to-move, folded levels, sticky save bar; scroll position
   page = await open('returning', { width: 375, height: 812 });
   const toggle = region(page, 'Nice to Have').locator('.nd-bucket-toggle');
   if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-  await chip(page, 'Designated dining room', 'Nice to Have').scrollIntoViewIfNeeded();
+  await chip(page, 'Dedicated dining room', 'Nice to Have').scrollIntoViewIfNeeded();
   const y = await page.evaluate(() => window.scrollY);
-  await chip(page, 'Designated dining room', 'Nice to Have').tap();
-  await page.getByRole('group', { name: 'Move or remove Designated dining room' }).getByRole('button', { name: 'Move to Must Have' }).tap();
-  await chip(page, 'Designated dining room', 'Must Have').waitFor();
+  await chip(page, 'Dedicated dining room', 'Nice to Have').tap();
+  await page.getByRole('group', { name: 'Move or remove Dedicated dining room' }).getByRole('button', { name: 'Move to Must Have' }).tap();
+  await chip(page, 'Dedicated dining room', 'Must Have').waitFor();
   assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - y) < 400, 'no jump to the top');
   const bar = page.locator('.nd-profile-sticky');
   await bar.waitFor();
@@ -362,16 +362,16 @@ async function twoTabs() {
 }
 const editLocation = (page) => page.getByRole('button', { name: 'Edit location preferences' }).click();
 const addDestination = async (page, name, address, minutes) => {
-  await page.getByRole('button', { name: /Add an important destination/ }).click();
-  await page.getByLabel('Name').fill(name);
-  await page.getByLabel('Address or place').fill(address);
-  if (minutes) await page.getByLabel('Maximum driving time').selectOption(String(minutes));
-  await page.getByRole('button', { name: 'Add destination' }).click();
+  await page.getByRole('button', { name: /Other/ }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Address').fill(address);
+  if (minutes) await page.getByLabel('Maximum drive').selectOption(String(minutes));
+  await page.getByRole('button', { name: 'Add place' }).click();
 };
 const editMinutes = async (page, name, minutes) => {
   await page.getByRole('button', { name: `Edit ${name}` }).click();
-  await page.getByLabel('Maximum driving time').selectOption(String(minutes));
-  await page.getByRole('button', { name: 'Save destination' }).click();
+  await page.getByLabel('Maximum drive').selectOption(String(minutes));
+  await page.getByRole('button', { name: 'Save place' }).click();
 };
 const saveLocation = (page) => page.getByRole('button', { name: 'Save location' }).click();
 const privateLabels = async (page) => ((await stored(page)).privateContext.importantDestinations || []).map((entry) => entry.label);
@@ -428,7 +428,7 @@ await check('one tab removes a destination while another edits it: a choice, sho
 await check('an essentials edit in one tab while another changes destinations: both kept', async () => {
   const { a, b, close } = await twoTabs();
   await a.getByRole('button', { name: 'Edit search essentials' }).click();
-  await a.getByLabel('Maximum budget').fill('705000');
+  await a.getByLabel('Maximum budget', { exact: true }).fill('705000');
   await editLocation(b); await addDestination(b, 'Gym', '5 Elm Road');
   await saveLocation(b); await savedNote(b).waitFor();
   await a.getByRole('button', { name: 'Save essentials' }).click(); await savedNote(a).waitFor();

@@ -66,7 +66,7 @@ dbTest('new buyer: Step 1 saves to the private draft only, resumes elsewhere, an
   assert.equal(laptop.draft.progress.step, 2);
   const view = Object.fromEntries(searchEssentialsView(laptop.draft, null).map((e) => [e.field, e]));
   assert.equal(view.budget.value, '650000');
-  assert.equal(view.budget.firm, true);
+  assert.equal(view.budget.tier, 'must');
   assert.equal(view.garageSpacesMin.value, '2');
   assert.equal(view.bathsMin.value, '', 'a blank field stays open');
 
@@ -79,7 +79,7 @@ dbTest('new buyer: Step 1 saves to the private draft only, resumes elsewhere, an
   assert.deepEqual(confirmed.bedsMin, { value: '3', tier: 'important' });
   assert.deepEqual(confirmed.garageSpacesMin, { value: '2', tier: 'must' }, 'garage capacity persists');
   assert.ok(Math.abs(Number(confirmed.lotSizeTarget.value) * 43560 - 8000) < 0.5, 'lot size stored in acres');
-  assert.equal(confirmed.lotSizeTarget.tier, 'nice', 'a flexible lot size counts as Nice to Have');
+  assert.equal(confirmed.lotSizeTarget.tier, 'important', 'a new number is Important by default');
   assert.equal(confirmed.bathsMin.value, '');
   assert.ok(!JSON.stringify(stored(p.search, p.id)).includes('on_my_own'), 'participation answers stay out of preferences');
 });
@@ -95,7 +95,7 @@ const confirmThrough = async (client, p) => {
 dbTest('lot size: Firm → Must Have, Flexible → Nice to Have, blank → nothing, for new buyers', async () => {
   const cases = [
     ['firm', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '10,000'), firm: true })], 'must'],
-    ['flexible', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '10,000') }), (d) => relaxFirmRequirement(d, 'lotSizeTarget')], 'nice'],
+    ['flexible', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '10,000') }), (d) => relaxFirmRequirement(d, 'lotSizeTarget')], 'important'],
     ['blank', [(d) => setSearchEssential(d, 'lotSizeTarget', { value: '' }), (d) => setSearchEssential(d, 'budget', { value: '500000' })], 'dontcare'],
   ];
   for (const [name, ops, tier] of cases) {
@@ -111,14 +111,16 @@ dbTest('lot size: Firm → Must Have, Flexible → Nice to Have, blank → nothi
 
 dbTest('lot size: a returning buyer keeps their level, and a confirmed Must Have is never silently demoted', async () => {
   const base = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
-  for (const tier of ['must', 'important', 'dontcare']) {
+  // A stored number that never counted has no level to keep: a new number the
+  // buyer types over it is Important, like any new number.
+  for (const [tier, expected] of [['must', 'must'], ['important', 'important'], ['nice', 'nice'], ['dontcare', 'important']]) {
     const p = buyer(`lot-returning-${tier}`);
     const client = as(p.id);
     await savePriorities(client, { id: p.search }, p.id, { ...base, lotSizeTarget: { value: '0.25', tier } });
     await openHomeDiscoveryDraft(client, p.search, p.id);
     await updateHomeDiscoveryDraft(client, p.search, p.id, (d) => setSearchEssential(d, 'lotSizeTarget', { value: value('lotSizeTarget', '12,000') }));
     const confirmed = await confirmThrough(client, p);
-    assert.equal(confirmed.lotSizeTarget.tier, tier, `existing ${tier} kept`);
+    assert.equal(confirmed.lotSizeTarget.tier, expected, `existing ${tier}`);
     assert.ok(Math.abs(Number(confirmed.lotSizeTarget.value) * 43560 - 12000) < 0.5, 'the new number is saved');
   }
 });
@@ -130,7 +132,7 @@ dbTest('returning buyer: confirmed values are shown, and nothing changes until c
   const snapshot = JSON.stringify(stored(p.search, p.id));
   const opened = await openHomeDiscoveryDraft(as(p.id), p.search, p.id);
   const view = Object.fromEntries(searchEssentialsView(opened.draft, opened.confirmed).map((e) => [e.field, e]));
-  assert.deepEqual([view.budget.value, view.budget.firm, view.bathsMin.value, view.bathsMin.firm], ['600000', true, '2', false]);
+  assert.deepEqual([view.budget.value, view.budget.tier, view.bathsMin.value, view.bathsMin.tier], ['600000', 'must', '2', 'nice']);
   await updateHomeDiscoveryDraft(as(p.id), p.search, p.id, (d) => relaxFirmRequirement(setSearchEssential(d, 'budget', { value: '700000' }), 'budget'));
   assert.equal(JSON.stringify(stored(p.search, p.id)), snapshot, 'Match reads the confirmed document, which is unchanged');
 });
@@ -148,16 +150,16 @@ dbTest('invited co-buyer: their own draft on the shared search, private from the
   assert.equal(stored(owner.search, co.id), null);
 });
 
-dbTest('six-step restoration: a draft saved with the seven-screen numbering resumes on the same screen', async () => {
+dbTest('restoration: a draft saved with the seven-screen numbering resumes at the same question', async () => {
   const p = buyer('legacy');
   const opened = await openHomeDiscoveryDraft(as(p.id), p.search, p.id);
   const legacy = { ...opened.draft, version: 1, progress: { step: 7, visited: [1, 2, 3, 4, 5, 6, 7] } };
   // Written as raw JSON, as a version 1 client would have.
   db.exec(`update public.home_discovery_drafts set draft = $j$${JSON.stringify(legacy)}$j$::jsonb where search_id = '${p.search}' and user_id = '${p.id}'`);
   const resumed = await openHomeDiscoveryDraft(as(p.id), p.search, p.id);
-  assert.deepEqual(resumed.draft.progress, { step: 6, visited: [1, 2, 3, 4, 5, 6] });
-  assert.equal(resumed.draft.version, 2);
+  assert.deepEqual(resumed.draft.progress, { step: 3, visited: [1, 2, 3] });
+  assert.equal(resumed.draft.version, 3);
   // Saving from the resumed draft stores the current numbering.
-  await saveHomeDiscoveryDraft(as(p.id), p.search, setDiscoveryStep(resumed.draft, 5), resumed.revision);
-  assert.equal((await loadHomeDiscoveryDraft(as(p.id), p.search, p.id)).draft.progress.step, 5);
+  await saveHomeDiscoveryDraft(as(p.id), p.search, setDiscoveryStep(resumed.draft, 2), resumed.revision);
+  assert.equal((await loadHomeDiscoveryDraft(as(p.id), p.search, p.id)).draft.progress.step, 2);
 });

@@ -11,17 +11,19 @@
 //
 // Rules (docs/home-discovery-v9/spec-v9.0.md §3, catalog HOME_COLLECTION_POLICY,
 // docs/home-discovery-v9/drafts-and-collection.md):
-//   • A newly selected feature enters Fresh Picks. The buyer may move any item
-//     to Must Have, Important or Nice to Have at any time; sorting is optional.
+//   • A newly selected feature is unclassified (Fresh Picks). Step 3 lets the
+//     buyer name dealbreakers (Must Have) and nice bonuses (Nice to Have);
+//     classifying is optional.
 //   • Priorities the buyer already confirmed appear already sorted, and
 //     Discovery never lowers, raises or removes them on its own: only what the
 //     buyer explicitly changed during Discovery is written at confirmation.
 //     Everything else in the confirmed document — including edits made in My
 //     Search while the draft was open — is kept.
 //   • At confirmation, Fresh Picks become Important; explicit levels are kept;
-//     an entered firm numeric limit is Must Have. Nothing is ever demoted
-//     except by an explicit buyer action (relaxFirmRequirement, a move, a
-//     removal, a deselection or "No preference").
+//     a newly entered number is Important unless the buyer classified it
+//     (setEssentialTier), and a changed number keeps its confirmed level.
+//     Nothing is ever demoted except by an explicit buyer action (a level, a
+//     move, a removal, a deselection or "No preference").
 //   • Skipping a question, or never selecting a feature, writes nothing. A
 //     deselection or removal is "not selected" ('dontcare'), never a negative
 //     preference, and nothing is ever inferred from anything else.
@@ -30,13 +32,14 @@
 //     resolves it (resolveConfirmationConflict): nothing silently overwrites a
 //     competing edit.
 //   • Important destinations are private: they never enter the confirmed
-//     document (which co-buyers and Realtors can read) and never affect Match.
+//     document (which co-buyers and Realtors can read). Once confirmed, only
+//     their owner's Match reads them (personalDestinations.js).
 //   • The draft never reaches Match before confirmation: Match reads only the
 //     confirmed document, which this module never mutates in place.
 
-import {
+import { FORMER_PRESET_LABELS,
   HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SPEC_VERSION, HOME_DISCOVERY_STEPS, HOME_COLLECTION_BUCKETS,
-  HOME_COLLECTION_POLICY, NEIGHBORHOOD_SETTINGS, homeDiscoveryPreset, homeDiscoveryPresetsForStep, presetIdentityKey,
+  HOME_COLLECTION_POLICY, HOME_DISCOVERY_GALLERY, NEIGHBORHOOD_SETTINGS, homeDiscoveryPreset, isGalleryPreset, presetIdentityKey,
 } from './homeDiscoveryCatalog.js';
 import {
   BUY_WHAT_MATTERS_GROUPS, HOME_PREFERENCE_CRITERIA, LOCATION_SUGGESTED, RETIRED_PURCHASE_BUILT_IN_KEYS,
@@ -46,16 +49,22 @@ import { addCriterion, moveCriterion, priorityLevels, PRIORITY_LEVELS } from './
 import { normalizeSearchIntent, prioritiesForExplicitSave } from './searchIntent.js';
 import { normalizeSearchAreas } from './searchAreas.js';
 
-// Version 2: six numbered screens (spec revision 2). Version 1 drafts used
-// the earlier seven-screen numbering; their progress is mapped when read.
-export const HOME_DISCOVERY_DRAFT_VERSION = 2;
+// Version 3: three steps, and an explicit level on a search essential.
+// Earlier drafts are read as they are: only their screen numbers are mapped.
+export const HOME_DISCOVERY_DRAFT_VERSION = 3;
 
-// Draft version -> { old screen number: current screen number }. Version 1's
-// Screen 5 (Outdoor) and Screen 6 (Architectural) are both today's Step 5;
-// its Screen 7 (Final review) is today's Step 6. Screens 1–4 are unchanged.
+// Draft version -> { old screen number: current step }. Essentials and
+// Neighborhood are both Step 1 now, every feature screen is Step 2, and the
+// Final review is Step 3.
 export const LEGACY_STEP_NUMBERS = Object.freeze({
-  1: Object.freeze({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6 }),
+  1: Object.freeze({ 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 6: 2, 7: 3 }),
+  2: Object.freeze({ 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 6: 3 }),
 });
+
+// The three screens of Step 3, in order. progress.part is where the buyer is.
+export const PRIORITY_PARTS = Object.freeze(['dealbreakers', 'bonuses', 'review']);
+
+const LAST_STEP = HOME_DISCOVERY_STEPS[HOME_DISCOVERY_STEPS.length - 1].number;
 
 export const FRESH_PICKS = 'fresh_picks';
 export const COLLECTION_BUCKET_KEYS = Object.freeze(HOME_COLLECTION_BUCKETS.map((bucket) => bucket.key));
@@ -65,7 +74,7 @@ export const MOVABLE_BUCKETS = Object.freeze([...HOME_COLLECTION_POLICY.prioriti
 export const COLLECTION_CATEGORIES = Object.freeze(['features', 'exterior']);
 export const MAX_UNDO = 20;
 
-// The numerical search essentials on Screen 1, each on its existing storage in
+// The numerical search essentials on Step 1, each on its existing storage in
 // the confirmed document ({ value, tier }) and scored exactly as today.
 export const SEARCH_ESSENTIALS = Object.freeze({
   budget: Object.freeze({ key: 'budget', label: 'Budget', decimals: false }),
@@ -75,14 +84,14 @@ export const SEARCH_ESSENTIALS = Object.freeze({
   lotSizeTarget: Object.freeze({ key: 'lotSizeTarget', label: 'Lot size', decimals: true }),
   // Minimum garage spaces: optional, absent from every existing document until
   // the buyer answers it; never inferred from a Garage selection or its type.
-  garageSpacesMin: Object.freeze({ key: 'garageSpacesMin', label: 'Garage spaces', decimals: false }),
+  garageSpacesMin: Object.freeze({ key: 'garageSpacesMin', label: 'Garage spaces', decimals: true }),
 });
 
 // The level an essential has when the confirmed document does not hold it
 // yet. Every other essential is always present (normalizePriorities).
 const ESSENTIAL_ABSENT_TIER = Object.freeze({ garageSpacesMin: GARAGE_SPACES_MIN_DEFAULT_TIER });
 
-// Numbers Screen 1 might ask that no existing preference can hold, refused
+// Numbers Step 1 might ask that no existing preference can hold, refused
 // rather than stored under an invented criterion. None today: garage capacity
 // is supported by priorities.garageSpacesMin (docs/garage-capacity-match.md).
 export const UNSUPPORTED_ESSENTIALS = Object.freeze({});
@@ -100,7 +109,8 @@ export const RETIRED_CANONICAL_EQUIVALENTS = Object.freeze({
 
 export const MAX_NEARBY_AMENITIES = 30;
 export const MAX_IMPORTANT_DESTINATIONS = 10;
-const ANSWER_KEYS = Object.freeze(['participation', 'realtorInvolvement']);
+// `lotSizeUnit` ('acres' | 'sqft') is only how Step 1 shows the number.
+const ANSWER_KEYS = Object.freeze(['participation', 'realtorInvolvement', 'lotSizeUnit']);
 
 export const DRAFT_ERRORS = Object.freeze({
   UNKNOWN_PRESET: 'unknown_preset',
@@ -162,6 +172,7 @@ const CANONICAL_LOOKUP = (() => {
     add(preset.label, { preset });
     if (!preset.qualifier) add(preset.identity.label, { preset });
   });
+  Object.entries(FORMER_PRESET_LABELS).forEach(([id, label]) => add(label, { preset: homeDiscoveryPreset(id) }));
   [...BUY_WHAT_MATTERS_GROUPS.flatMap(([, items]) => items), ...Object.values(HOME_PREFERENCE_CRITERIA)]
     .filter((entry) => COLLECTION_CATEGORIES.includes(entry.categoryKey))
     .forEach((entry) => add(entry.label, { identity: { categoryKey: entry.categoryKey, label: entry.label, kind: entry.kind || 'check' } }));
@@ -286,7 +297,8 @@ function normalizeEssentialEntry(field, entry) {
   if (!entry || typeof entry !== 'object') return null;
   const next = {};
   if (typeof entry.value === 'string') { try { next.value = essentialValue(field, entry.value); } catch { /* dropped */ } }
-  if (entry.firm === true) next.firm = true;
+  if (PRIORITY_LEVELS.includes(entry.tier)) next.tier = entry.tier;
+  else if (entry.firm === true) next.firm = true;
   else if (entry.relaxed === true) next.relaxed = true;
   return Object.keys(next).length ? next : null;
 }
@@ -303,6 +315,7 @@ export function normalizeHomeDiscoveryDraft(raw) {
   const currentStep = (step) => (legacy ? (Number.isInteger(step) ? legacy[step] ?? null : null) : step);
   const step = currentStep(raw.progress?.step);
   if (raw.progress && validStep(step)) draft.progress.step = step;
+  if (draft.progress.step === LAST_STEP && !legacy && PRIORITY_PARTS.includes(raw.progress?.part)) draft.progress.part = raw.progress.part;
   if (Array.isArray(raw.progress?.visited)) draft.progress.visited = [...new Set(raw.progress.visited.map(currentStep).filter(validStep))].sort((a, b) => a - b);
   ANSWER_KEYS.forEach((key) => { if (typeof raw.answers?.[key] === 'string') draft.answers[key] = cleanText(raw.answers[key], 60); });
   const validItem = (item) => item && typeof item === 'object' && isCollectionIdentity(item.categoryKey, item.label)
@@ -621,26 +634,41 @@ export function lastRemovedItem(rawDraft) {
   return entry ? { key: entry.item.key, label: entry.item.label } : null;
 }
 
-// What a question screen shows when the buyer (re)visits it: each preset with
-// whether it is selected and where it currently sits in the collection.
-export function presetSelectionsForStep(rawDraft, step) {
+// Step 2's gallery: the 24 standard features by group, each with whether it is
+// chosen, then the buyer's other features (their own, and ones they chose
+// before that the gallery no longer offers), so nothing they hold is hidden.
+// Levels are not part of this view.
+export function discoveryGalleryView(rawDraft) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
-  return homeDiscoveryPresetsForStep(step).map((preset) => {
-    const item = draft.collection[presetIdentityKey(preset)];
-    const selected = Boolean(item) && (!preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value));
-    return { id: preset.id, label: preset.label, section: preset.section, available: preset.availability.status === 'available', selected, bucket: selected ? item.bucket : null };
-  });
+  const groups = HOME_DISCOVERY_GALLERY.map((group) => ({
+    key: group.key,
+    title: group.title,
+    cards: group.presets.map((id) => {
+      const preset = homeDiscoveryPreset(id);
+      return { id, label: preset.label, image: preset.image, selected: presetSelected(draft, preset) };
+    }),
+  }));
+  const others = Object.values(draft.collection).sort((a, b) => a.seq - b.seq)
+    .filter((item) => !(PRESETS_BY_KEY.get(item.key) || []).some((preset) => isGalleryPreset(preset.id)))
+    .map((item) => ({ key: item.key, label: collectionDisplayLabel(item), custom: item.source === 'custom' }));
+  return { groups, others };
+}
+
+export function presetSelected(draft, preset) {
+  const item = draft.collection[presetIdentityKey(preset)];
+  return Boolean(item) && (!preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value));
 }
 
 /* ------------------------------ progress / answers ----------------------------- */
 
-export function setDiscoveryStep(rawDraft, step) {
+export function setDiscoveryStep(rawDraft, step, part = null) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   if (!HOME_DISCOVERY_STEPS.some((entry) => entry.number === step)) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown step ${step}`);
-  return { ...draft, progress: { step, visited: [...new Set([...draft.progress.visited, step])].sort((a, b) => a - b) } };
+  const visited = [...new Set([...draft.progress.visited, step])].sort((a, b) => a - b);
+  return { ...draft, progress: { step, visited, ...(step === LAST_STEP && PRIORITY_PARTS.includes(part) ? { part } : {}) } };
 }
 
-// Screen 1 participation / Realtor involvement answers. Presentation only:
+// Step 1 participation / Realtor involvement answers. Presentation only:
 // they steer the flow, are never written to the confirmed document, and never
 // trigger an invitation or anything else.
 export function setDiscoveryAnswers(rawDraft, answers = {}) {
@@ -669,11 +697,9 @@ function assertEssential(field) {
   if (!SEARCH_ESSENTIALS[field]) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown search essential ${field}`);
 }
 
-// Screen 1 as streamlined: a number, and an optional "firm" mark. Records only
-// what the buyer answered. value '' clears the number. firm true makes an
-// entered number a Must Have at confirmation; firm false only takes back a
-// firm mark made in this draft. It never lowers a confirmed Must Have — that
-// takes the explicit relaxFirmRequirement.
+// A number the buyer entered. Records only what they answered: '' clears it.
+// `firm` is how drafts before version 3 marked a Must Have; the screens now
+// use setEssentialTier, and an older draft's mark keeps its meaning.
 export function setSearchEssential(rawDraft, field, { value, firm } = {}) {
   assertEssential(field);
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
@@ -681,57 +707,134 @@ export function setSearchEssential(rawDraft, field, { value, firm } = {}) {
   if (value !== undefined) entry.value = essentialValue(field, value);
   if (firm !== undefined) {
     if (typeof firm !== 'boolean') fail(DRAFT_ERRORS.INVALID_VALUE, 'firm is true or false');
-    if (firm) { entry.firm = true; delete entry.relaxed; } else delete entry.firm;
+    if (firm) { entry.firm = true; delete entry.relaxed; delete entry.tier; } else delete entry.firm;
   }
   const essentials = { ...draft.essentials };
   if (Object.keys(entry).length) essentials[field] = entry; else delete essentials[field];
   return { ...draft, essentials };
 }
 
-// The buyer explicitly relaxes a firm requirement: a confirmed Must Have
-// becomes Important at confirmation. The only way Discovery lowers one.
+// The buyer explicitly chooses a level for a number (Step 3, or the Home
+// Profile): the only way Discovery changes the level of a confirmed one.
+export function setEssentialTier(rawDraft, field, tier) {
+  assertEssential(field);
+  if (!PRIORITY_LEVELS.includes(tier)) fail(DRAFT_ERRORS.INVALID_BUCKET, `Unknown level ${tier}`);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const entry = { ...(draft.essentials[field] || {}), tier };
+  delete entry.firm;
+  delete entry.relaxed;
+  return { ...draft, essentials: { ...draft.essentials, [field]: entry } };
+}
+
+// "Flexible" in a draft saved before version 3: a confirmed Must Have becomes
+// Important at confirmation.
 export function relaxFirmRequirement(rawDraft, field) {
   assertEssential(field);
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const entry = { ...(draft.essentials[field] || {}), relaxed: true };
   delete entry.firm;
+  delete entry.tier;
   return { ...draft, essentials: { ...draft.essentials, [field]: entry } };
 }
 
-// A flexible number entered where the buyer had no value and no level yet.
-// Lot size defaults to "not selected", so without this a flexible lot size
-// would be stored but never scored. It starts at Nice to Have instead.
-// Approved by the founder (PR #215). Other fields already default to a
-// scored level, so they need no entry here.
-const ESSENTIAL_FLEXIBLE_NEW_TIER = Object.freeze({ lotSizeTarget: 'nice' });
-
-// The level an essential gets at confirmation. An entered firm number is a
-// Must Have; an explicit relaxation turns a Must Have into Important; a
-// flexible lot size with no earlier value or level becomes Nice to Have;
-// anything else keeps the level it already has.
+// The level an essential gets at confirmation:
+//   • the level the buyer chose for it in this draft;
+//   • otherwise, for a number they already had, the level it already has,
+//     changed value or not;
+//   • otherwise Important: a new number, or a new value for a number that was
+//     stored but never counted (level "not selected").
+// Without a number there is no requirement, so no level is written. Drafts
+// saved before version 3 keep their meaning: firm is Must Have, and relaxed
+// lowers a Must Have to Important.
 function essentialOutcome(field, entry, before) {
   const value = entry.value !== undefined ? entry.value : before.value;
-  let tier = before.tier;
-  if (value !== '' && entry.firm === true) tier = HOME_COLLECTION_POLICY.firmNumericRequirement;
+  if (value === '') return { value, tier: before.tier };
+  const added = before.value === '' || (before.tier === 'dontcare' && value !== before.value);
+  let tier = added ? HOME_COLLECTION_POLICY.unsortedAtConfirmation : before.tier;
+  if (entry.tier) tier = entry.tier;
+  else if (entry.firm === true) tier = HOME_COLLECTION_POLICY.firmNumericRequirement;
   else if (entry.relaxed === true && before.tier === 'must') tier = HOME_COLLECTION_POLICY.unsortedAtConfirmation;
-  else if (value !== '' && before.value === '' && before.tier === 'dontcare' && ESSENTIAL_FLEXIBLE_NEW_TIER[field]) tier = ESSENTIAL_FLEXIBLE_NEW_TIER[field];
   return { value, tier };
 }
 
 const essentialNow = (priorities, field) => ({ value: String(priorities[field]?.value ?? ''), tier: priorities[field]?.tier || ESSENTIAL_ABSENT_TIER[field] || 'dontcare' });
 
-// What Screen 1 shows: the buyer's draft answer, else their confirmed value,
-// and whether it will be a firm (Must Have) requirement.
+// Each number as the buyer has it now: their draft answer, else their confirmed
+// value, with the level it will have ('dontcare': stored but not counted).
 export function searchEssentialsView(rawDraft, confirmedRaw) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const priorities = normalizePriorities(confirmedRaw || {});
   return Object.keys(SEARCH_ESSENTIALS).map((field) => {
     const outcome = essentialOutcome(field, draft.essentials[field] || {}, essentialNow(priorities, field));
-    return { field, label: SEARCH_ESSENTIALS[field].label, value: outcome.value, firm: outcome.value !== '' && outcome.tier === 'must' };
+    return { field, label: SEARCH_ESSENTIALS[field].label, value: outcome.value, tier: outcome.value === '' ? null : outcome.tier };
   });
 }
 
-/* -------------------------------- location (Screen 2) -------------------------------- */
+/* ----------------------------- priorities (Step 3) ----------------------------- */
+
+const ESSENTIAL_ID = 'essential:';
+const garageLabel = (types) => ({ attached: 'Attached garage', detached: 'Detached garage', any: 'Attached or detached garage' }[garagePreferenceFromTypes(types)]);
+
+// Everything Step 3 classifies, in one list: the numbers that have a value,
+// then every feature (standard, earlier and the buyer's own). `level` is what
+// confirmation would give it now; an unclassified pick reads Important, the
+// default. `baseLevel` is its confirmed level, if it has one.
+//
+// Not here: important destinations. Their level is fixed at Important by the
+// scorer (personalDestinations.js), so offering a choice would not be true.
+export function discoveryPrioritiesView(rawDraft, confirmedRaw) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const confirmed = normalizePriorities(confirmedRaw || {});
+  const essentials = searchEssentialsView(draft, confirmedRaw).filter((entry) => entry.value !== '').map((entry) => {
+    const before = essentialNow(confirmed, entry.field);
+    return {
+      id: `${ESSENTIAL_ID}${entry.field}`, kind: 'essential', field: entry.field, value: entry.value, label: entry.label,
+      level: entry.tier, baseLevel: before.value === '' ? null : levelOf(before.tier),
+    };
+  });
+  const features = Object.values(draft.collection).sort((a, b) => a.seq - b.seq).map((item) => ({
+    id: item.key, kind: item.source === 'custom' ? 'custom' : 'feature', presetIds: item.presetIds,
+    label: item.key === GARAGE_KEY && item.garageTypes?.length ? garageLabel(item.garageTypes) : collectionDisplayLabel(item),
+    level: item.bucket === FRESH_PICKS ? HOME_COLLECTION_POLICY.unsortedAtConfirmation : item.bucket,
+    baseLevel: item.origin === 'confirmed' ? item.baseTier : null,
+  }));
+  return [...essentials, ...features];
+}
+
+// The buyer gives one entry a level.
+export function setDiscoveryPriority(rawDraft, id, level) {
+  return id.startsWith(ESSENTIAL_ID)
+    ? setEssentialTier(rawDraft, id.slice(ESSENTIAL_ID.length), level)
+    : moveCollectionItem(rawDraft, id, level);
+}
+
+// The buyer takes back a dealbreaker ('must') or a bonus ('nice'). The entry
+// returns to the level it was confirmed at, so a mistaken tap changes nothing;
+// one that was confirmed at that very level, or never confirmed, becomes
+// Important.
+export function unmarkDiscoveryPriority(rawDraft, { id, baseLevel }, mark) {
+  const restore = baseLevel !== 'must' && baseLevel !== mark;
+  if (!id.startsWith(ESSENTIAL_ID)) return moveCollectionItem(rawDraft, id, (restore && baseLevel) || HOME_COLLECTION_POLICY.unsortedAtConfirmation);
+  const field = id.slice(ESSENTIAL_ID.length);
+  if (!restore) return setEssentialTier(rawDraft, field, HOME_COLLECTION_POLICY.unsortedAtConfirmation);
+  assertEssential(field);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const { value } = draft.essentials[field] || {};
+  return restoreSearchEssential(draft, field, value === undefined ? null : { value });
+}
+
+// Puts one number back exactly as this draft had it (`entry` null: untouched),
+// to undo removing it from the final review.
+export function restoreSearchEssential(rawDraft, field, entry) {
+  assertEssential(field);
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const essentials = { ...draft.essentials };
+  const clean = normalizeEssentialEntry(field, entry);
+  if (clean) essentials[field] = clean; else delete essentials[field];
+  return { ...draft, essentials };
+}
+
+/* -------------------------------- location -------------------------------- */
 
 // Neighborhood settings are existing Location criteria, kept apart from the
 // movable property-feature collection. selected false is "not selected".
@@ -866,8 +969,9 @@ export function discoveryLocationView(rawDraft, confirmedRaw, privateContext = n
 // Important destinations: names and addresses are private personal context.
 // They stay in the private draft and, at confirmation, move only to the
 // participant's private context (public.participant_private_context), never
-// into the confirmed document. Nothing scores them: no driving-time provider
-// runs, and an unverified destination can never fail a home.
+// into the confirmed document. Nothing here geocodes or routes them: after
+// confirmation, drive times are estimated for saved homes (/api/commute), and
+// an unknown drive time never counts against a home.
 export function setImportantDestinations(rawDraft, destinations) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   return { ...draft, location: { ...draft.location, importantDestinations: normalizeDestinations(destinations) } };

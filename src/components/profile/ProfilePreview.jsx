@@ -38,7 +38,7 @@ import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 //                                        confirmation: the status check then fails too
 // ?shared=1 shares one store between tabs (two devices of one buyer).
 //   data-nd-preview-edit-elsewhere       before the next write, the budget is
-//                                        changed to $700,000 · Flexible "in another tab"
+//                                        changed to $700,000 · Important "in another tab"
 //   data-nd-preview-other-edit-elsewhere before the next write, Fireplace is
 //                                        moved to Must Have "in another tab"
 
@@ -121,7 +121,7 @@ function fixture(state) {
     return { ...base, team: { people: [ME, { userId: 'co', role: 'co_buyer', displayName: 'Sam (sample)', isYou: false }, { userId: 'r', role: 'realtor', displayName: 'Alex Rivera (sample)', isYou: false }], realtorInvitations: [] } };
   }
   if (state === 'draft') {
-    const draft = setDiscoveryStep(selectPreset(createHomeDiscoveryDraft(base.confirmed), 'lifestyle.playroom'), 4);
+    const draft = setDiscoveryStep(selectPreset(createHomeDiscoveryDraft(base.confirmed), 'lifestyle.playroom'), 2);
     return { ...base, discovery: { status: 'in_progress', revision: 3, draft } };
   }
   return base;
