@@ -177,6 +177,19 @@ test('custom: typing a feature’s earlier name selects it, never a duplicate', 
   }
 });
 
+test('numbers: each of the six starts Important, and Step 3 can promote or demote it without touching anything else', () => {
+  const NUMBERS = { budget: '650000', bedsMin: '3', bathsMin: '2.5', sqftTarget: '1800', lotSizeTarget: '0.5', garageSpacesMin: '2' };
+  const draft = apply(createHomeDiscoveryDraft(null), ...Object.entries(NUMBERS).map(([field, value]) => (d) => setSearchEssential(d, field, { value })));
+  const defaults = plan(draft).priorities;
+  for (const [field, value] of Object.entries(NUMBERS)) {
+    assert.deepEqual(defaults[field], { value, tier: 'important' }, field);
+    for (const tier of ['must', 'nice', 'important']) {
+      const moved = plan(roundTrip(setDiscoveryPriority(draft, `essential:${field}`, tier))).priorities;
+      assert.deepEqual(moved, { ...defaults, [field]: { value, tier } }, `${field} to ${tier}`);
+    }
+  }
+});
+
 /* ------------------------------ returning buyers ------------------------------ */
 
 test('returning buyer: walking every step and confirming changes nothing at all', () => {
