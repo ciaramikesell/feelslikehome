@@ -5,6 +5,8 @@ import { Star, ChevronDown, Heart, Check } from 'lucide-react';
 import { TIER_ORDER, TIER_META } from '@/lib/constants';
 import { matchColor } from '@/lib/matching';
 
+// The official logo. Its colours are --logo-* tokens (globals.css), separate from
+// the app palette, so a palette change never restyles it.
 // Both brand pieces size from a CSS custom property when one is set (the compact
 // authenticated phone header sets --flh-brandmark-size / --flh-wordmark-size),
 // falling back to the `size` prop everywhere else. The mark's inner parts are
@@ -14,34 +16,44 @@ export function BrandMark({ size = 34 }) {
   return (
     <div style={{ position: 'relative', width: box, height: box, flexShrink: 0 }}>
       <svg viewBox="0 0 64 64" style={{ display: 'block', width: '100%', height: '100%' }} xmlns="http://www.w3.org/2000/svg">
-        <path d="M6 32 L32 9 L58 32 Z" fill="var(--brick)" />
-        <rect x="13" y="27" width="38" height="30" rx="7" fill="var(--brick)" />
+        <path d="M6 32 L32 9 L58 32 Z" fill="var(--logo-house)" />
+        <rect x="13" y="27" width="38" height="30" rx="7" fill="var(--logo-house)" />
       </svg>
       <Heart
-        color="var(--paper-raised)"
-        fill="var(--paper-raised)"
+        color="var(--logo-knockout)"
+        fill="var(--logo-knockout)"
         strokeWidth={0}
         style={{ position: 'absolute', top: '58%', left: '48%', width: '30%', height: '30%', transform: 'translate(-50%, -50%)' }}
       />
       <div
         style={{
           position: 'absolute', top: '58%', left: '60%', width: '44%', height: '44%',
-          borderRadius: '50%', background: 'var(--moss)', border: '2px solid var(--paper)',
+          borderRadius: '50%', background: 'var(--logo-check)', border: '2px solid var(--paper)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
-        <Check color="var(--paper-raised)" strokeWidth={3.5} style={{ width: '75%', height: '75%' }} />
+        <Check color="var(--logo-knockout)" strokeWidth={3.5} style={{ width: '75%', height: '75%' }} />
       </div>
     </div>
   );
 }
 
-export function Wordmark({ size = 27, className = 'hh-serif', as: Tag = 'h1' }) {
+export function Wordmark({ size = 27, className = 'flh-wordmark', as: Tag = 'h1' }) {
   return (
     <Tag className={className} style={{ fontSize: `var(--flh-wordmark-size, ${size}px)`, margin: 0, letterSpacing: '-0.015em' }}>
-      <span style={{ color: 'var(--ink)', fontWeight: 500 }}>Feels Like </span>
-      <span style={{ color: 'var(--brick)', fontWeight: 700 }}>Home</span>
+      <span style={{ color: 'var(--logo-ink)', fontWeight: 500 }}>Feels Like </span>
+      <span style={{ color: 'var(--logo-house)', fontWeight: 700 }}>Home</span>
     </Tag>
+  );
+}
+
+// The lockup: mark plus wordmark, for any surface that shows the brand.
+export function BrandLogo({ markSize = 30, wordSize = 22, className = '' }) {
+  return (
+    <span className={`flh-brand-logo ${className}`.trim()}>
+      <BrandMark size={markSize} />
+      <Wordmark as="span" size={wordSize} />
+    </span>
   );
 }
 
@@ -52,10 +64,10 @@ export function StarInput({ value, onChange, size = 16, readOnly = false }) {
     <span className="hh-star-row" onMouseLeave={() => setHover(0)}>
       {[1, 2, 3, 4, 5].map((n) =>
         readOnly ? (
-          <Star key={n} size={size} fill={n <= display ? '#C69245' : 'none'} color={n <= display ? '#C69245' : '#DED2C1'} strokeWidth={1.5} />
+          <Star key={n} size={size} fill={n <= display ? 'var(--flh-color-honey)' : 'none'} color={n <= display ? 'var(--flh-color-warning)' : 'var(--flh-color-line-strong)'} strokeWidth={1.5} />
         ) : (
           <button key={n} type="button" className="hh-star-btn" onMouseEnter={() => setHover(n)} onClick={() => onChange(n === value ? 0 : n)} aria-label={`Rate ${n} star${n > 1 ? 's' : ''}`}>
-            <Star size={size} fill={n <= display ? '#C69245' : 'none'} color={n <= display ? '#C69245' : '#DED2C1'} strokeWidth={1.5} />
+            <Star size={size} fill={n <= display ? 'var(--flh-color-honey)' : 'none'} color={n <= display ? 'var(--flh-color-warning)' : 'var(--flh-color-line-strong)'} strokeWidth={1.5} />
           </button>
         )
       )}
@@ -75,7 +87,7 @@ export function TierPicker({ value, onChange, quiet = false, ariaLabel }) {
         onClick={() => setOpen(true)}
         style={{
           fontSize: 11.5, padding: '5px 8px 5px 12px', borderRadius: 999, cursor: 'pointer',
-          fontFamily: 'Plus Jakarta Sans, sans-serif', fontWeight: 600,
+          fontFamily: 'var(--font-sans)', fontWeight: 600,
           border: '1px solid ' + (quiet ? 'var(--line)' : meta.color), background: quiet ? 'transparent' : meta.color, color: quiet ? 'var(--ink-soft)' : '#fff',
           display: 'inline-flex', alignItems: 'center', gap: 3,
         }}
@@ -90,7 +102,7 @@ export function TierPicker({ value, onChange, quiet = false, ariaLabel }) {
       {TIER_ORDER.map((t) => (
         <button key={t} type="button" aria-pressed={value === t} onClick={() => { onChange(t); setOpen(false); }}
           style={{
-            fontSize: 11.5, padding: '5px 10px', borderRadius: 999, cursor: 'pointer', fontFamily: 'Plus Jakarta Sans, sans-serif',
+            fontSize: 11.5, padding: '5px 10px', borderRadius: 999, cursor: 'pointer', fontFamily: 'var(--font-sans)',
             border: '1px solid ' + (value === t ? TIER_META[t].color : 'var(--line)'),
             background: value === t ? TIER_META[t].color : 'var(--paper-raised)',
             color: value === t ? '#fff' : 'var(--ink-soft)', fontWeight: value === t ? 600 : 400,
@@ -108,7 +120,7 @@ export function TierPicker({ value, onChange, quiet = false, ariaLabel }) {
 export function PageIntro({ title, subtitle }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, rowGap: 3, marginBottom: 20 }}>
-      <h1 className="hh-serif" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brick)', margin: 0, letterSpacing: '-0.01em' }}>{title}</h1>
+      <h1 className="hh-serif" style={{ fontSize: 24, fontWeight: 700, color: 'var(--ink)', margin: 0, letterSpacing: '-0.01em' }}>{title}</h1>
       {subtitle && <p style={{ fontSize: 14, fontWeight: 400, color: 'var(--ink-soft)', margin: 0, lineHeight: 1.5 }}>{subtitle}</p>}
     </div>
   );
@@ -122,11 +134,11 @@ export function PageIntro({ title, subtitle }) {
 export function MatchMark({ size = 24 }) {
   return (
     <svg className="hh-match-mark" viewBox="0 0 64 64" width={size} height={size} aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
-      <path d="M6 32 L32 9 L58 32 Z" fill="var(--brick)" />
-      <rect x="13" y="27" width="38" height="30" rx="7" fill="var(--brick)" />
-      <path d="M31 49 C22 43 22.4 35 27 35 C29.2 35 30.4 36.4 31 37.8 C31.6 36.4 32.8 35 35 35 C39.6 35 40 43 31 49 Z" fill="var(--paper-raised)" />
-      <circle cx="50" cy="50" r="11.5" fill="var(--moss)" stroke="var(--paper-raised)" strokeWidth="3" />
-      <path d="M44.6 50.2 L48.4 54 L55.4 46.6" fill="none" stroke="var(--paper-raised)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6 32 L32 9 L58 32 Z" fill="var(--logo-house)" />
+      <rect x="13" y="27" width="38" height="30" rx="7" fill="var(--logo-house)" />
+      <path d="M31 49 C22 43 22.4 35 27 35 C29.2 35 30.4 36.4 31 37.8 C31.6 36.4 32.8 35 35 35 C39.6 35 40 43 31 49 Z" fill="var(--logo-knockout)" />
+      <circle cx="50" cy="50" r="11.5" fill="var(--logo-check)" stroke="var(--logo-knockout)" strokeWidth="3" />
+      <path d="M44.6 50.2 L48.4 54 L55.4 46.6" fill="none" stroke="var(--logo-knockout)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

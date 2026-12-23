@@ -37,10 +37,10 @@ test('header: utility row (My Search, Account | How it works, Sign out), centere
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'utility order');
   assert.match(shell, /<p className="hh-brand-wordmark" aria-hidden="true">Feels Like <span>Home<\/span><\/p>/);
   assert.match(shell, /<p className="hh-brand-tagline">THE HOME MATCHMAKER<\/p>/);
-  assert.doesNotMatch(shell, /BrandMark/);
-  assert.match(refreshCss, /\.hh-brand-wordmark \{ margin: 0; color: var\(--ink\); font: 700 48px\/1 var\(--font-wordmark\);/);
-  assert.match(refreshCss, /\.hh-brand-wordmark span \{ color: var\(--brick\); \}/);
-  assert.match(css, /family=Cormorant\+Garamond:wght@600;700&family=DM\+Sans/);
+  assert.match(shell, /<BrandMark size=\{44\} \/>/); // the official mark sits beside the wordmark
+  assert.match(refreshCss, /\.hh-brand-wordmark \{ margin: 0; color: var\(--logo-ink\); font: 700 48px\/1 var\(--font-wordmark\);/);
+  assert.match(refreshCss, /\.hh-brand-wordmark span \{ color: var\(--logo-house\); \}/);
+  assert.match(css, /family=Cormorant\+Garamond:wght@700&family=DM\+Sans/);
   // Sign out is visible on phones too (it was desktop-only before).
   assert.doesNotMatch(shell, /hh-desktop-only[^"]*" onClick=\{signOut\}/);
 });
@@ -63,9 +63,9 @@ test('primary navigation: Homes, Want to Tour, Compare, Map, Archived (muted, la
   assert.deepEqual(PRIMARY_TABS.filter((tab) => tab.muted).map((tab) => tab.key), ['archive']);
   assert.deepEqual(MOBILE_PRIMARY_TABS.map(({ key }) => key), ['homes', 'tour', 'compare', 'map', 'search']);
   assert.match(shell, /aria-current=\{active \? 'page' : undefined\}/);
-  assert.match(refreshCss, /\.hh-tab\.is-muted \{ color: #8f8278; \}/);
+  assert.match(refreshCss, /\.hh-tab\.is-muted \{ color: var\(--flh-color-ink-muted\); \}/);
   // Hairlines reach the window edges without horizontal scroll (ink overflow).
-  assert.match(refreshCss, /border-image: linear-gradient\(rgba\(138,124,110,\.24\), rgba\(138,124,110,\.24\)\) 1 \/ 1px 0 \/ 0 100vmax;/);
+  assert.match(refreshCss, /border-image: linear-gradient\(rgba\(126,119,102,\.24\), rgba\(126,119,102,\.24\)\) 1 \/ 1px 0 \/ 0 100vmax;/);
   // Phones: tabs scroll sideways; focused editor routes still hide them.
   assert.match(refreshCss, /\.hh-tabs \{ justify-content: flex-start; gap: 24px;/);
   assert.match(css, /\.hh-focused-route \.hh-tabs,/);
@@ -183,14 +183,14 @@ test('missing photo, missing price and Unknown facts render honestly — nothing
   assert.match(card, /\{home\.listingUrl && \(\s*<a href=\{home\.listingUrl\} target="_blank" rel="noreferrer" className="hh-card-text-action"/);
 });
 
-test('actions: Listing, Archive, Edit, then Want to Tour — orange to add, sage when already selected', () => {
+test('actions: Listing, Archive, Edit, then Want to Tour — forest to add, powder blue when already selected', () => {
   const actions = card.slice(card.indexOf('className="hh-home-card-actions"'));
   const order = ['Listing <ArrowUpRight', 'onArchiveRequest(home)}>Archive', 'onEdit(home)}>Edit', 'onWantToTour(home)'].map((needle) => actions.indexOf(needle));
   assert.ok(order.every((index) => index > -1), `actions ${order}`);
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.match(actions, /\{isPreTour && mode !== 'archive' && \(\s*<button type="button" className="hh-btn hh-card-primary-action" aria-pressed="false" onClick=\{\(\) => onWantToTour\(home\)\}>/);
   assert.match(actions, /\{onTourList && mode === 'homes' && \(\s*<button type="button" className="hh-btn hh-card-primary-action is-selected" aria-pressed="true"[^>]*onClick=\{\(\) => onRemoveFromTour\(home\)\}>/);
-  assert.match(refreshCss, /\.hh-card-primary-action\.is-selected \{ border-color: var\(--flh-sage-strong\); background: var\(--flh-sage-strong\); \}/);
+  assert.match(refreshCss, /\.hh-card-primary-action\.hh-btn\.is-selected \{ border-color: var\(--flh-color-powder-line\); background: var\(--selected\); color: var\(--ink\); \}/);
   // The actions persist exactly as before (same lifecycle writes).
   assert.match(board, /const next = \{ \.\.\.home, status: 'Want to Tour' \};/);
   assert.match(board, /saveHome\(\{ \.\.\.home, status: 'Saved' \}, \{ shared: false, optimistic: true \}\)/);

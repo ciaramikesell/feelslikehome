@@ -80,7 +80,7 @@ export default function CommuteDestinations({ searchId, userId, destinations, on
       )}
       {(() => {
         const sheetOpen = editingId !== null || adding;
-        return !sheetOpen && error && <p role="alert" style={{ fontSize: 12, color: 'var(--brick)', margin: '8px 0 0' }}>{error}</p>;
+        return !sheetOpen && error && <p role="alert" style={{ fontSize: 12, color: 'var(--negative)', margin: '8px 0 0' }}>{error}</p>;
       })()}
       <Sheet
         open={editingId !== null || adding}
@@ -94,7 +94,7 @@ export default function CommuteDestinations({ searchId, userId, destinations, on
           <label className="hh-label">How long is too long? <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 4 }}><input className="hh-input" type="number" min="1" max="1440" placeholder="30" value={draft.maxDriveMinutes} onChange={(e) => setDraft({ ...draft, maxDriveMinutes: e.target.value })} style={{ width: 100 }} /> minutes</span>
           </label>
-          {error && <p role="alert" style={{ fontSize: 12, color: 'var(--brick)', margin: 0 }}>{error}</p>}
+          {error && <p role="alert" style={{ fontSize: 12, color: 'var(--negative)', margin: 0 }}>{error}</p>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 7 }}>
             {(editingId || destinations.length > 0) && <button type="button" className="hh-btn hh-btn-ghost" onClick={cancel}>Cancel</button>}
             <button type="button" className="hh-btn" disabled={!valid || busy} onClick={save}>{busy ? 'Saving…' : editingId ? 'Save changes' : 'Add place'}</button>

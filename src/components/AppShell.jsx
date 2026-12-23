@@ -4,6 +4,7 @@ import { useEffect, useState, Fragment } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Home as HomeIcon, Columns, Footprints, SlidersHorizontal, Map, Users, User, Search, Plus, Heart, DoorOpen, Sparkles, Scale, Compass, X, CircleHelp, ChevronRight, UserPlus, Archive as ArchiveIcon, LogOut } from 'lucide-react';
+import { BrandMark } from '@/components/ui';
 import { PRIMARY_TABS, MOBILE_PRIMARY_TABS } from '@/lib/constants';
 import { homeVocabulary } from '@/lib/homePresentation';
 import { createClient } from '@/lib/supabase/client';
@@ -405,6 +406,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
           </nav>
           <div className="hh-brand-lockup">
             <Link href="/" className="hh-brand-link" aria-label="Feels Like Home">
+              <span aria-hidden="true"><BrandMark size={44} /></span>
               <p className="hh-brand-wordmark" aria-hidden="true">Feels Like <span>Home</span></p>
             </Link>
             <p className="hh-brand-tagline">THE HOME MATCHMAKER</p>

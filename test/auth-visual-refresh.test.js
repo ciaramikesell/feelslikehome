@@ -108,7 +108,7 @@ test('auth inputs use the app\'s paper/line/brick tokens, never a default blue f
   assert.match(inputBlock, /background: var\(--paper-raised\)/);
   assert.match(inputBlock, /border: 1px solid var\(--line\)/);
   assert.doesNotMatch(globalsCss, /-webkit-autofill/);
-  assert.match(globalsCss, /\.afh-input:focus \{ border-color: var\(--brick\); box-shadow: 0 0 0 3px var\(--focus-ring\); \}/);
+  assert.match(globalsCss, /\.afh-input:focus \{ border-color: var\(--accent\); box-shadow: 0 0 0 3px var\(--focus-ring\); \}/);
 });
 
 /* ------------------------------ Critical auth contract: unchanged ------------------------------ */

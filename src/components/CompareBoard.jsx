@@ -77,7 +77,7 @@ function MiniStars({ value }) {
   return (
     <span style={{ display: 'inline-flex', gap: 1 }}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} size={12} fill={n <= value ? '#C69245' : 'none'} color={n <= value ? '#C69245' : '#DED2C1'} strokeWidth={1.5} />
+        <Star key={n} size={12} fill={n <= value ? 'var(--flh-color-honey)' : 'none'} color={n <= value ? 'var(--flh-color-warning)' : 'var(--flh-color-line-strong)'} strokeWidth={1.5} />
       ))}
     </span>
   );
@@ -169,7 +169,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
         )}
         {isFavorite && (
           <span style={{ position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: '50%', background: 'rgba(255,255,255,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Heart size={13} color="var(--brick)" fill="var(--brick)" />
+            <Heart size={13} color="var(--flh-color-tomato)" fill="var(--flh-color-tomato)" />
           </span>
         )}
       </div>
@@ -292,7 +292,7 @@ function CommuteValue({ result, destination, emphasized }) {
   return (
     <div className="hh-commute-value" style={{ color: emphasized ? 'var(--moss)' : 'var(--ink)', fontWeight: emphasized ? 700 : 500 }}>
       <div className="hh-mono">{text}</div>
-      {overBy > 0 && <div style={{ color: 'var(--brick)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
+      {overBy > 0 && <div style={{ color: 'var(--negative)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
       {known && destination.maxDriveMinutes != null && overBy <= 0 && <div style={{ color: 'var(--positive)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Within {destination.maxDriveMinutes} min</div>}
     </div>
   );
@@ -603,7 +603,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
                       <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)', marginBottom: 6 }}><strong style={{ color: 'var(--moss)' }}>Liked: </strong>{liked}</div>
                     )}
                     {disliked && (
-                      <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)' }}><strong style={{ color: 'var(--brick)' }}>Didn't like: </strong>{disliked}</div>
+                      <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)' }}><strong style={{ color: 'var(--negative)' }}>Didn't like: </strong>{disliked}</div>
                     )}
                     {!liked && !disliked && <div style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic' }}>Nothing noted yet.</div>}
                   </div>

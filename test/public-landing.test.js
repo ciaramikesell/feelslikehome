@@ -52,7 +52,7 @@ test('Realtor entry preserves intent without introducing an account role', () =>
 });
 
 test('landing includes responsive and reduced-motion-aware visual foundations', () => {
-  assert.match(css, /--brick-deep:/);
+  assert.match(css, /--accent-deep:/);
   assert.match(css, /--positive:/);
   assert.match(css, /--negative:/);
   assert.match(css, /--unknown:/);
@@ -95,5 +95,5 @@ test('hero note shows unknown facts as unknown, never as mismatches', () => {
   assert.match(landing, /Unknown isn’t no\./);
   assert.match(landing, /<span className="pl-hero-note-tag">Example<\/span>/);
   assert.match(landing, /Save the homes you love, see how they match what matters, and decide together\./);
-  assert.match(css, /\.pl-hero-note li\.is-unknown small \{[^}]*background: #f1ebe4/);
+  assert.match(css, /\.pl-hero-note li\.is-unknown small \{[^}]*background: var\(--flh-color-unknown-soft\)/);
 });

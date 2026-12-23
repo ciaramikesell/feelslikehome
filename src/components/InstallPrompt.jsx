@@ -83,7 +83,7 @@ export default function InstallPrompt() {
       position: 'fixed', left: 12, right: 12, bottom: 12, zIndex: 100,
       maxWidth: 420, margin: '0 auto',
       background: 'var(--paper-raised)', border: '1px solid var(--line)', borderRadius: 16,
-      boxShadow: '0 1px 2px rgba(46,38,33,0.06), 0 16px 32px -12px rgba(46,38,33,0.28)',
+      boxShadow: '0 1px 2px rgba(24,63,51,0.06), 0 16px 32px -12px rgba(24,63,51,0.28)',
       padding: '14px 14px 14px 16px', display: 'flex', alignItems: 'center', gap: 12,
     }}>
       <BrandMark size={34} />
