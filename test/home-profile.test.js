@@ -11,7 +11,7 @@ import {
 } from '../src/lib/homeDiscoveryDraft.js';
 import { HOME_DISCOVERY_PRESETS, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
 import {
-  PROFILE_FALLBACK, PROFILE_REVEAL_HREF, PROFILE_SAVE_OUTCOMES, PROFILE_THEME_OF, PROFILE_THEMES, addProfileCustomFeature, addProfilePreset,
+  PROFILE_FALLBACK, PROFILE_REVEAL_HREF, PROFILE_SAVE_OUTCOMES, PROFILE_THEME_OF, PROFILE_THEMES, PROFILE_UNTHEMED, addProfileCustomFeature, addProfilePreset,
   homeProfilePersonalization, homeProfileView, planProfileEdit, profileCatalogView, profileEditHasChanges, removeProfilePreset, runProfileSave,
   searchTeamView, startProfileEdit, DRAFT_CONFLICT, CONFLICTS_UNRESOLVED,
 } from '../src/lib/homeProfile.js';
@@ -46,7 +46,8 @@ const saved = (confirmed, draft) => planProfileEdit(draft, confirmed).priorities
 
 test('personalization: every catalog identity belongs to exactly one published theme', () => {
   const identities = new Set(HOME_DISCOVERY_PRESETS.map(presetIdentityKey));
-  assert.deepEqual([...identities].sort(), Object.keys(PROFILE_THEME_OF).sort());
+  // Location & Neighborhood features say nothing about the home itself, so they never name it.
+  assert.deepEqual([...identities].sort(), [...Object.keys(PROFILE_THEME_OF), ...PROFILE_UNTHEMED].sort());
   const themeKeys = PROFILE_THEMES.map((theme) => theme.key);
   for (const theme of Object.values(PROFILE_THEME_OF)) assert.ok(themeKeys.includes(theme), theme);
 });
@@ -224,7 +225,7 @@ test('collection: garage alternatives stay one criterion; gated presets are not 
   assert.equal(saved(null, draft).exterior.garagePreference, 'attached');
   const catalog = profileCatalogView(draft).flatMap((section) => section.presets);
   assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom'), undefined);
-  assert.equal(catalog.length, 24, 'the same standard features as Discovery');
+  assert.equal(catalog.length, 30, 'the same standard features as Discovery');
   assert.throws(() => addProfilePreset(draft, 'lifestyle.mudroom'), /./);
   assert.equal(catalog.find((preset) => preset.id === 'additional.attached-garage').selected, true);
   assert.equal(catalog.find((preset) => preset.id === 'additional.detached-garage').selected, false);
@@ -485,13 +486,11 @@ test('Discovery opens the Home Profile as its reveal once confirmed', () => {
   assert.match(flow, /if \(!confirmedView \|\| !onboarding\.done \|\| revealed\.current\) return;/, 'only after account onboarding is finished');
 });
 
-test('screen: approved structure; no dead buttons for sharing or the touring guide', () => {
+test('screen: approved structure; no placeholders for things that don’t exist yet', () => {
   const screen = read('src/components/profile/HomeProfile.jsx');
-  for (const text of ['Your Home Profile', 'Save a home', 'Search essentials', 'Location preferences', 'Your search team', 'A little inspiration for your search. This home is not a listing.']) {
+  for (const text of ['Your Home Profile', 'Save a home', 'Search essentials', 'Invite your people', 'What matters most', 'Places that matter to you', 'Your search team', 'For inspiration, not a listing']) {
     assert.ok(screen.includes(text), text);
   }
-  assert.ok(!/<button[^>]*>\s*(My touring guide|Share my Home Profile)/.test(screen), 'not presented as working buttons');
-  assert.match(screen, /aria-label="Share my Home Profile: coming later"/);
-  assert.match(screen, /Your destinations, addresses and private notes are never included\./);
+  assert.doesNotMatch(screen, /coming (later|soon)|My touring guide|Share my Home Profile/i);
   assert.match(screen, /src: '\/images\/Warm Cottage\.png'/, 'the existing licensed photograph');
 });

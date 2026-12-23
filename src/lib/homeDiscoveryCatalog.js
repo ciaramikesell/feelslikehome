@@ -1,6 +1,6 @@
 // Home Discovery V9.0 — the founder-approved preset catalog (Home to Buy).
 //
-// Source of truth for the buyer-facing presets, and for the 24 of them that
+// Source of truth for the buyer-facing presets, and for the 30 of them that
 // Step 2's gallery offers (HOME_DISCOVERY_GALLERY; docs/home-discovery-v9/
 // three-step-onboarding.md). Presets that are no longer offered stay here, so
 // a buyer who chose one keeps it, with its wording and its identity. Pure data
@@ -63,15 +63,15 @@ export function homeDiscoveryAppliesTo(experienceKey) {
 // seven-screen numbering are mapped onto these numbers when they are read
 // (homeDiscoveryDraft.js, LEGACY_STEP_NUMBERS).
 export const HOME_DISCOVERY_STEPS = Object.freeze([
-  Object.freeze({ number: 1, key: 'basics', label: 'The basics', title: 'Search essentials, who is searching, and places that matter' }),
-  Object.freeze({ number: 2, key: 'features', label: 'Your features', title: 'The feature gallery' }),
-  Object.freeze({ number: 3, key: 'priorities', label: 'What matters most?', title: 'Dealbreakers, nice bonuses and the final review' }),
+  Object.freeze({ number: 1, key: 'basics', label: 'The Basics', title: 'What the buyer is looking for, search essentials, who is searching, and places that matter' }),
+  Object.freeze({ number: 2, key: 'features', label: 'What Matters', title: 'The feature gallery' }),
+  Object.freeze({ number: 3, key: 'priorities', label: 'Rank Priorities', title: 'Dealbreakers, nice to have, and the final review' }),
 ]);
 export const HOME_PROFILE_DESTINATION = Object.freeze({ key: 'home_profile', title: 'Personalized, permanently editable Home Profile' });
 
 // The original catalog sections. They are only the first half of each preset's
 // stable id now; what a buyer sees is HOME_DISCOVERY_GALLERY (below).
-export const HOME_DISCOVERY_SECTIONS = Object.freeze(['kitchen', 'lifestyle', 'additional', 'functionality', 'outdoor', 'architectural']);
+export const HOME_DISCOVERY_SECTIONS = Object.freeze(['kitchen', 'lifestyle', 'additional', 'functionality', 'outdoor', 'architectural', 'location']);
 
 export const IDENTITY_STATUS = Object.freeze({
   CATALOG: 'catalog', ACTIVE_UNOFFERED: 'active_unoffered', EXISTING_CUSTOM: 'existing_custom', NEW: 'new',
@@ -108,8 +108,10 @@ const identity = (categoryKey, label) => Object.freeze({ categoryKey, label });
 const photo = (art) => Object.freeze({ status: 'photo', art, icon: null });
 const needed = (icon) => Object.freeze({ status: 'needed', art: null, icon });
 // In the gallery, waiting for its photograph: an FLH-authored illustration
-// (public/images/discovery/<art>.svg) stands in, never a blank icon tile.
-const illustration = (art, icon) => Object.freeze({ status: 'illustration', art, icon });
+// (public/images/discovery/<art>.svg) stands in, never a blank icon tile. It is
+// a stand-in for review, NOT an approved release asset (approved: false):
+// every one of them is listed in OUTSTANDING_PHOTOGRAPHY below.
+const illustration = (art, icon) => Object.freeze({ status: 'illustration', art, icon, approved: false });
 const rel = (type, target, note) => Object.freeze({ type, target, note });
 
 function preset(section, slug, label, id, options = {}) {
@@ -137,13 +139,15 @@ const { CATALOG, ACTIVE_UNOFFERED, EXISTING_CUSTOM, NEW } = IDENTITY_STATUS;
 // Wording earlier revisions used for the same identities. Typing it still
 // selects the preset instead of adding a duplicate.
 export const FORMER_PRESET_LABELS = Object.freeze({
-  'kitchen.peninsula-island': 'Peninsula / island',
-  'kitchen.eat-in-kitchen': 'Eat-in kitchen or nook',
-  'kitchen.designated-dining-room': 'Designated dining room',
-  'functionality.main-floor-bedroom': 'Main floor bedroom',
-  'functionality.ada-accessibility': 'ADA accessibility',
-  'outdoor.patio-deck': 'Patio or deck',
-  'outdoor.swimming-pool': 'Swimming pool',
+  'kitchen.peninsula-island': Object.freeze(['Peninsula / island', 'Island / peninsula']),
+  'kitchen.eat-in-kitchen': Object.freeze(['Eat-in kitchen or nook']),
+  'kitchen.designated-dining-room': Object.freeze(['Designated dining room']),
+  'functionality.main-floor-bedroom': Object.freeze(['Main floor bedroom']),
+  'functionality.ada-accessibility': Object.freeze(['ADA accessibility']),
+  'outdoor.patio-deck': Object.freeze(['Patio or deck', 'Patio / deck', 'Deck / patio']),
+  'outdoor.swimming-pool': Object.freeze(['Swimming pool']),
+  // The wording of the unscored nearby amenity Discovery used to ask about.
+  'location.public-transportation': Object.freeze(['Public transportation', 'Public transit']),
 });
 
 export const HOME_DISCOVERY_PRESETS = Object.freeze([
@@ -152,7 +156,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     status: EXISTING_CUSTOM, image: photo('countertop-seating'),
     relationships: [rel('overlaps', 'kitchen.peninsula-island', 'Seating is often at an island or peninsula; each is answered on its own.')],
   }),
-  preset('kitchen', 'peninsula-island', 'Island / peninsula', identity('features', 'Kitchen Island'), {
+  preset('kitchen', 'peninsula-island', 'Island/Peninsula', identity('features', 'Kitchen Island'), {
     image: photo('kitchen-island'),
     relationships: [rel('overlaps', 'kitchen.countertop-seating', 'Independent priorities; neither implies the other.')],
   }),
@@ -283,7 +287,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
   preset('outdoor', 'gardening-space', 'Space for gardening', identity('exterior', 'Garden Space'), {
     image: photo('garden'),
   }),
-  preset('outdoor', 'patio-deck', 'Patio / deck', identity('exterior', 'Patio / deck'), {
+  preset('outdoor', 'patio-deck', 'Patio/Deck', identity('exterior', 'Patio / deck'), {
     listingText: 'patioDeck', image: photo('deck-patio'),
   }),
   preset('outdoor', 'swimming-pool', 'Pool', identity('exterior', 'Pool'), {
@@ -326,6 +330,48 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
   preset('architectural', 'exposed-brick-beams', 'Exposed brick or beams', identity('features', 'Exposed Brick or Beams'), {
     status: NEW, image: needed('Warehouse'),
   }),
+
+  // Location & Neighborhood: ordinary preferences, chosen, ranked and confirmed
+  // like any other feature. The first four are existing Home to Buy criteria,
+  // reused exactly as stored. Nothing here is ever worked out from an address,
+  // a street name or type, a city, a lot size, a fence or a photo: only the
+  // buyer's own answer for a home (and, for No HOA, the existing confirmed HOA
+  // Home Fact) counts, and until then it is Unknown.
+  preset('location', 'cul-de-sac', 'Cul-de-sac', identity('location', 'Cul-de-Sac'), {
+    image: photo('cul-de-sac'),
+    needs: ['Buyer-answered only. A street name ("Court", "Circle") is not evidence.'],
+  }),
+  preset('location', 'walkable-neighborhood', 'Walkable neighborhood', identity('location', 'Walkable Neighborhood'), {
+    image: illustration('walkable-neighborhood', 'Store'),
+    needs: ['Buyer-answered only. Never assumed from a municipality or an address; no walkability score is used.'],
+    relationships: [
+      rel('distinct_from', 'location:Walkable to Town', 'An earlier, narrower choice; buyers who chose it keep it.'),
+      rel('distinct_from', 'location:Walkability', 'Retired tour rating (Match ignores it); not reused.'),
+    ],
+  }),
+  preset('location', 'low-traffic-street', 'Low-traffic street', identity('location', 'Low-Traffic Street'), {
+    image: photo('low-traffic-street'),
+    needs: ['Buyer-answered only. A street classification alone is not evidence.'],
+    relationships: [rel('distinct_from', 'location:Quiet street', 'An earlier choice about noise; buyers who chose it keep it.')],
+  }),
+  preset('location', 'no-hoa', 'No HOA', identity('location', 'No HOA'), {
+    homeFact: 'noHoa', image: illustration('no-hoa', 'Ban'),
+    needs: ['Yes only from a confirmed "no HOA" (the existing Home Fact) or the buyer. Missing HOA information, or a $0 fee, is Unknown.'],
+  }),
+  preset('location', 'public-transportation', 'Public transportation access', identity('location', 'Public Transportation Access'), {
+    status: NEW, image: illustration('public-transportation', 'Route'),
+    needs: ['Buyer-answered only. Never assumed from a city or region.'],
+    relationships: [rel('distinct_from', 'discoveryContext.nearbyAmenities:public_transit', 'An unscored answer some buyers saved earlier. It is kept as it is and never turned into a priority.')],
+  }),
+  preset('location', 'privacy', 'Privacy', identity('location', 'Privacy'), {
+    status: NEW, image: illustration('privacy', 'Trees'),
+    needs: ['Buyer-answered only. Never inferred from lot size, fencing, a rural location or listing photos.'],
+    relationships: [
+      rel('distinct_from', 'homeFeel:Privacy', 'Retired tour rating (Match ignores it); not reused.'),
+      rel('distinct_from', 'exterior:Privacy', 'Retired tour rating (Match ignores it); not reused.'),
+      rel('distinct_from', 'exterior:Privacy Fencing', 'A fence is a fact about the yard; neither is inferred from the other.'),
+    ],
+  }),
 ]);
 
 /* --------------------------------- helpers -------------------------------- */
@@ -338,16 +384,16 @@ export function homeDiscoveryPreset(id) {
 
 /* ---------------------------- the Step 2 gallery ---------------------------- */
 
-// Exactly the 24 standard features Step 2 offers (approved, three-step
-// onboarding): things a buyer can reasonably identify from a listing before a
-// tour. Impressions (natural light, privacy, how a room feels) belong to the
-// after-tour reflection and are never here. Six-card groups fill a row on
-// desktop; three-card groups sit two to a row, so the order pairs them.
+// Exactly the 30 standard features Step 2 offers, in seven categories
+// (founder-approved). How a room feels (natural light, layout) still belongs to
+// the after-tour reflection and is never here. Six-card groups fill a row on
+// desktop; three-card groups sit two to a row, so the order pairs them: five
+// balanced rows.
 const group = (key, title, presets) => Object.freeze({ key, title, presets: Object.freeze(presets) });
 export const HOME_DISCOVERY_GALLERY = Object.freeze([
   group('functionality', 'Functionality', ['functionality.single-floor-living', 'functionality.main-floor-bedroom', 'functionality.ada-accessibility']),
   group('basement', 'Basement', ['additional.full-basement', 'additional.finished-basement', 'additional.walkout-basement']),
-  group('living', 'Living spaces', [
+  group('living', 'Living Spaces', [
     'lifestyle.home-office', 'lifestyle.guest-bedroom', 'lifestyle.private-primary-bathroom',
     'lifestyle.walk-in-closet', 'lifestyle.laundry-room', 'kitchen.designated-dining-room',
   ]),
@@ -357,9 +403,18 @@ export const HOME_DISCOVERY_GALLERY = Object.freeze([
     'outdoor.fenced-yard', 'outdoor.patio-deck', 'outdoor.swimming-pool',
     'outdoor.front-porch', 'additional.attached-garage', 'additional.detached-garage',
   ]),
+  group('location', 'Location & Neighborhood', [
+    'location.cul-de-sac', 'location.walkable-neighborhood', 'location.low-traffic-street',
+    'location.no-hoa', 'location.public-transportation', 'location.privacy',
+  ]),
 ]);
 export const HOME_DISCOVERY_GALLERY_IDS = Object.freeze(HOME_DISCOVERY_GALLERY.flatMap((entry) => entry.presets));
 export const isGalleryPreset = (id) => HOME_DISCOVERY_GALLERY_IDS.includes(id);
+// Gallery features still waiting for a founder photograph. Their illustrations
+// are acceptable for draft review only; each must be replaced (or approved)
+// before release.
+export const OUTSTANDING_PHOTOGRAPHY = Object.freeze(HOME_DISCOVERY_GALLERY_IDS.map((id) => HOME_DISCOVERY_PRESETS.find((entry) => entry.id === id))
+  .filter((entry) => entry.image.status !== 'photo').map((entry) => Object.freeze({ id: entry.id, label: entry.label, standIn: entry.image.art })));
 
 // Presets that need a new canonical identity, or follow-up Home Facts /
 // listing support (docs/home-discovery-v9/catalog.md §3).

@@ -43,7 +43,7 @@ function existingBuyer() {
   p = addCriterion(p, { categoryKey: 'exterior', label: 'Garage', kind: 'check' }, 'important');
   p = setGaragePreference(p, 'attached');
   p = addCriterion(p, { categoryKey: 'features', label: 'Large Windows', kind: 'check', source: 'custom' }, 'important');
-  p = addCriterion(p, { categoryKey: 'location', label: 'Cul-de-Sac', kind: 'check' }, 'nice');
+  p = addCriterion(p, { categoryKey: 'location', label: 'Wooded Setting', kind: 'check' }, 'nice');
   p = { ...p, budget: { value: '600000', tier: 'important' }, bedsMin: { value: '3', tier: 'must' }, searchAreas: [{ placeId: 'p1', name: 'Ferndale', secondary: 'MI', type: 'city', source: 'google_places' }] };
   // A retired built-in stays in history and is never brought into Discovery.
   p = { ...p, features: { ...p.features, tiers: { ...p.features.tiers, Pantry: 'important' } } };
@@ -65,7 +65,7 @@ test('draft: an existing buyer’s confirmed priorities appear already sorted (p
   assert.deepEqual(buckets(draft), { fresh_picks: [], must: ['Fireplace'], important: ['Large Windows', 'Garage'], nice: ['Home office'] });
   assert.ok(Object.values(draft.collection).every((item) => item.origin === 'confirmed' && !isCollectionItemChanged(item)));
   assert.equal(draft.collection['features:Pantry'], undefined, 'retired built-ins are not offered back');
-  assert.equal(draft.collection['location:Cul-de-Sac'], undefined, 'neighborhood settings live apart from the collection');
+  assert.equal(draft.collection['location:Wooded Setting'], undefined, 'neighborhood settings live apart from the collection');
   assert.deepEqual(draft.collection['exterior:Garage'].garageTypes, ['attached']);
 });
 
@@ -77,13 +77,13 @@ test('draft: it survives storage unchanged, and a stored draft is read defensive
   assert.deepEqual(roundTrip(draft), draft);
   const tampered = JSON.parse(JSON.stringify(draft));
   tampered.collection['features:Bogus'] = { key: 'features:Other', categoryKey: 'features', label: 'Bogus', bucket: 'must' };
-  tampered.collection['location:Cul-de-Sac'] = { key: 'location:Cul-de-Sac', categoryKey: 'location', label: 'Cul-de-Sac', bucket: 'must' };
+  tampered.collection['location:Wooded Setting'] = { key: 'location:Wooded Setting', categoryKey: 'location', label: 'Wooded Setting', bucket: 'must' };
   tampered.essentials.budget.value = 'lots';
   tampered.progress.step = 99;
   tampered.unexpected = { anything: true };
   const read = normalizeHomeDiscoveryDraft(tampered);
   assert.equal(read.collection['features:Bogus'], undefined);
-  assert.equal(read.collection['location:Cul-de-Sac'], undefined);
+  assert.equal(read.collection['location:Wooded Setting'], undefined);
   assert.deepEqual(read.essentials.budget, { firm: true });
   assert.equal(read.progress.step, 1);
   assert.equal(read.unexpected, undefined);
@@ -130,7 +130,7 @@ test('draft: progress records the current and visited screens; answers stay pres
 
 test('collection: a new pick lands in Fresh Picks and revisiting its screen shows it', () => {
   const draft = apply(createHomeDiscoveryDraft(null), (d) => selectPreset(d, 'kitchen.peninsula-island'), (d) => selectPreset(d, 'kitchen.walk-in-pantry'));
-  assert.deepEqual(buckets(draft).fresh_picks, ['Island / peninsula', 'Walk-in pantry']);
+  assert.deepEqual(buckets(draft).fresh_picks, ['Island/Peninsula', 'Walk-in pantry']);
   assert.deepEqual(chosen(roundTrip(draft)).sort(), ['kitchen.peninsula-island', 'kitchen.walk-in-pantry']);
   // Selecting again is a no-op.
   assert.deepEqual(selectPreset(draft, 'kitchen.peninsula-island'), draft);
@@ -322,7 +322,7 @@ test('confirm: existing priorities are preserved unless the buyer explicitly cha
   assert.deepEqual(tiersOf(priorities, 'features'), { Fireplace: 'must', 'Home office': 'must', 'Large Windows': 'dontcare', Pantry: 'important' });
   assert.deepEqual(tiersOf(priorities, 'exterior'), { Garage: 'important', 'Garden Space': 'important' });
   assert.equal(priorities.exterior.garagePreference, 'attached');
-  assert.deepEqual(tiersOf(priorities, 'location'), { 'Cul-de-Sac': 'nice' });
+  assert.deepEqual(tiersOf(priorities, 'location'), { 'Wooded Setting': 'nice' });
   assert.deepEqual([priorities.budget, priorities.bedsMin], [confirmed.budget, confirmed.bedsMin]);
   assert.deepEqual(priorities.searchAreas, confirmed.searchAreas);
   assert.deepEqual(priorities.preferredPropertyTypes, confirmed.preferredPropertyTypes);
@@ -411,12 +411,12 @@ test('location: neighborhood settings are separate from the collection and follo
   const confirmed = existingBuyer();
   let draft = apply(createHomeDiscoveryDraft(confirmed),
     (d) => setNeighborhoodPreference(d, 'Sidewalks', { selected: true }), (d) => setNeighborhoodPreference(d, 'Mature Trees', { selected: true, tier: 'must' }),
-    (d) => setNeighborhoodPreference(d, 'Cul-de-Sac', { selected: false }, confirmed), (d) => setNeighborhoodPreference(d, 'No HOA', { selected: false }));
+    (d) => setNeighborhoodPreference(d, 'Wooded Setting', { selected: false }, confirmed), (d) => setNeighborhoodPreference(d, 'Walkable schools', { selected: false }));
   assert.deepEqual(buckets(draft), buckets(createHomeDiscoveryDraft(confirmed)), 'the property-feature collection is untouched');
   const view = Object.fromEntries(neighborhoodView(draft, confirmed).settings.map((entry) => [entry.label, entry.tier]));
-  assert.deepEqual([view.Sidewalks, view['Mature Trees'], view['Cul-de-Sac']], ['important', 'must', null], 'a new selection shows as Important');
+  assert.deepEqual([view.Sidewalks, view['Mature Trees'], view['Wooded Setting']], ['important', 'must', null], 'a new selection shows as Important');
   const { priorities } = planHomeDiscoveryConfirmation(draft, confirmed);
-  assert.deepEqual(tiersOf(priorities, 'location'), { 'Cul-de-Sac': 'dontcare', Sidewalks: 'important', 'Mature Trees': 'must' });
+  assert.deepEqual(tiersOf(priorities, 'location'), { 'Wooded Setting': 'dontcare', Sidewalks: 'important', 'Mature Trees': 'must' });
   throwsCode(() => setNeighborhoodPreference(draft, 'Fireplace', { selected: true }), DRAFT_ERRORS.INVALID_VALUE);
   throwsCode(() => setNeighborhoodPreference(draft, 'Sidewalks', { selected: true, tier: 'dontcare' }), DRAFT_ERRORS.INVALID_BUCKET);
   draft = setNeighborhoodPreference(draft, 'Sidewalks', { selected: true, tier: 'nice' });
@@ -565,18 +565,18 @@ test('essentials: relaxing a firm requirement is explicit; nothing else downgrad
 /* --------------------------- refinements: neighborhood (A3) --------------------------- */
 
 test('neighborhood: new selections are Important, manual levels stay, and No preference is exclusive', () => {
-  const confirmed = existingBuyer(); // Cul-de-Sac: nice
+  const confirmed = existingBuyer(); // Wooded Setting: nice
   let draft = apply(createHomeDiscoveryDraft(confirmed),
-    (d) => setNeighborhoodPreference(d, 'Cul-de-Sac', { selected: true }, confirmed),
+    (d) => setNeighborhoodPreference(d, 'Wooded Setting', { selected: true }, confirmed),
     (d) => setNeighborhoodPreference(d, 'Sidewalks', { selected: true }));
   let plan = planHomeDiscoveryConfirmation(draft, confirmed);
-  assert.deepEqual(tiersOf(plan.priorities, 'location'), { 'Cul-de-Sac': 'nice', Sidewalks: 'important' });
+  assert.deepEqual(tiersOf(plan.priorities, 'location'), { 'Wooded Setting': 'nice', Sidewalks: 'important' });
   draft = setNeighborhoodNoPreference(draft, true, confirmed);
   const view = neighborhoodView(draft, confirmed);
   assert.equal(view.noPreference, true);
   assert.deepEqual(view.settings.filter((setting) => setting.selected), [], 'No preference deselects every setting');
   plan = planHomeDiscoveryConfirmation(draft, confirmed);
-  assert.deepEqual(tiersOf(plan.priorities, 'location'), { 'Cul-de-Sac': 'dontcare' }, 'nothing is selected and nothing negative is written');
+  assert.deepEqual(tiersOf(plan.priorities, 'location'), { 'Wooded Setting': 'dontcare' }, 'nothing is selected and nothing negative is written');
   assert.ok(!JSON.stringify(plan.priorities).includes('noPreference'), 'No preference writes no preference of its own');
   draft = setNeighborhoodPreference(draft, 'Mature Trees', { selected: true });
   assert.equal(neighborhoodView(draft, confirmed).noPreference, false, 'choosing a setting ends No preference');
@@ -638,11 +638,11 @@ test('conflicts: collection, removal, garage and neighborhood competing edits; a
   const draft = apply(createHomeDiscoveryDraft(started),
     (d) => removeCollectionItem(d, 'features:Fireplace'),
     (d) => deselectPreset(d, 'additional.attached-garage'), (d) => selectPreset(d, 'additional.detached-garage'),
-    (d) => setNeighborhoodPreference(d, 'Cul-de-Sac', { selected: true, tier: 'must' }, started),
+    (d) => setNeighborhoodPreference(d, 'Wooded Setting', { selected: true, tier: 'must' }, started),
     (d) => selectPreset(d, 'outdoor.swimming-pool'), (d) => moveCollectionItem(d, 'exterior:Pool', 'must'));
   let meanwhile = addCriterion(started, { categoryKey: 'features', label: 'Fireplace', kind: 'check' }, 'important');
   meanwhile = setGaragePreference(meanwhile, 'any');
-  meanwhile = addCriterion(meanwhile, { categoryKey: 'location', label: 'Cul-de-Sac', kind: 'check' }, 'important');
+  meanwhile = addCriterion(meanwhile, { categoryKey: 'location', label: 'Wooded Setting', kind: 'check' }, 'important');
   meanwhile = addCriterion(meanwhile, { categoryKey: 'exterior', label: 'Pool', kind: 'check' }, 'nice');
   assert.deepEqual(draft.collection['exterior:Garage'].garageTypes, ['detached'], 'switching the only garage type keeps just the new one');
   assert.equal(draft.collection['exterior:Garage'].bucket, 'important', 'and its confirmed level');
@@ -651,7 +651,7 @@ test('conflicts: collection, removal, garage and neighborhood competing edits; a
     ['collection:exterior:Pool', null, 'nice', 'must'],
     ['collection:features:Fireplace', 'must', 'important', null],
     ['garage:exterior:Garage', 'attached', 'any', 'detached'],
-    ['neighborhood:location:Cul-de-Sac', 'nice', 'important', 'must'],
+    ['neighborhood:location:Wooded Setting', 'nice', 'important', 'must'],
   ]);
   const resolved = conflicts.reduce((d, c) => resolveConfirmationConflict(d, c.id, 'keep_current', meanwhile), draft);
   const after = planHomeDiscoveryConfirmation(resolved, meanwhile);

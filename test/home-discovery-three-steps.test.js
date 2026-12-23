@@ -10,15 +10,16 @@ import { readFileSync, readdirSync } from 'node:fs';
 import {
   addCustomFeature, createHomeDiscoveryDraft, discoveryGalleryView, discoveryPrioritiesView, moveCollectionItem, normalizeHomeDiscoveryDraft,
   planHomeDiscoveryConfirmation, relaxFirmRequirement, restoreSearchEssential, searchEssentialsView, selectPreset, setDiscoveryAnswers, setDiscoveryPriority,
-  setDiscoveryStep, setImportantDestinations, setSearchEssential, unmarkDiscoveryPriority,
+  setDiscoveryStep, setImportantDestinations, setSearchEssential, unmarkDiscoveryPriority, deselectPreset,
 } from '../src/lib/homeDiscoveryDraft.js';
 import {
-  PARTICIPATION_CHOICES, PLACE_SHORTCUTS, REALTOR_CHOICES, formatEssentialValue, lotSizeEquivalent, lotUnitFor, parseEssentialInput, priorityText, resumeScreen,
+  ESSENTIAL_STEPS, PARTICIPATION_CHOICES, PLACE_SHORTCUTS, REALTOR_CHOICES, formatEssentialValue, lotSizeEquivalent, lotUnitFor, parseEssentialInput, priorityText, resumeScreen, stepEssential,
 } from '../src/lib/homeDiscoveryFlow.js';
 import { FORMER_PRESET_LABELS, HOME_DISCOVERY_GALLERY_IDS, homeDiscoveryPreset, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
 import { computeMatch } from '../src/lib/matching.js';
 import { normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion } from '../src/lib/searchProfile.js';
+import { installPromptSuppressed } from '../src/lib/installPrompt.js';
 import { applyHomeFilters } from '../src/lib/homeFilters.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -112,13 +113,13 @@ test('places: private, unranked, and never looked up from onboarding', () => {
 
 /* ------------------------------ features and priorities ------------------------------ */
 
-test('gallery: 24 cards; choices and the buyer’s own survive the steps; earlier features are listed, never dropped', () => {
+test('gallery: 30 cards; choices and the buyer’s own survive the steps; earlier features are listed, never dropped', () => {
   let draft = apply(createHomeDiscoveryDraft(returning()), (d) => selectPreset(d, 'lifestyle.laundry-room'), (d) => addCustomFeature(d, 'Coffee bar'));
   for (const [step, part] of [[2, null], [3, 'dealbreakers'], [3, 'review'], [1, null]]) draft = roundTrip(setDiscoveryStep(draft, step, part));
   const view = discoveryGalleryView(draft);
-  assert.equal(view.groups.flatMap((group) => group.cards).length, 24);
-  assert.equal(new Set(HOME_DISCOVERY_GALLERY_IDS).size, 24);
-  assert.deepEqual(view.groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.label).sort(), ['Fireplace', 'Laundry room']);
+  assert.equal(view.groups.flatMap((group) => group.cards).length, 30);
+  assert.equal(new Set(HOME_DISCOVERY_GALLERY_IDS).size, 30);
+  assert.deepEqual(view.groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.label).sort(), ['Cul-de-sac', 'Fireplace', 'Laundry room']);
   assert.deepEqual(view.others.map((entry) => entry.label).sort(), ['Coffee bar', 'Original architectural details', 'Playroom', 'Reading nook', 'Space for gardening']);
 });
 
@@ -171,7 +172,7 @@ test('priorities: taking a mark back restores the confirmed level, or Important;
 });
 
 test('custom: typing a feature’s earlier name selects it, never a duplicate', () => {
-  for (const [id, label] of Object.entries(FORMER_PRESET_LABELS)) {
+  for (const [id, label] of Object.entries(FORMER_PRESET_LABELS).flatMap(([key, labels]) => labels.map((former) => [key, former]))) {
     const draft = addCustomFeature(createHomeDiscoveryDraft(null), label);
     assert.deepEqual(Object.keys(draft.collection), [presetIdentityKey(homeDiscoveryPreset(id))], label);
   }
@@ -239,4 +240,82 @@ test('Match: the scorers know nothing of the steps; Step 3 shows exactly the lev
   // The view reads the levels Match stores.
   const draft = setSearchEssential(createHomeDiscoveryDraft(null), 'budget', { value: '1' });
   assert.equal(searchEssentialsView(draft, null)[0].tier, plan(draft).priorities.budget.tier);
+});
+
+/* ------------------------------ Location & Neighborhood ------------------------------ */
+
+const LOCATION_IDS = ['location.cul-de-sac', 'location.walkable-neighborhood', 'location.low-traffic-street', 'location.no-hoa', 'location.public-transportation', 'location.privacy'];
+const card = (draft, id) => discoveryGalleryView(draft).groups.flatMap((group) => group.cards).find((entry) => entry.id === id);
+
+test('location features: selected, ranked, stored and read back like any other feature', () => {
+  let draft = apply(createHomeDiscoveryDraft(null), ...LOCATION_IDS.map((id) => (d) => selectPreset(d, id)));
+  assert.equal(discoveryGalleryView(draft).selected, 6);
+  const listed = discoveryPrioritiesView(draft, null);
+  assert.deepEqual([...new Set(listed.map((entry) => `${entry.kind}:${entry.level}`))], ['location:important']);
+  draft = roundTrip(apply(draft, (d) => setDiscoveryPriority(d, 'location:No HOA', 'must'), (d) => setDiscoveryPriority(d, 'location:Privacy', 'nice')));
+  const { priorities } = plan(draft);
+  assert.deepEqual(priorities.location.tiers, {
+    'Cul-de-Sac': 'important', 'Walkable Neighborhood': 'important', 'Low-Traffic Street': 'important', 'No HOA': 'must', 'Public Transportation Access': 'important', Privacy: 'nice',
+  });
+  assert.deepEqual(plan(createHomeDiscoveryDraft(priorities), priorities).changes, [], 'and confirming again changes nothing');
+  // Back, a deselection and a new choice leave every other level alone.
+  const later = apply(roundTrip(setDiscoveryStep(draft, 2)), (d) => deselectPreset(d, 'location.cul-de-sac'), (d) => selectPreset(d, 'architectural.fireplace'));
+  assert.deepEqual(levels(later), { 'location:Walkable Neighborhood': 'important', 'location:Low-Traffic Street': 'important', 'location:No HOA': 'must', 'location:Public Transportation Access': 'important', 'location:Privacy': 'nice', 'features:Fireplace': 'important' });
+});
+
+test('location features: Unknown until answered; an address, a listing or missing HOA information never decides one', () => {
+  const { priorities } = plan(apply(createHomeDiscoveryDraft(null), ...LOCATION_IDS.map((id) => (d) => selectPreset(d, id)), (d) => setDiscoveryPriority(d, 'location:No HOA', 'must')));
+  const suggestive = {
+    address: '12 Quiet Cul-de-Sac Court, Ann Arbor, MI', city: 'Ann Arbor', lotSize: '5', price: 400000,
+    notes: 'Private wooded lot on a quiet low-traffic street, walkable to downtown, close to the bus and train. Low HOA.',
+  };
+  for (const home of [suggestive, { price: 400000 }, { ...suggestive, hasHoa: null }, { ...suggestive, hoaFee: '' }, { ...suggestive, hoaFee: '0' }]) {
+    const match = computeMatch(home, priorities);
+    assert.deepEqual([match.evaluatedCount, match.missing, match.satisfied], [0, [], []], JSON.stringify(home));
+  }
+});
+
+test('location features: an unfinished earlier draft’s neighborhood answers become selected cards at the same level; nothing else moves', () => {
+  const base = createHomeDiscoveryDraft(null);
+  const old = JSON.parse(JSON.stringify(base));
+  old.location.neighborhood = { 'No HOA': { selected: true, tier: 'must' }, 'Walkable Neighborhood': { selected: true, tier: null }, Sidewalks: { selected: true, tier: null } };
+  const draft = normalizeHomeDiscoveryDraft(old);
+  assert.equal(card(draft, 'location.no-hoa').selected, true);
+  const { priorities } = plan(draft);
+  assert.deepEqual(priorities.location.tiers, { 'No HOA': 'must', 'Walkable Neighborhood': 'important', Sidewalks: 'important' });
+});
+
+test('custom: a feature the buyer already typed in the same words is the card, never a second priority', () => {
+  const typed = addCriterion(buyer(), { categoryKey: 'features', label: 'Public transportation access', kind: 'check', source: 'custom' }, 'must');
+  const start = createHomeDiscoveryDraft(typed);
+  assert.equal(card(start, 'location.public-transportation').selected, true);
+  const again = selectPreset(start, 'location.public-transportation');
+  assert.deepEqual(plan(again, typed).changes, []);
+  const back = selectPreset(deselectPreset(start, 'location.public-transportation'), 'location.public-transportation');
+  assert.deepEqual(plan(back, typed).priorities.features.tiers, typed.features.tiers, 'and comes back at its own level');
+});
+
+/* ------------------------------ Step 1 controls, prompt, homepage ------------------------------ */
+
+test('plus and minus: whole bedrooms, half baths and garage spaces; the first tap sets the smallest, minus there clears', () => {
+  assert.deepEqual(Object.keys(ESSENTIAL_STEPS), ['bedsMin', 'bathsMin', 'garageSpacesMin']);
+  assert.deepEqual(['', '1', '2'].map((value) => stepEssential('bedsMin', value, 1)), ['1', '2', '3']);
+  assert.deepEqual(['1', '1.5', '2'].map((value) => stepEssential('bathsMin', value, 1)), ['1.5', '2', '2.5']);
+  assert.equal(stepEssential('garageSpacesMin', '1.5', -1), '1');
+  for (const field of Object.keys(ESSENTIAL_STEPS)) assert.equal(stepEssential(field, '1', -1), '', field);
+  for (const [field, value] of [['bathsMin', '2.5'], ['garageSpacesMin', '1.5']]) assert.deepEqual(parseEssentialInput(field, value), { value });
+});
+
+test('install prompt: silent during onboarding only', () => {
+  for (const path of ['/discovery', '/onboarding', '/onboarding/anything']) assert.equal(installPromptSuppressed(path), true, path);
+  for (const path of ['/', '/homes', '/search', '/profile', '/discovery-notes', null, undefined]) assert.equal(installPromptSuppressed(path), false, String(path));
+  const prompt = read('src/components/InstallPrompt.jsx');
+  assert.ok(prompt.indexOf('beforeinstallprompt') < prompt.indexOf('if (installPromptSuppressed(pathname)) return null;'), 'the browser’s offer is still captured');
+});
+
+test('homepage: every example feature is one of the 30, with an approved photograph', () => {
+  const landing = ['PublicLanding', 'PublicFeatureArtwork', 'PublicHomeFeatures'].map((name) => read(`src/components/${name}.jsx`)).join('\n');
+  assert.doesNotMatch(landing, /Mature trees|Soaking tub/i);
+  assert.match(landing, /Home office/);
+  assert.match(landing, /\/images\/onboarding\/cards\/eat-in-kitchen-800\.webp/);
 });

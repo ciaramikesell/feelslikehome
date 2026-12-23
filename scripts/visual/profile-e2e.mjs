@@ -44,7 +44,7 @@ await check('reveal: name, description, one photo, Save a home, the Unknown expl
   assert.equal(await page.locator('h1').innerText(), 'The gathering place');
   assert.match(await page.locator('.nd-profile-description').innerText(), /^A home with room to .+\.$/);
   assert.equal(await page.locator('.nd-profile-photo img').count(), 1);
-  await page.getByText('A little inspiration for your search. This home is not a listing.').waitFor();
+  await page.getByText('For inspiration, not a listing').waitFor();
   await page.getByText(/Unknown never counts against a home/).waitFor();
   const text = await page.locator('.nd-profile-hero').innerText();
   assert.doesNotMatch(text, /\d+\s?%/, 'no percentages');
@@ -60,12 +60,10 @@ await check('reveal: "Why this name?" explains the rule, not a score', async () 
   await page.getByText(/never changes your Match/).waitFor();
 });
 
-await check('secondary actions: touring guide and sharing are labelled "Coming later", not buttons', async () => {
-  for (const name of ['My touring guide: coming later', 'Share my Home Profile: coming later']) {
-    const soon = page.getByLabel(name);
-    assert.equal(await soon.count(), 1);
-    assert.equal(await soon.evaluate((node) => node.tagName), 'SPAN');
-  }
+await check('secondary actions: Invite your people goes to the search team; nothing is "coming later"', async () => {
+  assert.equal(await page.getByText(/coming (later|soon)/i).count(), 0);
+  await page.getByRole('button', { name: 'Invite your people' }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'profile-team');
   assert.equal(await page.getByRole('link', { name: /share/i }).count(), 0, 'no public link');
 });
 await page.close();
@@ -108,14 +106,14 @@ await check('essentials: a level and a blank are saved as such; Match uses them'
 
 await check('one section at a time: other Edit buttons step aside while editing', async () => {
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  assert.equal(await page.getByRole('button', { name: 'Edit location preferences' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Edit places' }).count(), 0);
   assert.equal(await page.getByRole('button', { name: /Add feature/ }).count(), 0);
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: 'Edit location preferences' }).waitFor();
+  await page.getByRole('button', { name: 'Edit places' }).waitFor();
 });
 
 await check('location: settings and destinations; private, unscored', async () => {
-  await page.getByRole('button', { name: 'Edit location preferences' }).click();
+  await page.getByRole('button', { name: 'Edit places' }).click();
   await page.locator('.nd-cards[data-layout=settings]').getByRole('checkbox', { name: 'Suburban', exact: true }).check();
   await page.getByRole('button', { name: 'Remove Family' }).click();
   await page.getByRole('button', { name: /Other/ }).click();
@@ -123,7 +121,7 @@ await check('location: settings and destinations; private, unscored', async () =
   await page.getByLabel('Address').fill('12 Oak Lane');
   await page.getByLabel('Maximum drive').selectOption('15');
   await page.getByRole('button', { name: 'Add place' }).click();
-  await page.getByRole('button', { name: 'Save location' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await savedNote(page).waitFor();
   const doc = await stored(page);
   assert.deepEqual([...doc.priorities.discoveryContext.neighborhoodSettings].sort(), ['lakeside', 'small_town', 'suburban']);
@@ -140,11 +138,11 @@ await check('collection: add from the catalog lands in Important; dedupe; custom
   assert.equal(await page.getByRole('checkbox', { name: 'Fireplace', exact: true }).isChecked(), true, 'already in the collection');
   await page.getByRole('checkbox', { name: 'Laundry room', exact: true }).check();
   await chip(page, 'Laundry room', 'Important').waitFor();
-  await page.getByRole('button', { name: 'Add something that’s missing' }).click();
+  await page.getByRole('button', { name: 'Add your own' }).click();
   await page.getByLabel('Describe a feature you’d love').fill('A sunny reading nook');
   await page.getByLabel('Describe a feature you’d love').press('Enter');
   await chip(page, 'A sunny reading nook', 'Important').waitFor();
-  await page.getByRole('button', { name: 'Add something that’s missing' }).click();
+  await page.getByRole('button', { name: 'Add your own' }).click();
   await page.getByLabel('Describe a feature you’d love').fill('walk-in pantry');
   await page.getByLabel('Describe a feature you’d love').press('Enter');
   assert.equal(await page.getByRole('button', { name: /^Walk-in pantry, in/ }).count(), 1, 'deduplicated');
@@ -168,7 +166,7 @@ await check('collection: keyboard move, drag and drop, removal with undo; then s
   await chip(page, 'Space for gardening', 'Nice to Have').click();
   await page.getByRole('group', { name: 'Move or remove Space for gardening' }).getByRole('button', { name: 'Remove' }).click();
   const before = await writes(page);
-  await page.getByRole('button', { name: 'Save collection' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await savedNote(page).waitFor();
   assert.equal(await writes(page), before + 1);
   const tiers = (await stored(page)).priorities;
@@ -256,13 +254,13 @@ await page.close();
 await check('empty ("Save a home first"): neutral name, invitations, no forced Discovery', async () => {
   page = await open('empty');
   assert.equal(await page.locator('h1').innerText(), 'A home that’s taking shape');
-  await page.getByText(/Your Home Collection is empty/).waitFor();
+  await page.getByText(/Add a feature you’d love, or let/).waitFor();
   await page.getByText(/Nothing set yet/).waitFor();
   await page.getByRole('button', { name: 'Discover my preferences' }).click();
   assert.equal(await left(page), '/dev/discovery?step=1');
   await page.getByRole('button', { name: /Add feature/ }).click();
   await page.getByRole('checkbox', { name: 'Home office', exact: true }).check();
-  await page.getByRole('button', { name: 'Save collection' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await savedNote(page).waitFor();
   assert.equal((await stored(page)).priorities.features.tiers['Home office'], 'important');
   await page.close();
@@ -277,9 +275,9 @@ await check('few features: the neutral wording, never a forced category', async 
 await check('unfinished Discovery: kept private and resumable; destinations wait for it', async () => {
   page = await open('draft');
   await page.getByText('You have a Home Discovery in progress.').waitFor();
-  await page.getByRole('button', { name: 'Edit location preferences' }).click();
+  await page.getByRole('button', { name: 'Edit places' }).click();
   await page.getByRole('button', { name: 'Remove Work' }).click();
-  await page.getByRole('button', { name: 'Save location' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByText(/You have a Home Discovery in progress, and it holds your important destinations too/).waitFor();
   assert.equal((await stored(page)).privateContext.importantDestinations.length, 2, 'nothing replaced');
   await page.locator('.nd-save-blocked').getByRole('button', { name: 'Continue Discovery' }).click();
@@ -296,7 +294,7 @@ await check('co-buyer: their own profile; the team shows who they search with', 
   page = await open('cobuyer');
   await page.getByText('Searching with').waitFor();
   await page.getByText('Jordan (sample)').waitFor();
-  await page.getByText('Co-buyers have their own Home Profiles and Match results.', { exact: false }).waitFor();
+  await page.getByText('Everyone keeps their own preferences and Match.', { exact: false }).waitFor();
   await page.close();
 });
 
@@ -337,7 +335,7 @@ await check('phone: tap-to-move, folded levels, sticky save bar; scroll position
   const bar = page.locator('.nd-profile-sticky');
   await bar.waitFor();
   assert.equal(await bar.evaluate((node) => getComputedStyle(node).position), 'sticky');
-  await page.getByRole('button', { name: 'Save collection' }).tap();
+  await page.getByRole('button', { name: 'Save changes' }).tap();
   await savedNote(page).waitFor();
   assert.equal((await stored(page)).priorities.features.tiers['Formal Dining Room'], 'must');
   await page.close();
@@ -360,7 +358,7 @@ async function twoTabs() {
   const b = await tab();
   return { a, b, close: () => context.close() };
 }
-const editLocation = (page) => page.getByRole('button', { name: 'Edit location preferences' }).click();
+const editLocation = (page) => page.getByRole('button', { name: 'Edit places' }).click();
 const addDestination = async (page, name, address, minutes) => {
   await page.getByRole('button', { name: /Other/ }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
@@ -373,7 +371,7 @@ const editMinutes = async (page, name, minutes) => {
   await page.getByLabel('Maximum drive').selectOption(String(minutes));
   await page.getByRole('button', { name: 'Save place' }).click();
 };
-const saveLocation = (page) => page.getByRole('button', { name: 'Save location' }).click();
+const saveLocation = (page) => page.getByRole('button', { name: 'Save changes' }).click();
 const privateLabels = async (page) => ((await stored(page)).privateContext.importantDestinations || []).map((entry) => entry.label);
 
 await check('two tabs add different destinations: both kept', async () => {
@@ -418,7 +416,7 @@ await check('one tab removes a destination while another edits it: a choice, sho
   await a.getByRole('radio', { name: /Saved elsewhere/ }).check();
   await a.getByRole('button', { name: 'Keep selected value' }).click();
   // Keeping the other tab's version leaves nothing of this edit to save.
-  assert.equal(await a.getByRole('button', { name: 'Save location' }).isDisabled(), true);
+  assert.equal(await a.getByRole('button', { name: 'Save changes' }).isDisabled(), true);
   await a.getByRole('button', { name: 'Cancel' }).click();
   assert.deepEqual(await privateLabels(a), ['Work', 'Family'], 'the other tab’s edit kept');
   assert.equal((await stored(a)).privateContext.importantDestinations[0].maxDriveMinutes, 60);
@@ -483,7 +481,7 @@ await check('lost confirmation answer and no way to check: "may already be saved
   await saveLocation(page);
   await page.getByText(/We couldn’t hear back, so your changes may already be saved/).waitFor();
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByText(/We couldn’t check whether your last change to your location preferences was saved/).waitFor();
+  await page.getByText(/We couldn’t check whether your last change to your places was saved/).waitFor();
   const announced = await page.locator('.nd-profile-main > [aria-live]').innerText();
   assert.doesNotMatch(announced, /discarded/);
   await page.close();

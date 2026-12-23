@@ -180,9 +180,9 @@ test('removal is undoable and is not a negative preference; a removed pick is ne
   draft = removeCollectionItem(draft, 'features:Fireplace');
   const plan = planHomeDiscoveryConfirmation(draft, buyer());
   assert.equal(tiers(plan.priorities, 'features').Fireplace, undefined, 'not recorded as unwanted');
-  assert.deepEqual(buckets(roundTrip(draft))[FRESH_PICKS], ['Patio / deck']);
+  assert.deepEqual(buckets(roundTrip(draft))[FRESH_PICKS], ['Patio/Deck']);
   draft = undoCollectionRemoval(draft, 'features:Fireplace');
-  assert.deepEqual(buckets(draft)[FRESH_PICKS], ['Patio / deck', 'Fireplace']);
+  assert.deepEqual(buckets(draft)[FRESH_PICKS], ['Patio/Deck', 'Fireplace']);
 });
 
 test('prioritizing is optional: unsorted Fresh Picks confirm as Important; sorted levels are kept', () => {
@@ -232,9 +232,9 @@ test('conflict: a budget changed elsewhere is shown as the approved card and res
 test('screens: approved copy, no Skip on the review, and the post-confirmation hand-off', () => {
   const flow = read('src/components/discovery/HomeDiscovery.jsx');
   assert.match(flow, /continueLabel=\{isReview \? 'Reveal my Home Profile' : 'Continue'\}/);
-  assert.match(flow, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/, 'no Skip on the last step');
+  assert.match(flow, /onSkip=\{screen === 'dealbreakers' \|\| screen === 'bonuses' \? \(\) => goTo\(next\) : null\}/, 'Skip on the two questions only: Continue never requires an answer');
   const review = read('src/components/discovery/FinalReviewScreen.jsx');
-  assert.match(flow, /Everything else is Important\./);
+  assert.match(flow, /Everything you leave unmarked is Important\./);
   assert.match(review, /This choice is applied only when you confirm your Home Profile\./);
   // Work package C: confirmation opens the permanent Home Profile, as its reveal.
   assert.equal(DISCOVERY_COMPLETION.href, '/profile?reveal=1');

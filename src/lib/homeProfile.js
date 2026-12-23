@@ -55,7 +55,14 @@ export const PROFILE_THEMES = Object.freeze([
   Object.freeze({ key: 'space', name: 'The flexible home', phrase: 'spread out' }),
 ]);
 
-// Catalog identity → theme. Every preset identity is listed exactly once
+// Location & Neighborhood features: ranked like the rest, but never read for
+// the name, which says nothing about where a home is.
+export const PROFILE_UNTHEMED = Object.freeze([
+  'location:Cul-de-Sac', 'location:Walkable Neighborhood', 'location:Low-Traffic Street', 'location:No HOA',
+  'location:Public Transportation Access', 'location:Privacy',
+]);
+
+// Catalog identity → theme. Every other preset identity is listed exactly once
 // (test/home-profile.test.js checks it).
 export const PROFILE_THEME_OF = Object.freeze({
   'features:Countertop Seating': 'gather',
@@ -188,7 +195,7 @@ export const addProfilePreset = (rawDraft, presetId) => settleFreshPicks(selectP
 export const removeProfilePreset = (rawDraft, presetId) => deselectPreset(rawDraft, presetId);
 export const addProfileCustomFeature = (rawDraft, text) => settleFreshPicks(addCustomFeature(rawDraft, text));
 
-// The approved 24 features, by gallery group, for "Add features": each with
+// The approved 30 features, by gallery group, for "Add features": each with
 // whether it is in the collection. A feature the gallery no longer offers stays
 // in the buyer's collection and can still be added in their own words.
 export function profileCatalogView(rawDraft) {

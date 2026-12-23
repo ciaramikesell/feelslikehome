@@ -2,7 +2,7 @@
 // development preview (/dev/discovery, in-memory draft). Usage, with
 // `next dev` running: node scripts/visual/discovery-e2e.mjs [baseUrl]
 // Covers: nothing preselected; renters handed to the existing setup; the
-// basics opening beneath the introduction (scroll and focus); all fields
+// shell (rail, steps, focus); all fields
 // optional, invalid and fractional numbers; lot size in acres and square
 // feet; the Yes / No questions; private places (add, edit, remove, a form
 // left open); Back / Skip / Continue, browser history, refresh and resume;
@@ -18,6 +18,11 @@ const check = async (name, fn) => {
   try { await fn(); results.push(`ok   ${name}`); } catch (error) { results.push(`FAIL ${name}: ${error.message.split('\n').slice(0, 4).join(' | ')}`); process.exitCode = 1; }
 };
 const saved = (page) => page.getByText('Saved to your private draft').waitFor();
+// Step 1's folded sections open where they are.
+const unfold = async (page, title) => {
+  const toggle = page.locator('.nd-disclosure-toggle', { hasText: title });
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+};
 const headingFocused = (page, text) => page.waitForFunction((title) => document.activeElement?.textContent === title, text);
 const BASICS = 'Let’s start with the basics.';
 
@@ -57,7 +62,7 @@ await check('introduction: Save a home first leaves for My Homes', async () => {
   await page.waitForFunction(() => document.documentElement.dataset.ndPreviewLeft);
   assert.match(await page.evaluate(() => document.documentElement.dataset.ndPreviewLeft), /^\/homes\?add=1/);
 });
-await check('Discover opens the basics beneath the introduction, by keyboard: scrolls to it, focuses its heading, keeps the introduction', async () => {
+await check('Discover opens Step 1 in the shell, by keyboard: its heading is focused, the choice is kept', async () => {
   await page.goto(`${base}/dev/discovery?state=new`);
   await page.getByLabel('Buy a home').focus();
   await page.keyboard.press('Space');
@@ -65,18 +70,22 @@ await check('Discover opens the basics beneath the introduction, by keyboard: sc
   await page.keyboard.press('Enter');
   await page.waitForURL(/step=1/);
   await headingFocused(page, BASICS);
-  await page.waitForFunction(() => window.scrollY > 200 && Math.abs(document.getElementById('discovery-basics').getBoundingClientRect().top) < 40);
-  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Home looks a little\ndifferent to everyone.'.replace('\n', ' '));
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
   assert.equal(await page.getByLabel('Buy a home').isChecked(), true);
-  assert.match(await page.locator('.nd-progress-row').innerText(), /The basics\s+Step 1 of 3/);
+  const rail = page.getByRole('navigation', { name: 'Home Discovery steps' });
+  assert.deepEqual(await rail.locator('.nd-step-name').evaluateAll((nodes) => nodes.map((node) => node.lastChild.textContent)), ['The Basics', 'What Matters', 'Rank Priorities']);
+  assert.equal(await rail.locator('[aria-current=step]').innerText().then((text) => /The Basics/.test(text)), true);
+  assert.equal(await rail.getByRole('button').count(), 0, 'a step not reached yet is not a button');
+  assert.equal(await page.locator('.nd-rail .nd-wordmark, .nd-rail [class*=brand]').first().isVisible(), true);
 });
 await check('Step 1: every field starts blank, with no Firm / Flexible anywhere', async () => {
   const labels = ['Maximum budget', 'Minimum bedrooms', 'Minimum bathrooms', 'Minimum home square footage', 'Minimum lot size', 'Minimum garage capacity'];
   for (const label of labels) assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), '', label);
   assert.equal(await page.getByText(/\b(Firm|Flexible)\b/).count(), 0);
-  assert.equal(await page.locator('.nd-basics input[type=radio]:checked').count(), 0);
+  assert.equal(await page.locator('.nd-disclosure input[type=radio]:checked').count(), 0);
 });
 await check('Step 1: invalid numbers are explained and not saved; fractions work where they mean something', async () => {
+  await unfold(page, 'Size, land and garage');
   await page.getByLabel('Minimum bedrooms').fill('2.5');
   await page.getByLabel('Minimum bedrooms').blur();
   await page.getByText('Enter a whole number, like 3.').waitFor();
@@ -91,6 +100,20 @@ await check('Step 1: invalid numbers are explained and not saved; fractions work
     assert.equal(await page.getByLabel(label).inputValue(), value);
   }
   assert.equal(await page.locator('.nd-field-error').count(), 0);
+  await saved(page);
+});
+await check('Step 1: plus and minus: bedrooms by one, baths and garage by a half; minus at the smallest clears', async () => {
+  const beds = page.getByLabel('Minimum bedrooms');
+  await page.getByRole('button', { name: 'More bedrooms' }).click();
+  assert.equal(await beds.inputValue(), '4');
+  await page.getByRole('button', { name: 'Fewer bedrooms' }).click();
+  await page.getByRole('button', { name: 'More bathrooms' }).click();
+  assert.equal(await page.getByLabel('Minimum bathrooms').inputValue(), '3');
+  await page.getByRole('button', { name: 'Fewer bathrooms' }).click();
+  await page.getByRole('button', { name: /Fewer .*garage|Fewer cars|Fewer spaces/ }).click();
+  assert.equal(await page.getByLabel('Minimum garage capacity').inputValue(), '1');
+  await page.getByRole('button', { name: /Clear / }).click();
+  assert.equal(await page.getByLabel('Minimum garage capacity').inputValue(), '', 'cleared: no requirement');
   await saved(page);
 });
 await check('Step 1: lot size in acres or square feet; changing the unit converts what is shown', async () => {
@@ -110,17 +133,18 @@ await check('Step 1: lot size in acres or square feet; changing the unit convert
   await saved(page);
 });
 await check('Step 1: the two Yes / No questions', async () => {
-  const someone = page.getByRole('group', { name: 'Searching with someone?' });
-  const realtor = page.getByRole('group', { name: 'Working with a Realtor?' });
+  await unfold(page, 'Your search team');
+  const someone = page.getByRole('group', { name: 'Are you searching with someone?' });
+  const realtor = page.getByRole('group', { name: 'Are you working with a Realtor?' });
   assert.deepEqual(await someone.locator('label').allInnerTexts(), ['Yes', 'No']);
   assert.deepEqual(await realtor.locator('label').allInnerTexts(), ['Yes', 'No']);
   await someone.getByLabel('Yes').check();
-  await page.getByText(/They’ll set their own preferences/).waitFor();
   await realtor.getByLabel('No').check();
   assert.equal(await page.getByText(/eventually|you’ll need a Realtor|not yet/i).count(), 0);
   await saved(page);
 });
 await check('Places: nothing to fill in until one is chosen; add, edit, remove; no drive time is invented', async () => {
+  await unfold(page, 'Places that matter to you');
   assert.equal(await page.getByLabel('Address').count(), 0);
   await page.getByRole('button', { name: 'Work', exact: false }).first().click();
   assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'Work');
@@ -149,6 +173,7 @@ await check('Places: nothing to fill in until one is chosen; add, edit, remove; 
 await check('Places: leaving with a half-filled place keeps the buyer there; a finished one is kept; an untouched one closes', async () => {
   await page.getByRole('button', { name: /School/ }).click();
   await page.getByLabel('Maximum drive').selectOption('15');
+  await page.locator('.nd-disclosure-toggle', { hasText: 'Places that matter' }).click(); // folded: Continue opens it again
   await page.getByRole('button', { name: /^Continue/ }).click();
   await page.getByText('Enter an address.').waitFor();
   assert.equal(step(page), '1');
@@ -160,13 +185,14 @@ await check('Places: leaving with a half-filled place keeps the buyer there; a f
   assert.equal(await page.evaluate(() => window.scrollY), 0);
   await page.getByRole('button', { name: 'Back' }).click();
   await page.waitForURL(/step=1/);
+  await unfold(page, 'Places that matter to you');
   await page.getByText('9 Oak Avenue').waitFor();
   await page.getByRole('button', { name: /Family & friends/ }).click();
   await page.getByRole('button', { name: /^Continue/ }).click();
   await page.waitForURL(/step=2/);
 });
-await check('navigation: Skip, Back and the browser’s Back / Forward; answers stay', async () => {
-  await page.getByRole('button', { name: 'Skip for now' }).click();
+await check('navigation: Back and the browser’s Back / Forward; answers stay', async () => {
+  await page.getByRole('button', { name: /^Continue/ }).click();
   await page.waitForURL(/step=3/);
   await headingFocused(page, 'Which of these are dealbreakers?');
   await page.goBack(); await page.waitForURL(/step=2/);
@@ -174,8 +200,10 @@ await check('navigation: Skip, Back and the browser’s Back / Forward; answers 
   await page.getByLabel('Maximum budget').waitFor();
   assert.equal(await page.getByLabel('Maximum budget').inputValue(), '650,000');
   assert.equal(await page.getByLabel('Minimum lot size', { exact: true }).inputValue(), '8,000', 'and the unit chosen');
-  assert.equal(await page.getByRole('group', { name: 'Searching with someone?' }).getByLabel('Yes').isChecked(), true);
-  await page.goForward(); await page.waitForURL(/step=2/);
+  assert.match(await page.locator('.nd-disclosure-toggle', { hasText: 'Your search team' }).innerText(), /Searching together, no Realtor yet/);
+  // The rail opens a step already reached.
+  await page.getByRole('navigation', { name: 'Home Discovery steps' }).getByRole('button', { name: /What Matters/ }).click();
+  await page.waitForURL(/step=2/);
   await page.getByRole('button', { name: 'Back' }).click();
   await page.waitForURL(/step=1/);
   await page.getByRole('button', { name: 'Back' }).click();
@@ -184,7 +212,7 @@ await check('navigation: Skip, Back and the browser’s Back / Forward; answers 
 });
 await check('resume: Discover returns to where the buyer left off, including inside Step 3', async () => {
   await page.goto(`${base}/dev/discovery?state=returning&step=3&part=bonuses`);
-  await page.getByRole('heading', { name: 'Which of these would be nice bonuses?' }).waitFor();
+  await page.getByRole('heading', { name: 'Which of the remaining features would simply be nice to have?' }).waitFor();
   await page.waitForTimeout(900);
   await page.evaluate(() => window.history.pushState(null, '', '/dev/discovery?state=returning'));
   await page.getByRole('heading', { name: /Home looks a little different/ }).waitFor();
@@ -193,18 +221,22 @@ await check('resume: Discover returns to where the buyer left off, including ins
 });
 await check('refresh: each screen opens on its own address; old six-step links still work', async () => {
   for (const [query, title] of [['step=1', BASICS], ['step=2', 'What feels like home to you?'], ['step=3', 'Which of these are dealbreakers?'],
-    ['step=3&part=bonuses', 'Which of these would be nice bonuses?'], ['step=3&part=review', 'Here’s what home looks like to you.'], ['step=6', 'Which of these are dealbreakers?']]) {
+    ['step=3&part=bonuses', 'Which of the remaining features would simply be nice to have?'], ['step=3&part=review', 'Here’s what home looks like to you.'], ['step=6', 'Which of these are dealbreakers?']]) {
     await page.goto(`${base}/dev/discovery?state=returning&${query}`);
     await page.getByRole('heading', { name: title }).waitFor();
   }
 });
-await check('Step 1, then "Rent": the basics close; choosing Buy brings them back with the answers', async () => {
+await check('Step 1, then "Rent": the way to the rental setup; choosing Buy brings them back with the answers', async () => {
   await page.goto(`${base}/dev/discovery?state=returning&step=1`);
   await page.getByLabel('Maximum budget').waitFor();
   await page.getByLabel('Rent a home').check();
   assert.equal(await page.getByLabel('Maximum budget').count(), 0);
+  await page.getByText(/Rentals have their own short setup/).waitFor();
   await page.getByLabel('Buy a home').check();
   assert.equal(await page.getByLabel('Maximum budget').inputValue(), '650,000');
+  await page.getByLabel('Rent an apartment').check();
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.ndPreviewLeft === '/onboarding?from=discovery');
 });
 await check('co-buyer: not asked the kind of search or whether they search with someone', async () => {
   await page.goto(`${base}/dev/discovery?state=cobuyer`);
@@ -212,7 +244,7 @@ await check('co-buyer: not asked the kind of search or whether they search with 
   await page.getByText(/You’re searching with/).waitFor();
   await page.getByRole('button', { name: /Discover my preferences/ }).click();
   await page.waitForURL(/step=1/);
-  await page.getByText(/you joined Jordan’s search/).waitFor();
+  await page.getByText(/You joined Jordan’s search/).waitFor();
   assert.equal(await page.locator('input[name=participation]').count(), 0);
   assert.equal(await page.locator('input[name=realtor]').count(), 2);
 });
@@ -222,7 +254,7 @@ await check('draft failure: explained, with Try again', async () => {
   await page.getByText(/couldn’t open your private draft/).waitFor();
   await page.getByRole('button', { name: 'Try again' }).waitFor();
 });
-await check('failed save: Back, Skip and Continue keep the buyer there, with answers and a retry', async () => {
+await check('failed save: Back and Continue keep the buyer there, with answers and a retry', async () => {
   await page.goto(`${base}/dev/discovery?state=savefail&step=1`);
   await page.getByLabel('Maximum budget').waitFor();
   // Record every save status shown, to prove "Saved" never appears before a save succeeds.
@@ -233,7 +265,7 @@ await check('failed save: Back, Skip and Continue keep the buyer there, with ans
   });
   await page.getByLabel('Maximum budget').fill('650000');
   await page.locator('.nd-save-status[data-state=error]').waitFor();
-  for (const name of ['Back', 'Skip for now', /^Continue/]) {
+  for (const name of ['Back', /^Continue/]) {
     await page.getByRole('button', { name }).click();
     await page.locator('.nd-save-blocked').waitFor();
     assert.equal(step(page), '1', `${name} stays on Step 1`);
@@ -244,10 +276,14 @@ await check('failed save: Back, Skip and Continue keep the buyer there, with ans
   await page.waitForTimeout(400);
   assert.equal(step(page), '1');
   assert.ok(!(await page.evaluate(() => window.__ndStatuses)).some((text) => /Saved/.test(text)), 'never claims Saved while failing');
-  // Save a home first is held too, so nothing typed is lost.
-  await page.getByRole('button', { name: 'Save a home first' }).click();
-  await page.getByText(/couldn’t save your latest change/).waitFor();
+  // Leaving for the rental setup is held too, so nothing typed is lost.
+  await page.getByLabel('Rent a home').check();
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await page.locator('.nd-save-blocked').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.ndPreviewLeft), undefined);
+  await page.getByLabel('Buy a home').check();
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await page.waitForTimeout(500);
   await page.evaluate(() => document.documentElement.removeAttribute('data-nd-preview-save-fails'));
   await page.locator('.nd-save-blocked').getByRole('button', { name: 'Try again' }).click();
   await page.waitForURL(/step=2/);
@@ -272,20 +308,21 @@ await page.close();
 for (const [width, height] of [[320, 720], [390, 844]]) {
   const phone = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true });
   phone.setDefaultTimeout(10000);
-  await check(`${width}px touch: the introduction gives way to a compact Step 1; no overflow`, async () => {
+  await check(`${width}px touch: a compact Step 1 with the compact progress, no rail; no overflow`, async () => {
     await phone.goto(`${base}/dev/discovery?state=new`);
     await phone.getByLabel('Buy a home').tap();
     await phone.getByRole('button', { name: /Discover my preferences/ }).tap();
     await phone.waitForURL(/step=1/);
     await headingFocused(phone, BASICS);
-    assert.equal(await phone.locator('.nd-welcome-photo').first().isVisible(), false);
-    await phone.waitForFunction(() => document.getElementById('discovery-basics').getBoundingClientRect().top < 100);
+    assert.equal(await phone.locator('.nd-rail').isVisible(), false);
+    assert.match(await phone.locator('.nd-progress-row').innerText(), /The Basics\s+Step 1 of 3/);
+    for (const title of ['Size, land and garage', 'Places that matter to you', 'Your search team']) await unfold(phone, title);
     await phone.getByLabel('Minimum home square footage').tap();
     await phone.keyboard.type('1500');
     await phone.getByRole('button', { name: /Work/ }).tap();
     await phone.getByLabel('Address').fill('100 Main Street');
     const audit = await phone.evaluate(() => ({
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      overflow: Math.max(document.documentElement.scrollWidth, window.innerWidth) - window.screen.width,
       small: [...document.querySelectorAll('.nd-basics button, .nd-basics select, .nd-basics input')].filter((node) => { const box = node.getBoundingClientRect(); return box.width && box.height < 43.5; }).map((node) => node.outerHTML.slice(0, 80)),
       zoom: [...document.querySelectorAll('.nd-basics input:not([type=radio]), .nd-basics select')].filter((node) => parseFloat(getComputedStyle(node).fontSize) < 16).length,
     }));

@@ -5,7 +5,7 @@
 // `.nd` classes, so these components never restyle an existing screen. They
 // hold no product rules: screens pass values in and receive choices back.
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { BrandLogo } from '@/components/ui';
 import './neighborhood-desk.css';
 
@@ -35,8 +35,46 @@ export function Masthead({ context = 'Home Discovery', children = null }) {
   );
 }
 
-// "Search essentials … Step 1 of 3" and one segment per step. `progress` is
-// discoveryProgress() (src/lib/homeDiscoveryFlow.js).
+// The onboarding shell. Desktop: a persistent rail with the FLH logo and the
+// named steps, and the content beside it. Phones and tablets: the masthead and
+// the compact progress line instead, so the content keeps the full width.
+// `progress` is discoveryProgress() (src/lib/homeDiscoveryFlow.js); a step the
+// buyer has been to is a button (onStep(screenKey)), one ahead is plain text.
+// `width`: 'narrow' for forms and questions, 'wide' for the photo gallery.
+export function StepShell({ progress, onStep = null, width = 'narrow', note = null, children }) {
+  return (
+    <div className="nd-shell">
+      <Masthead context={null} />
+      <aside className="nd-rail">
+        <Wordmark />
+        <nav aria-label="Home Discovery steps">
+          <ol className="nd-steps">
+            {progress.segments.map((segment) => {
+              const face = (
+                <>
+                  <span className="nd-step-marker" aria-hidden="true">{segment.state === 'done' ? '✓' : segment.number}</span>
+                  <span className="nd-step-name"><span className="nd-sr-only">{`Step ${segment.number}: `}</span>{segment.label}{segment.state === 'done' && <span className="nd-sr-only"> (completed)</span>}</span>
+                </>
+              );
+              return (
+                <li key={segment.number} className="nd-step" data-state={segment.state}>
+                  {segment.state === 'done' && onStep
+                    ? <button type="button" className="nd-step-face" onClick={() => onStep(segment.screen)}>{face}</button>
+                    : <span className="nd-step-face" aria-current={segment.state === 'current' ? 'step' : undefined}>{face}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+        {note && <p className="nd-rail-note">{note}</p>}
+      </aside>
+      <main className="nd-main nd-shell-main" data-width={width}>{children}</main>
+    </div>
+  );
+}
+
+// "What Matters … Step 2 of 3" and one segment per step, where there is no
+// rail (below the desktop width).
 export function DiscoveryProgress({ progress }) {
   if (!progress) return null;
   return (
@@ -48,7 +86,7 @@ export function DiscoveryProgress({ progress }) {
       <ol className="nd-progress-track" style={{ '--nd-steps': progress.total }} aria-label={`Home Discovery progress: ${progress.caption}, ${progress.label}`}>
         {progress.segments.map((segment) => (
           <li key={segment.number} className="nd-progress-segment" data-state={segment.state} aria-current={segment.state === 'current' ? 'step' : undefined}>
-            <span className="nd-sr-only">{`Step ${segment.number}: ${segment.label}${segment.state === 'done' ? ' (visited)' : ''}`}</span>
+            <span className="nd-sr-only">{`Step ${segment.number}: ${segment.label}${segment.state === 'done' ? ' (completed)' : ''}`}</span>
           </li>
         ))}
       </ol>
@@ -57,15 +95,13 @@ export function DiscoveryProgress({ progress }) {
 }
 
 // One question screen: progress, a focusable title, a lead, the content and
-// the footer. `titleRef` lets the flow move focus to the title on arrival;
-// `level` 2 when the screen opens beneath the introduction's own title.
-export function QuestionShell({ progress, title, lead, titleRef, children, footer, level = 1 }) {
-  const Heading = `h${level}`;
+// the footer. `titleRef` lets the flow move focus to the title on arrival.
+export function QuestionShell({ progress, title, lead, titleRef, children, footer }) {
   return (
     <>
       <DiscoveryProgress progress={progress} />
       <div className="nd-question-header">
-        <Heading className="nd-title" ref={titleRef} tabIndex={-1}>{title}</Heading>
+        <h1 className="nd-title" ref={titleRef} tabIndex={-1}>{title}</h1>
         {lead && <p className="nd-lead">{lead}</p>}
       </div>
       {children}
@@ -125,14 +161,17 @@ export function ChoiceGroup({ legend, legendClassName = 'nd-subheading', options
   );
 }
 
-// A number with its unit inside the field ("beds", "sq ft", "$").
-export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', unitControl = null, hint = null, children }) {
+// A number with its unit inside the field ("sq ft"), a currency sign before
+// it, or minus and plus buttons around it (`stepper`); it can always be typed.
+export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', unitControl = null, prefix = null, hint = null, stepper = null, children }) {
   const errorId = error ? `${id}-error` : undefined;
   const hintId = hint && !error ? `${id}-hint` : undefined;
   return (
     <div className="nd-field">
       <label className="nd-field-label" htmlFor={id}>{label}</label>
-      <div className="nd-input-wrap" data-invalid={error ? 'true' : undefined}>
+      <div className="nd-input-wrap" data-invalid={error ? 'true' : undefined} data-stepper={stepper ? 'true' : undefined}>
+        {stepper && <button type="button" className="nd-stepper-button" onClick={stepper.onDown} disabled={!stepper.canDown} aria-label={stepper.downLabel}><span aria-hidden="true">−</span></button>}
+        {prefix && <span className="nd-input-prefix" aria-hidden="true">{prefix}</span>}
         <input
           id={id}
           className="nd-input"
@@ -147,8 +186,9 @@ export function NumericField({ id, label, unit, unitLabel, placeholder, value, o
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={errorId || hintId}
         />
+        {stepper && <button type="button" className="nd-stepper-button" onClick={stepper.onUp} disabled={!stepper.canUp} aria-label={stepper.upLabel}><span aria-hidden="true">+</span></button>}
         {unitControl}
-        {unit && !unitControl && <span className="nd-input-unit" aria-hidden="true">{unit}</span>}
+        {unit && !unitControl && !stepper && !prefix && <span className="nd-input-unit" aria-hidden="true">{unit}</span>}
         {unitLabel && !unitControl && <span className="nd-sr-only">{`in ${unitLabel}`}</span>}
       </div>
       {error && <p id={errorId} className="nd-field-error">{error}</p>}
@@ -158,15 +198,38 @@ export function NumericField({ id, label, unit, unitLabel, placeholder, value, o
   );
 }
 
-// Back on the left; Skip for now and the primary action on the right; then
-// the private-draft note and the save status.
-export function NavFooter({ onBack, onSkip, onContinue, continueLabel = 'Continue', busy = false, note, status }) {
+// A section that opens where it is. Folded, it says what it holds; its content
+// stays mounted, so nothing typed in it is lost. `open` / `onToggle` let the
+// screen open it when something inside needs attention.
+export function Disclosure({ title, summary, open: openProp, onToggle, defaultOpen = false, children }) {
+  const [own, setOwn] = useState(defaultOpen);
+  const open = openProp ?? own;
+  const id = useId();
   return (
-    <footer className="nd-footer">
+    <section className="nd-disclosure" data-open={open ? 'true' : undefined}>
+      <h2 className="nd-disclosure-heading">
+        <button type="button" className="nd-disclosure-toggle" aria-expanded={open} aria-controls={id} onClick={() => (onToggle ? onToggle(!open) : setOwn(!open))}>
+          <span className="nd-disclosure-title">{title}</span>
+          <span className="nd-disclosure-summary">{summary}</span>
+          <span className="nd-chevron" aria-hidden="true" />
+        </button>
+      </h2>
+      <div id={id} className="nd-disclosure-body" hidden={!open}>{children}</div>
+    </section>
+  );
+}
+
+// Back on the left; Skip and the primary action on the right; then any note
+// and the save status. `sticky` keeps it in reach under a long list; `count`
+// is a quiet live count beside it ("12 selected").
+export function NavFooter({ onBack, onSkip, onContinue, continueLabel = 'Continue', busy = false, note, status, count = null, sticky = false }) {
+  return (
+    <footer className="nd-footer" data-sticky={sticky ? 'true' : undefined}>
       <div className="nd-footer-row">
         {onBack ? <TextButton onClick={onBack}><span aria-hidden="true">←</span> Back</TextButton> : <span />}
+        {count && <p className="nd-footer-count" aria-live="polite">{count}</p>}
         <div className="nd-footer-actions">
-          {onSkip && <TextButton onClick={onSkip} disabled={busy}>Skip for now</TextButton>}
+          {onSkip && <TextButton onClick={onSkip} disabled={busy}>Skip</TextButton>}
           {onContinue && <NdButton onClick={onContinue} busy={busy} arrow>{continueLabel}</NdButton>}
         </div>
       </div>

@@ -6,7 +6,9 @@ import { ArrowRight, Heart, House, Laptop, MapPin } from 'lucide-react';
 const priorityPhotos = [
   { crop: [62, 234, 429, 420], title: 'Home Office', tier: 'Must Have', tone: 'must' },
   { crop: [519, 233, 419, 422], title: 'Fenced Yard', tier: 'Important', tone: 'important' },
-  { crop: [981, 233, 418, 420], title: 'Soaking Tub', tier: 'Nice to Have', tone: 'nice' },
+  // Every example is one of Home Discovery's features. This one has no crop in
+  // the artwork, so it uses FLH's own approved feature photograph.
+  { photo: '/images/onboarding/cards/eat-in-kitchen-800.webp', crop: [0, 0, 418, 420], title: 'Eat-in Kitchen', tier: 'Nice to Have', tone: 'nice' },
 ];
 const homes = [
   { crop: [70, 227, 409, 425], score: 92, tone: 'sage' },
@@ -19,6 +21,12 @@ export function SourcePhoto({ source, crop }) {
     <Image src={`/images/homepage-previews/${source}.webp`} alt="" width={1448} height={1086} loading="lazy"
       sizes="1448px"
       style={{ width: `${1448 / width * 100}%`, left: `${-x / width * 100}%`, top: `${-y / height * 100}%` }} />
+  </div>;
+}
+// A whole photograph, cropped to the same window as its neighbours.
+function FeaturePhoto({ src, crop }) {
+  return <div className="pl-source-photo is-whole" style={{ aspectRatio: `${crop[2]} / ${crop[3]}` }}>
+    <Image src={src} alt="" fill loading="lazy" sizes="(max-width: 900px) 30vw, 200px" />
   </div>;
 }
 function Match({ score, tone }) {
@@ -35,8 +43,8 @@ function Participant({ name, initial, score, tone, priorities }) {
 export default function PublicFeatureArtwork({ id, alt }) {
   return <div className={`pl-feature-artwork is-${id}`} role="img" aria-label={alt}>
     <div className="pl-art-composition" aria-hidden="true">
-      {id === 'priorities' && <div className="pl-art-priorities">{priorityPhotos.map(({ crop, title, tier, tone }) => <div className="pl-art-priority" key={title}>
-        <SourcePhoto source="priorities" crop={crop} /><strong>{title}</strong><span className={`pl-art-tier is-${tone}`}>{tier}</span>
+      {id === 'priorities' && <div className="pl-art-priorities">{priorityPhotos.map(({ crop, photo, title, tier, tone }) => <div className="pl-art-priority" key={title}>
+        {photo ? <FeaturePhoto src={photo} crop={crop} /> : <SourcePhoto source="priorities" crop={crop} />}<strong>{title}</strong><span className={`pl-art-tier is-${tone}`}>{tier}</span>
       </div>)}</div>}
       {id === 'listings' && <div className="pl-art-listings">
         <div className="pl-art-sources">{[[House, 'Zillow'], [MapPin, 'Realtor.com'], [Laptop, 'Any Listing Website']].map(([Icon, label]) => <div key={label}><Icon /><strong>{label}</strong></div>)}</div>

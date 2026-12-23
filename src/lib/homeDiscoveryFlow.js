@@ -7,18 +7,19 @@
 // supabase/homeDiscoveryDrafts.js. Only the flag-gated /discovery route and
 // its development preview import this module.
 //
-//   • Five screens, in order: the introduction and Step 1 (one page: Step 1
-//     opens beneath the introduction), Step 2, and Step 3's three parts:
-//     dealbreakers, bonuses and the final review. The Home Profile follows
-//     them and is not a step.
+//   • The introduction, then five screens in order: The Basics (Step 1), What
+//     Matters (Step 2), and Rank Priorities (Step 3) in three parts:
+//     dealbreakers, nice to have ('bonuses') and the final review. The Home
+//     Profile follows them and is not a step.
 //   • The URL carries the screen (/discovery?step=3&part=review), so browser
 //     Back and Forward move between screens and a refresh reopens the same one.
-//   • Back from Step 1 returns to the introduction. Every screen before the
-//     final review can be left with Skip for now.
+//   • Back from Step 1 returns to the introduction. Every answer is optional:
+//     Continue never requires one, and both questions of Step 3 can be skipped.
 
 import { CUSTOM_AMENITY_PREFIX, HOME_DISCOVERY_STEPS, NEARBY_AMENITIES, neighborhoodSetting } from './homeDiscoveryCatalog.js';
 import { LEGACY_STEP_NUMBERS, PRIORITY_PARTS } from './homeDiscoveryDraft.js';
 import { SQFT_PER_ACRE } from './lotSize.js';
+import { stepDown, stepUp } from './onboardingBasics.js';
 
 export const DISCOVERY_PATH = '/discovery';
 export const WELCOME = 'welcome';
@@ -75,7 +76,7 @@ export function previousDiscoveryScreen(key) {
 
 export const isDiscoveryScreenBefore = (key, other) => (key === WELCOME ? other !== WELCOME : screenIndex(key) < screenIndex(other));
 
-// The progress indicator: "The basics … Step 1 of 3", with each segment done,
+// The step navigation: "The Basics … Step 1 of 3", with each segment done,
 // current or upcoming. Visited steps the buyer has left are shown as done
 // (skipping counts: every step is optional).
 export function discoveryProgress(key, visited = []) {
@@ -91,6 +92,7 @@ export function discoveryProgress(key, visited = []) {
       number: entry.number,
       label: entry.label,
       state: entry.number === step ? 'current' : entry.number < step || visited.includes(entry.number) ? 'done' : 'upcoming',
+      screen: DISCOVERY_SCREENS.find((candidate) => candidate.step === entry.number).key,
     })),
   };
 }
@@ -238,6 +240,29 @@ export function collectionSummary(view) {
   const fresh = view.find((bucket) => bucket.key === 'fresh_picks')?.items.length || 0;
   if (!total) return { total, fresh, text: '0 features' };
   return { total, fresh, text: `${total} ${total === 1 ? 'feature' : 'features'}` };
+}
+
+/* ----------------------------- plus / minus controls ----------------------------- */
+
+// Beds step by one, baths and garage spaces by a half. A blank is a real
+// state: the first + sets the smallest amount, and − at the smallest clears the
+// answer. An amount between steps (2.25 baths) is kept until it is stepped.
+export const ESSENTIAL_STEPS = Object.freeze({
+  bedsMin: Object.freeze({ min: 1, step: 1, max: 20 }),
+  bathsMin: Object.freeze({ min: 1, step: 0.5, max: 20 }),
+  garageSpacesMin: Object.freeze({ min: 1, step: 0.5, max: 20 }),
+});
+export function stepEssential(field, value, direction) {
+  const rule = ESSENTIAL_STEPS[field];
+  if (!rule) return String(value ?? '');
+  return direction > 0 ? stepUp(value, rule) : stepDown(value, rule);
+}
+
+// What a folded section of Step 1 already holds, in a few words.
+export function essentialsSummary(view, fields, { lotUnit = null } = {}) {
+  return fields.map((field) => view.find((entry) => entry.field === field)).filter((entry) => entry && entry.value !== '')
+    .map((entry) => (entry.field === 'garageSpacesMin' ? `${entry.value}-car garage` : essentialReview(entry, { lotUnit }).display
+      + (entry.field === 'lotSizeTarget' ? ' lot' : ''))).join(' · ');
 }
 
 /* ------------------------------- places and context ------------------------------- */

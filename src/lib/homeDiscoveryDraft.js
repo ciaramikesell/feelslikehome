@@ -172,7 +172,7 @@ const CANONICAL_LOOKUP = (() => {
     add(preset.label, { preset });
     if (!preset.qualifier) add(preset.identity.label, { preset });
   });
-  Object.entries(FORMER_PRESET_LABELS).forEach(([id, label]) => add(label, { preset: homeDiscoveryPreset(id) }));
+  Object.entries(FORMER_PRESET_LABELS).forEach(([id, labels]) => labels.forEach((label) => add(label, { preset: homeDiscoveryPreset(id) })));
   [...BUY_WHAT_MATTERS_GROUPS.flatMap(([, items]) => items), ...Object.values(HOME_PREFERENCE_CRITERIA)]
     .filter((entry) => COLLECTION_CATEGORIES.includes(entry.categoryKey))
     .forEach((entry) => add(entry.label, { identity: { categoryKey: entry.categoryKey, label: entry.label, kind: entry.kind || 'check' } }));
@@ -190,12 +190,15 @@ function conflictingKeys(key) {
   return [];
 }
 
-const NEIGHBORHOOD_LABELS = new Set(LOCATION_SUGGESTED.map((item) => item.label));
+// Location criteria Discovery does not offer as features (Sidewalks, Mature
+// Trees…): a returning buyer's own, kept apart from the collection.
+const NEIGHBORHOOD_LABELS = new Set(LOCATION_SUGGESTED.map((item) => item.label).filter((label) => !PRESETS_BY_KEY.has(keyOf('location', label))));
 
 // Whether an identity belongs in the property-feature collection: every
 // features / exterior criterion, plus any V9 preset identity in another
-// category (A waterfront setting is location:Waterfront). Those presets are
-// collection items, never neighborhood settings.
+// category (Location & Neighborhood features such as location:Cul-de-Sac, and
+// location:Waterfront). Those presets are collection items, never neighborhood
+// settings.
 const isPresetKey = (key) => PRESETS_BY_KEY.has(key);
 const isCollectionIdentity = (categoryKey, label) => COLLECTION_CATEGORIES.includes(categoryKey) || isPresetKey(keyOf(categoryKey, label));
 const NEIGHBORHOOD_SETTING_KEYS = NEIGHBORHOOD_SETTINGS.map((entry) => entry.key);
@@ -303,6 +306,32 @@ function normalizeEssentialEntry(field, entry) {
   return Object.keys(next).length ? next : null;
 }
 
+// A location criterion that is now one of the gallery's Location & Neighborhood
+// features, answered in an earlier draft as a neighborhood setting, becomes the
+// same feature in the collection: same identity, same level, same basis. One
+// the buyer deselected stays deselected. Nothing else about the draft changes.
+function adoptLocationFeatures(draft) {
+  const labels = new Set([...Object.keys(draft.location.neighborhood), ...Object.keys(draft.basis.neighborhood)].filter((label) => isPresetKey(keyOf('location', label))));
+  labels.forEach((label) => {
+    const key = keyOf('location', label);
+    const answer = draft.location.neighborhood[label];
+    const baseTier = levelOf(draft.basis.neighborhood[label]);
+    delete draft.location.neighborhood[label];
+    delete draft.basis.neighborhood[label];
+    // No answer: a confirmed level alone is picked up from the document (rebase).
+    if (!answer || draft.collection[key] || draft.removed[key]) return;
+    if (!answer.selected && !baseTier) return;
+    draft.seq = nextSeq(draft);
+    const item = {
+      key, categoryKey: 'location', label, kind: 'check', source: 'catalog',
+      presetIds: PRESETS_BY_KEY.get(key).map((preset) => preset.id),
+      origin: baseTier ? 'confirmed' : 'new', baseTier, bucket: (answer.selected && answer.tier) || baseTier || FRESH_PICKS, seq: draft.seq,
+    };
+    if (answer.selected) draft.collection[key] = item;
+    else draft.removed[key] = { item: { ...item, bucket: baseTier }, seq: draft.seq };
+  });
+}
+
 // Defensive read of a stored draft: unknown keys, malformed entries and
 // out-of-range values are dropped, never interpreted. Returns a fresh object.
 export function normalizeHomeDiscoveryDraft(raw) {
@@ -358,6 +387,7 @@ export function normalizeHomeDiscoveryDraft(raw) {
     draft.location.neighborhood[label] = { selected: entry.selected, tier: entry.selected ? levelOf(entry.tier) : null };
   });
   Object.entries(raw.basis?.neighborhood || {}).forEach(([label, tier]) => { if (levelOf(tier)) draft.basis.neighborhood[label] = tier; });
+  adoptLocationFeatures(draft);
   draft.location.neighborhoodNoPreference = raw.location?.neighborhoodNoPreference === true;
   draft.location.amenitiesNoPreference = raw.location?.amenitiesNoPreference === true;
   draft.location.settingsNoPreference = raw.location?.settingsNoPreference === true;
@@ -486,10 +516,25 @@ function addIdentity(rawDraft, identity, { presetId = null, source = 'catalog', 
   return withItem({ ...draft, seq }, item);
 }
 
+// The buyer's own feature that says exactly what a preset says ("Privacy",
+// typed before Discovery offered it), or null. It already is that preference,
+// so its card shows as chosen and no second criterion is ever added beside it.
+// The stored feature is never rewritten.
+function customTwinOf(draft, preset, items = Object.values(draft.collection)) {
+  if (preset.qualifier) return null;
+  const names = new Set([preset.label, preset.identity.label, ...(FORMER_PRESET_LABELS[preset.id] || [])].map(normalizeLabel));
+  return items.find((item) => item.source === 'custom' && item.key !== presetIdentityKey(preset) && names.has(normalizeLabel(item.label))) || null;
+}
+
 export function selectPreset(rawDraft, presetId) {
   const preset = homeDiscoveryPreset(presetId);
   if (!preset) fail(DRAFT_ERRORS.UNKNOWN_PRESET, `Unknown preset ${presetId}`);
   if (preset.availability.status !== 'available') fail(DRAFT_ERRORS.GATED, preset.availability.reason);
+  const current = normalizeHomeDiscoveryDraft(rawDraft);
+  if (customTwinOf(current, preset)) return current;
+  // Taken back a moment ago: it returns as it was, at its own level.
+  const removedTwin = !current.collection[presetIdentityKey(preset)] && customTwinOf(current, preset, Object.values(current.removed).map((entry) => entry.item));
+  if (removedTwin) return restoreRemoved(current, removedTwin.key);
   return addIdentity(rawDraft, { ...preset.identity, kind: 'check' }, { presetId, garageType: preset.qualifier?.value || null });
 }
 
@@ -499,7 +544,9 @@ export function selectPreset(rawDraft, presetId) {
 export function deselectPreset(rawDraft, presetId) {
   const preset = homeDiscoveryPreset(presetId);
   if (!preset) fail(DRAFT_ERRORS.UNKNOWN_PRESET, `Unknown preset ${presetId}`);
-  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  let draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const twin = customTwinOf(draft, preset);
+  if (twin) draft = removeCollectionItem(draft, twin.key);
   const key = presetIdentityKey(preset);
   const item = draft.collection[key];
   if (!item) return draft;
@@ -634,7 +681,7 @@ export function lastRemovedItem(rawDraft) {
   return entry ? { key: entry.item.key, label: entry.item.label } : null;
 }
 
-// Step 2's gallery: the 24 standard features by group, each with whether it is
+// Step 2's gallery: the 30 standard features by group, each with whether it is
 // chosen, then the buyer's other features (their own, and ones they chose
 // before that the gallery no longer offers), so nothing they hold is hidden.
 // Levels are not part of this view.
@@ -648,15 +695,19 @@ export function discoveryGalleryView(rawDraft) {
       return { id, label: preset.label, image: preset.image, selected: presetSelected(draft, preset) };
     }),
   }));
+  const shownAsCards = new Set(HOME_DISCOVERY_GALLERY.flatMap((group) => group.presets).map((id) => customTwinOf(draft, homeDiscoveryPreset(id))?.key).filter(Boolean));
   const others = Object.values(draft.collection).sort((a, b) => a.seq - b.seq)
+    .filter((item) => !shownAsCards.has(item.key))
     .filter((item) => !(PRESETS_BY_KEY.get(item.key) || []).some((preset) => isGalleryPreset(preset.id)))
     .map((item) => ({ key: item.key, label: collectionDisplayLabel(item), custom: item.source === 'custom' }));
-  return { groups, others };
+  const selected = groups.reduce((sum, group) => sum + group.cards.filter((card) => card.selected).length, others.length);
+  return { groups, others, selected };
 }
 
 export function presetSelected(draft, preset) {
   const item = draft.collection[presetIdentityKey(preset)];
-  return Boolean(item) && (!preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value));
+  if (!item) return Boolean(customTwinOf(draft, preset));
+  return !preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value);
 }
 
 /* ------------------------------ progress / answers ----------------------------- */
@@ -793,7 +844,7 @@ export function discoveryPrioritiesView(rawDraft, confirmedRaw) {
     };
   });
   const features = Object.values(draft.collection).sort((a, b) => a.seq - b.seq).map((item) => ({
-    id: item.key, kind: item.source === 'custom' ? 'custom' : 'feature', presetIds: item.presetIds,
+    id: item.key, kind: item.source === 'custom' ? 'custom' : item.categoryKey === 'location' ? 'location' : 'feature', presetIds: item.presetIds,
     label: item.key === GARAGE_KEY && item.garageTypes?.length ? garageLabel(item.garageTypes) : collectionDisplayLabel(item),
     level: item.bucket === FRESH_PICKS ? HOME_COLLECTION_POLICY.unsortedAtConfirmation : item.bucket,
     baseLevel: item.origin === 'confirmed' ? item.baseTier : null,

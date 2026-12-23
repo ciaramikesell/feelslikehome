@@ -14,9 +14,8 @@ export const WELCOME_PHOTO = Object.freeze({
   alt: 'A welcoming cottage with a front porch and a garden path',
 });
 
-// The introduction, at the top of Step 1. Nothing is preselected: a buyer
-// chooses what they are looking for before either path, and Discover my
-// preferences opens the basics beneath it. An invited co-buyer has joined a
+// The introduction, before Step 1. Nothing is preselected: a buyer chooses what
+// they are looking for before either path. An invited co-buyer has joined a
 // Home to Buy search, so they are not asked again. Renters continue in the
 // existing rental setup, which asks for a monthly rent instead of a budget.
 export default function WelcomeScreen({ titleRef, choice, onChoose, invitedBy = null, isCoBuyer = false, onDiscover, onSaveFirst, onRenter, busy = null, error = null }) {

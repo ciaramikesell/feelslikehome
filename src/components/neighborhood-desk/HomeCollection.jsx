@@ -115,7 +115,8 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
                   onDragEnd={draggable ? () => setDragKey(null) : undefined}
                   onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
                 >
-                  <span className="nd-chip-grip" aria-hidden="true" />
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a small card derivative */}
+                  {item.picture && <img className="nd-chip-picture" src={item.picture.src} alt="" loading="lazy" decoding="async" width="28" height="28" />}
                   <span>
                     {item.displayLabel}
                     {item.source === 'custom' && <span className="nd-chip-custom"> · Custom</span>}
@@ -132,7 +133,7 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
 }
 
 export default function HomeCollection({
-  view, summary, compact = false, draggable = false, onMove, onRemove, onUndo, undo = null,
+  id = undefined, view, summary, compact = false, draggable = false, onMove, onRemove, onUndo, undo = null,
   announcement = '', headingLevel = 2, title = 'Home Collection', noun = ['feature', 'features'], children, memory = null, actions = null, hint = null,
 }) {
   const [menuKey, setMenuKey] = useState(null);
@@ -170,7 +171,7 @@ export default function HomeCollection({
     <section className="nd-collection" data-variant="panel" aria-label={title}>
       <p className="nd-sr-only" aria-live="polite">{announcement}</p>
       <div className="nd-collection-panel-head">
-        <Heading className="nd-collection-heading">{title}</Heading>
+        <Heading id={id} className="nd-collection-heading">{title}</Heading>
         <span className="nd-collection-total">{`${summary.total} ${noun[summary.total === 1 ? 0 : 1]}`}</span>
       </div>
       {actions}

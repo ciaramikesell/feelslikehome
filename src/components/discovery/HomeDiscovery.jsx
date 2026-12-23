@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  LoadingFields, Masthead, NavFooter, NdButton, NdRoot, Notice, QuestionShell, SaveStatus,
+  LoadingFields, Masthead, NavFooter, NdButton, NdRoot, Notice, QuestionShell, SaveStatus, StepShell,
 } from '@/components/neighborhood-desk/NeighborhoodDesk';
 import WelcomeScreen from '@/components/discovery/WelcomeScreen';
 import SearchEssentialsScreen from '@/components/discovery/SearchEssentialsScreen';
@@ -12,23 +12,23 @@ import PriorityPass from '@/components/discovery/PriorityPass';
 import FinalReviewScreen, { ConfirmedScreen, ConflictChoice } from '@/components/discovery/FinalReviewScreen';
 import { useDiscoveryDraft } from '@/components/discovery/useDiscoveryDraft';
 import { DESKTOP_QUERY, useMediaQuery } from '@/components/discovery/useMediaQuery';
-import { homeCollectionView, setDiscoveryStep } from '@/lib/homeDiscoveryDraft';
+import { discoveryGalleryView, discoveryPrioritiesView, homeCollectionView, setDiscoveryStep } from '@/lib/homeDiscoveryDraft';
 import {
   DISCOVERY_COMPLETION, DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, RENTAL_EXPERIENCES, WELCOME, collectionSummary, discoveryHref, discoveryProgress,
   discoveryScreen, isDiscoveryScreenBefore, nextDiscoveryScreen, parseDiscoveryScreen, previousDiscoveryScreen, resumeScreen,
 } from '@/lib/homeDiscoveryFlow';
 import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
 
-const PRIVATE_NOTE = 'This is your private draft. Your Match results don’t change until you confirm.';
+// Said once per screen: in the rail on desktop, beneath Step 1 on a phone.
+const PRIVATE_NOTE = 'Private until you confirm. Nothing changes in your Match before then.';
 const REVEAL = 'reveal';
-const BASICS_ID = 'discovery-basics';
 
 // Approved titles and leads, per screen.
 const SCREEN_COPY = {
-  basics: { title: 'Let’s start with the basics.', lead: 'Fill in what you know. Leave anything open if you’re still deciding.' },
-  features: { title: 'What feels like home to you?', lead: 'Pick everything you’d love. You’ll decide what matters most next.' },
-  dealbreakers: { title: 'Which of these are dealbreakers?', lead: 'Only the things you couldn’t live without. None is fine too.' },
-  bonuses: { title: 'Which of these would be nice bonuses?', lead: 'Lovely to have, easy to let go. Everything else is Important.' },
+  basics: { title: 'Let’s start with the basics.', lead: 'Fill in what you know. Everything else can wait.' },
+  features: { title: 'What feels like home to you?', lead: 'Pick everything you’d love. You’ll rank it next.' },
+  dealbreakers: { title: 'Which of these are dealbreakers?', lead: 'Only what you couldn’t live without. None is fine too.' },
+  bonuses: { title: 'Which of the remaining features would simply be nice to have?', lead: 'Everything you leave unmarked is Important.' },
   review: { title: 'Here’s what home looks like to you.', lead: 'Change anything you like, or keep it just as it is.' },
 };
 
@@ -47,10 +47,23 @@ function SaveBlocked({ direction, busy, onRetry }) {
   );
 }
 
-// Home Discovery: the introduction and three steps on one route. The screen
-// lives in the URL (?step=N&part=…) so Back/Forward and refresh behave; the
-// draft is opened only once the buyer starts (or returns to) a step. Step 1
-// opens beneath the introduction, on the same page.
+// The introduction belongs to Step 1 in the rail.
+const introProgress = discoveryProgress('basics');
+
+// The quiet live count beside Continue.
+function footerCount(screen, draft, confirmed) {
+  if (screen === 'features') return `${discoveryGalleryView(draft).selected} selected`;
+  if (screen !== 'dealbreakers' && screen !== 'bonuses') return null;
+  const entries = discoveryPrioritiesView(draft, confirmed);
+  if (screen === 'bonuses') return `${entries.filter((entry) => entry.level === 'nice').length} nice to have`;
+  const marked = entries.filter((entry) => entry.level === 'must').length;
+  return `${marked} ${marked === 1 ? 'dealbreaker' : 'dealbreakers'}`;
+}
+
+// Home Discovery: the introduction and three steps on one route, inside one
+// shell (a rail of named steps on desktop, compact progress on phones). The
+// screen lives in the URL (?step=N&part=…) so Back/Forward and refresh behave;
+// the draft is opened only once the buyer starts (or returns to) a step.
 export default function HomeDiscovery({
   services, role = 'owner', invitedBy = null, initialChoice = null, onboardingComplete = true, basePath: basePathProp,
 }) {
@@ -101,21 +114,14 @@ export default function HomeDiscovery({
   }, [confirmedView, screen, draft, apply]);
 
   // On every screen change, focus goes to the new screen's title, so keyboard
-  // and screen-reader users start at the new question. From the introduction
-  // the page scrolls down to the basics that opened beneath it (gently, unless
-  // the person prefers reduced motion); everything else starts at the top
-  // at once ('instant': the page's own scroll-behavior is smooth).
+  // and screen-reader users start at the new question, at the top at once
+  // ('instant': the page's own scroll-behavior is smooth).
   const shownScreen = useRef(null);
   useEffect(() => {
     const previous = shownScreen.current;
     shownScreen.current = confirmedView ? DISCOVERY_CONFIRMED_PARAM : screen;
     if (previous === null || previous === shownScreen.current) return;
-    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (screen === 'basics' && !confirmedView) {
-      document.getElementById(BASICS_ID)?.scrollIntoView({ behavior: previous === WELCOME && smooth ? 'smooth' : 'instant', block: 'start' });
-    } else {
-      window.scrollTo({ top: 0, behavior: previous === 'basics' && screen === WELCOME && smooth ? 'smooth' : 'instant' });
-    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
     (screen === WELCOME && !confirmedView ? introRef : titleRef).current?.focus({ preventScroll: true });
   }, [screen, confirmedView]);
 
@@ -223,12 +229,6 @@ export default function HomeDiscovery({
 
   const startDiscovery = async () => {
     setWelcomeError(null);
-    // Already open beneath the introduction: just go to it.
-    if (screen === 'basics') {
-      document.getElementById(BASICS_ID)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-      titleRef.current?.focus({ preventScroll: true });
-      return;
-    }
     setBusy('discover');
     try {
       const opened = await open();
@@ -243,12 +243,6 @@ export default function HomeDiscovery({
     setWelcomeError(null);
     setBusy('save_first');
     try {
-      // Anything already answered beneath the introduction is kept.
-      if (screen === 'basics' && !((placesRef.current?.commit() ?? true) && await flush())) {
-        setWelcomeError('We couldn’t save your latest change, so we’ve kept you here. Check your answers and try again.');
-        setBusy(null);
-        return;
-      }
       if (!onboardingComplete) await services.saveHomeFirst();
       // An already-onboarded co-buyer has no preferences of their own on this
       // shared search yet, so its Homes would send them straight back here.
@@ -316,6 +310,9 @@ export default function HomeDiscovery({
     );
   }
 
+  // Renters continue in the existing rental setup; a purchase draft already
+  // started stays exactly as it is.
+  const goToRentals = (href) => (services.leave ? services.leave(href) : router.push(href));
   const intro = (
     <WelcomeScreen
       titleRef={introRef}
@@ -325,44 +322,48 @@ export default function HomeDiscovery({
       invitedBy={invitedBy}
       onDiscover={startDiscovery}
       onSaveFirst={saveFirst}
-      onRenter={(href) => (services.leave ? services.leave(href) : router.push(href))}
+      onRenter={goToRentals}
       busy={busy}
       error={welcomeError}
     />
   );
-  // The introduction alone; also when someone in the basics says they rent
-  // (their draft stays as it is).
-  if (screen === WELCOME || (screen === 'basics' && renting)) {
-    return (
-      <NdRoot>
-        <Masthead />
-        <main className="nd-main">{intro}</main>
-      </NdRoot>
-    );
+  if (screen === WELCOME) {
+    return <NdRoot><StepShell progress={introProgress} width="wide">{intro}</StepShell></NdRoot>;
   }
 
   const copy = SCREEN_COPY[screen];
   const progress = discoveryProgress(screen, draft?.progress.visited || []);
   const next = nextDiscoveryScreen(screen);
+  const leavingForRentals = screen === 'basics' && renting;
   const ready = status === 'ready' && draft;
   const isReview = screen === 'review';
   const inConflict = isReview && review.phase === 'conflicts' && review.conflicts.length > 0;
   const blockedDirection = blocked && (blocked.target === REVEAL ? 'reveal' : isDiscoveryScreenBefore(blocked.target, screen) ? 'back' : 'forward');
+  // Whatever was already answered is saved before leaving for the rental setup.
+  const continueRenting = async () => {
+    if (placesRef.current && !placesRef.current.commit()) return;
+    setBusy('continue');
+    const saved = await flush();
+    setBusy(null);
+    if (saved) goToRentals(DISCOVERY_HANDOFF_PATH); else setBlocked({ target: 'features', rentals: true });
+  };
   const footer = (
     <NavFooter
       onBack={() => goTo(previousDiscoveryScreen(screen))}
-      onSkip={next ? () => goTo(next) : null}
-      onContinue={ready ? (isReview ? reveal : () => goTo(next)) : null}
+      onSkip={screen === 'dealbreakers' || screen === 'bonuses' ? () => goTo(next) : null}
+      onContinue={leavingForRentals ? continueRenting : ready ? (isReview ? reveal : () => goTo(next)) : null}
       continueLabel={isReview ? 'Reveal my Home Profile' : 'Continue'}
       busy={busy === 'continue' || busy === 'confirm'}
-      note={PRIVATE_NOTE}
+      note={screen === 'basics' && !leavingForRentals ? PRIVATE_NOTE : null}
+      count={ready ? footerCount(screen, draft, discovery.confirmed) : null}
+      sticky={['features', 'dealbreakers', 'bonuses'].includes(screen)}
       status={(
         <>
           {blocked && (
             <SaveBlocked
               direction={blockedDirection}
               busy={busy === 'continue' || busy === 'confirm'}
-              onRetry={() => (blocked.target === REVEAL ? reveal() : goTo(blocked.target))}
+              onRetry={() => (blocked.target === REVEAL ? reveal() : blocked.rentals ? continueRenting() : goTo(blocked.target))}
             />
           )}
           <SaveStatus state={discovery.saveState} onRetry={blocked ? null : () => flush()} />
@@ -377,7 +378,6 @@ export default function HomeDiscovery({
       title={copy.title}
       lead={copy.lead}
       titleRef={titleRef}
-      level={screen === 'basics' ? 2 : 1}
       footer={inConflict ? null : footer}
     >
       {status === 'error' && (
@@ -396,6 +396,9 @@ export default function HomeDiscovery({
           isCoBuyer={isCoBuyer}
           invitedBy={invitedBy}
           placesRef={placesRef}
+          choice={choice}
+          onChoose={setChoice}
+          renting={renting}
         />
       )}
       {ready && screen === 'features' && <FeatureGallery draft={draft} apply={apply} />}
@@ -428,12 +431,8 @@ export default function HomeDiscovery({
   );
 
   return (
-    <NdRoot className={screen === 'basics' ? 'nd-with-basics' : undefined}>
-      <Masthead />
-      <main className="nd-main">
-        {screen === 'basics' && intro}
-        {screen === 'basics' ? <section id={BASICS_ID} className="nd-basics" aria-label={copy.title}>{question}</section> : question}
-      </main>
+    <NdRoot>
+      <StepShell progress={progress} onStep={busy || inConflict ? null : goTo} width={screen === 'basics' ? 'narrow' : 'wide'} note={PRIVATE_NOTE}>{question}</StepShell>
     </NdRoot>
   );
 }

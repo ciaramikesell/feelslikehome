@@ -1,11 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ChoiceGroup, NumericField } from '@/components/neighborhood-desk/NeighborhoodDesk';
+import { useCallback, useMemo, useState } from 'react';
+import { ChoiceGroup, Disclosure, NumericField } from '@/components/neighborhood-desk/NeighborhoodDesk';
 import Places from '@/components/discovery/Places';
 import {
-  ESSENTIAL_FIELDS, LEVEL_LABELS, LOT_UNITS, PARTICIPATION_CHOICES, REALTOR_CHOICES, formatEssentialValue, isLotUnit, lotSizeEquivalent, lotUnitFor,
-  parseEssentialInput,
+  ESSENTIAL_FIELDS, ESSENTIAL_STEPS, LEVEL_LABELS, LOT_UNITS, PARTICIPATION_CHOICES, REALTOR_CHOICES, WELCOME_SEARCH_CHOICES, essentialField,
+  essentialsSummary, formatEssentialValue, isLotUnit, lotSizeEquivalent, lotUnitFor, parseEssentialInput, stepEssential,
 } from '@/lib/homeDiscoveryFlow';
 import {
   discoveryLocationView, searchEssentialsView, setDiscoveryAnswers, setEssentialTier, setImportantDestinations, setSearchEssential,
@@ -41,6 +41,19 @@ function EssentialField({ spec, viewEntry, draftEntry, apply, withLevel, lotUnit
     if (parsed.error) { setError(parsed.error); return; }
     setText(formatEssentialValue(spec.field, parsed.value === '' ? '' : stored, { lotUnit }));
   };
+  // Minus and plus around beds, baths and garage spaces.
+  const rule = ESSENTIAL_STEPS[spec.field];
+  const amount = parsed.error ? stored : parsed.value;
+  const step = (direction) => {
+    const next = stepEssential(spec.field, amount, direction);
+    setText(formatEssentialValue(spec.field, next));
+    change(next);
+  };
+  const atMin = amount === '' || Number(amount) <= rule?.min;
+  const stepper = rule && {
+    onDown: () => step(-1), onUp: () => step(1), canDown: amount !== '', canUp: amount === '' || Number(amount) < rule.max,
+    downLabel: atMin ? `Clear ${spec.unitLabel}` : `Fewer ${spec.unitLabel}`, upLabel: `More ${spec.unitLabel}`,
+  };
   const changeUnit = (unit) => {
     setLotUnit(unit);
     apply((draft) => setDiscoveryAnswers(draft, { lotSizeUnit: unit }));
@@ -56,6 +69,8 @@ function EssentialField({ spec, viewEntry, draftEntry, apply, withLevel, lotUnit
       id={`essential-${spec.field}`}
       label={spec.label}
       unit={spec.unit}
+      prefix={spec.kind === 'money' ? '$' : null}
+      stepper={stepper || null}
       unitLabel={spec.unitLabel}
       placeholder={spec.placeholder}
       inputMode={DECIMAL_KINDS.includes(spec.kind) ? 'decimal' : 'numeric'}
@@ -85,14 +100,16 @@ function EssentialField({ spec, viewEntry, draftEntry, apply, withLevel, lotUnit
   );
 }
 
-// The six numbers, shared by Step 1 and the Home Profile's essentials editor.
-// Step 1 never asks how much a number matters (Step 3 does); the Home Profile,
-// where everything is already classified, shows the level beside it.
-export function SearchEssentialsFields({ draft, confirmed, apply, withLevels = false }) {
+// Numbers as fields, shared by Step 1 and the Home Profile's essentials editor
+// (which shows all six). Step 1 never asks how much a number matters (Step 3
+// does); the Home Profile, where everything is already classified, shows the
+// level beside it.
+export function SearchEssentialsFields({ draft, confirmed, apply, withLevels = false, fields = null }) {
   const view = useMemo(() => Object.fromEntries(searchEssentialsView(draft, confirmed).map((entry) => [entry.field, entry])), [draft, confirmed]);
+  const specs = fields ? fields.map(essentialField) : ESSENTIAL_FIELDS;
   return (
-    <div className="nd-fields">
-      {ESSENTIAL_FIELDS.map((spec) => (
+    <div className="nd-fields" data-count={specs.length}>
+      {specs.map((spec) => (
         <EssentialField
           key={spec.field}
           spec={spec}
@@ -107,49 +124,85 @@ export function SearchEssentialsFields({ draft, confirmed, apply, withLevels = f
   );
 }
 
-// Step 1, beneath the introduction: the numbers, who is searching, and the
-// places that matter. Everything is optional; a blank creates no requirement.
-// The two questions about people are answers only: neither one invites
-// anybody or changes a relationship that already exists.
-export default function SearchEssentialsScreen({ draft, confirmed, privateContext, apply, isCoBuyer = false, invitedBy = null, placesRef }) {
+const SIZE_FIELDS = ['sqftTarget', 'lotSizeTarget', 'garageSpacesMin'];
+
+function teamSummary(answers, isCoBuyer) {
+  const known = [
+    isCoBuyer || answers.participation === 'with_co_buyer' ? 'Searching together' : answers.participation === 'on_my_own' ? 'Searching solo' : null,
+    answers.realtorInvolvement === 'working_with_one' ? 'with a Realtor' : answers.realtorInvolvement === 'not_yet' ? 'no Realtor yet' : null,
+  ].filter(Boolean).join(', ');
+  return known ? `${known.charAt(0).toUpperCase()}${known.slice(1)}` : 'Optional';
+}
+
+// Step 1, The Basics: what the buyer is looking for, budget, beds and baths;
+// then three folded sections (size, land and garage; private places; who is
+// searching) that say what they hold. Everything is optional; a blank creates
+// no requirement. The two questions about people are answers only: neither
+// one invites anybody or changes a relationship that already exists.
+export default function SearchEssentialsScreen({
+  draft, confirmed, privateContext, apply, isCoBuyer = false, invitedBy = null, placesRef, choice, onChoose, renting = false,
+}) {
   const answer = (key) => (value) => apply((current) => setDiscoveryAnswers(current, { [key]: value }));
   const { destinations } = useMemo(() => discoveryLocationView(draft, confirmed, privateContext), [draft, confirmed, privateContext]);
+  const essentials = useMemo(() => searchEssentialsView(draft, confirmed), [draft, confirmed]);
+  const [placesOpen, setPlacesOpen] = useState(false);
+  const openPlaces = useCallback(() => setPlacesOpen(true), []);
 
   return (
-    <>
-      <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} />
-
-      <div className="nd-pair">
-        {isCoBuyer ? (
-          <div>
-            <h2 className="nd-heading">Searching with someone?</h2>
-            <p className="nd-note">{invitedBy ? <>Yes, you joined <strong>{invitedBy}</strong>’s search.</> : 'Yes, you joined a shared search.'} Your answers and Match stay your own.</p>
-          </div>
-        ) : (
-          <ChoiceGroup
-            className="nd-yes-no"
-            legend={<span className="nd-heading">Searching with someone?</span>}
-            legendClassName="nd-legend"
-            name="participation"
-            options={PARTICIPATION_CHOICES}
-            value={draft.answers.participation || null}
-            onChange={answer('participation')}
-            hint={draft.answers.participation === 'with_co_buyer' ? 'You can invite them from your Home Profile. They’ll set their own preferences.' : null}
-          />
-        )}
+    <div className="nd-basics">
+      {isCoBuyer ? (
+        <p className="nd-note">{invitedBy ? <>You joined <strong>{invitedBy}</strong>’s search.</> : 'You joined a shared search.'} Your answers and Match stay your own.</p>
+      ) : (
         <ChoiceGroup
-          className="nd-yes-no"
-          legend={<span className="nd-heading">Working with a Realtor?</span>}
-          legendClassName="nd-legend"
-          name="realtor"
-          options={REALTOR_CHOICES}
-          value={draft.answers.realtorInvolvement || null}
-          onChange={answer('realtorInvolvement')}
-          hint={draft.answers.realtorInvolvement === 'working_with_one' ? 'You can invite them from your Home Profile.' : null}
+          className="nd-looking-for"
+          legend="I’m looking to"
+          name="search-type"
+          options={WELCOME_SEARCH_CHOICES}
+          value={choice}
+          onChange={onChoose}
+          columns={3}
         />
-      </div>
-
-      <Places ref={placesRef} destinations={destinations} onChange={(next) => apply((current) => setImportantDestinations(current, next))} />
-    </>
+      )}
+      {renting ? (
+        <p className="nd-note" role="status">Rentals have their own short setup, starting with your monthly rent. Continue to go there. What you’ve entered here is kept.</p>
+      ) : (
+        <>
+          <div className="nd-basics-main">
+            <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} fields={['budget', 'bedsMin', 'bathsMin']} />
+          </div>
+          <div className="nd-disclosures">
+            <Disclosure title="Size, land and garage" summary={essentialsSummary(essentials, SIZE_FIELDS, { lotUnit: draft.answers.lotSizeUnit || null }) || 'Optional'}>
+              <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} fields={SIZE_FIELDS} />
+            </Disclosure>
+            <Disclosure title="Places that matter to you" summary={destinations.map((entry) => entry.label).join(' · ') || 'Optional and private'} open={placesOpen} onToggle={setPlacesOpen}>
+              <Places ref={placesRef} heading={false} onAttention={openPlaces} destinations={destinations} onChange={(next) => apply((current) => setImportantDestinations(current, next))} />
+            </Disclosure>
+            <Disclosure title="Your search team" summary={teamSummary(draft.answers, isCoBuyer)}>
+              <div className="nd-pair">
+                {!isCoBuyer && (
+                  <ChoiceGroup
+                    className="nd-yes-no"
+                    legend="Are you searching with someone?"
+                    name="participation"
+                    options={PARTICIPATION_CHOICES}
+                    value={draft.answers.participation || null}
+                    onChange={answer('participation')}
+                  />
+                )}
+                <ChoiceGroup
+                  className="nd-yes-no"
+                  legend="Are you working with a Realtor?"
+                  name="realtor"
+                  options={REALTOR_CHOICES}
+                  value={draft.answers.realtorInvolvement || null}
+                  onChange={answer('realtorInvolvement')}
+                />
+              </div>
+              <p className="nd-helper">You can invite people from your Home Profile.</p>
+            </Disclosure>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

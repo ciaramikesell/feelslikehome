@@ -8,15 +8,15 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  AppWindow, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
-  TreeDeciduous, Warehouse, Waves,
+  AppWindow, Ban, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
+  Route, TreeDeciduous, Trees, Warehouse, Waves,
 } from 'lucide-react';
 
 // Icons named by the catalog (image.icon) and the neighborhood settings. Only
 // these are bundled.
 const ICONS = {
-  AppWindow, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
-  TreeDeciduous, Warehouse, Waves,
+  AppWindow, Ban, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
+  Route, TreeDeciduous, Trees, Warehouse, Waves,
 };
 export const ndIcon = (name) => ICONS[name] || null;
 

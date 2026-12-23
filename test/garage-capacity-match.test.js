@@ -154,7 +154,7 @@ test('flag off: the feature flag stays off and nothing outside Discovery writes 
   // package C; its edits go through the same setSearchEssential). Nothing
   // writes it to confirmed preferences outside those flag-gated paths.
   const readers = files.filter((file) => readFileSync(file, 'utf8').includes('garageSpacesMin')).map((file) => file.slice(file.indexOf('src/')));
-  assert.deepEqual(readers.sort(), ['src/components/discovery/DiscoveryPreview.jsx', 'src/components/profile/ProfilePreview.jsx']);
+  assert.deepEqual(readers.sort(), ['src/components/discovery/DiscoveryPreview.jsx', 'src/components/discovery/SearchEssentialsScreen.jsx', 'src/components/profile/ProfilePreview.jsx']);
   assert.match(readFileSync(new URL('src/lib/homeDiscoveryFlow.js', ROOT), 'utf8'), /field: 'garageSpacesMin', label: 'Minimum garage capacity'/);
 });
 

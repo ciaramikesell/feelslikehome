@@ -1,17 +1,18 @@
 'use client';
 
-// Step 2 — the feature gallery: exactly the 24 standard features
+// Step 2 — the feature gallery: exactly the 30 standard features
 // (HOME_DISCOVERY_GALLERY), then the buyer's own. Choosing a card stores the
 // feature, unclassified; Step 3 asks what matters most, so no level is shown
 // here. Taking a card back is "not selected", never a negative preference.
 // Attached and detached garage are one Garage criterion with its types (either
 // is fine when both are chosen); garage capacity stays the separate Step 1
 // number. Pictures are inspiration only: none implies that a home has a
-// feature, or that accessibility is verified.
+// feature, or that accessibility is verified, and nothing about a location is
+// ever worked out from an address.
 
 import { useMemo, useState } from 'react';
 import { AddInline, SelectCard, ToggleChip } from '@/components/neighborhood-desk/Cards';
-import { homeDiscoveryPreset } from '@/lib/homeDiscoveryCatalog';
+import { homeDiscoveryPreset, isGalleryPreset } from '@/lib/homeDiscoveryCatalog';
 import {
   DRAFT_ERRORS, addCustomFeature, deselectPreset, discoveryGalleryView, removeCollectionItem, selectPreset, undoCollectionRemoval,
 } from '@/lib/homeDiscoveryDraft';
@@ -21,8 +22,9 @@ import { cardImage } from '@/lib/onboardingImages';
 const GROUP_NOTES = {
   functionality: 'We never assume a home is accessible. You confirm it for each one.',
   outdoor: 'Pick both garages if either one works.',
+  location: 'We never assume these from an address. Until one is confirmed for a home, it stays Unknown.',
 };
-const CARD_SIZES = '(min-width: 1180px) 175px, (min-width: 960px) 15vw, (min-width: 600px) 30vw, 45vw';
+const CARD_SIZES = '(min-width: 1120px) 175px, (min-width: 600px) 30vw, 45vw';
 
 // A buyer-facing reason for a refused choice.
 export function draftErrorMessage(error) {
@@ -52,6 +54,9 @@ export function presetPicture(preset) {
   if (preset?.image.status === 'illustration') return { kind: 'illustration', src: `/images/discovery/${preset.image.art}.svg` };
   return null;
 }
+
+// The same picture for a chosen feature, by the presets it came from.
+export const featurePicture = (presetIds) => presetPicture(homeDiscoveryPreset((presetIds || []).find(isGalleryPreset)));
 
 export default function FeatureGallery({ draft, apply }) {
   const view = useMemo(() => discoveryGalleryView(draft), [draft]);
@@ -98,8 +103,7 @@ export default function FeatureGallery({ draft, apply }) {
         ))}
       </div>
 
-      <section className="nd-own" aria-labelledby="own-heading">
-        <h2 id="own-heading" className="nd-heading">Anything else you’d love?</h2>
+      <section className="nd-own" aria-label="Your own features">
         {view.others.length > 0 && (
           <div className="nd-toggles nd-own-list">
             {view.others.map((item) => (
@@ -109,7 +113,7 @@ export default function FeatureGallery({ draft, apply }) {
         )}
         <AddInline
           className="nd-own-add"
-          label="Add something that’s missing"
+          label="Add your own"
           fieldLabel="Describe a feature you’d love"
           placeholder="A covered spot for muddy boots…"
           onAdd={(text) => run((current) => addCustomFeature(current, text), (after) => customFeatureOutcome(draft, after, text))}

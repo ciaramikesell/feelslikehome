@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 const base = process.argv[2] || 'http://localhost:3000';
-const out = process.argv[3] || 'docs/home-discovery-v9/screenshots/three-steps';
+const out = process.argv[3] || 'docs/home-discovery-v9/screenshots/refinement/states';
 mkdirSync(out, { recursive: true });
 
 const only = process.argv[4]; // optional: a single width
@@ -19,6 +19,7 @@ const SHOTS = [
   ['1-introduction', 'state=new'],
   ['1-basics-new', 'state=new&step=1'],
   ['1-basics-place', 'state=returning&step=1', async (page) => {
+    for (const toggle of await page.locator('.nd-disclosure-toggle').all()) await toggle.click();
     await page.getByRole('button', { name: /Work/ }).click();
     await page.getByLabel('Address').fill('100 Main Street, Springfield');
     await page.getByLabel('Maximum drive').selectOption('30');

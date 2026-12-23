@@ -34,7 +34,7 @@ const SHOTS = [
   ['profile-large', 'state=large'],
   ['profile-edit-essentials', 'state=returning', editEssentials],
   ['profile-edit-location', 'state=returning', async (page) => {
-    await page.getByRole('button', { name: 'Edit location preferences' }).click();
+    await page.getByRole('button', { name: 'Edit places' }).click();
     await page.locator('.nd-cards[data-layout=settings]').getByRole('checkbox', { name: 'Suburban', exact: true }).check();
   }],
   ['profile-edit-collection', 'state=returning', async (page) => {
@@ -61,9 +61,9 @@ const SHOTS = [
     await page.getByText('Choose which change to keep').waitFor();
   }],
   ['profile-destinations-blocked', 'state=draft', async (page) => {
-    await page.getByRole('button', { name: 'Edit location preferences' }).click();
+    await page.getByRole('button', { name: 'Edit places' }).click();
     await page.getByRole('button', { name: 'Remove Work' }).click();
-    await page.getByRole('button', { name: 'Save location' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await page.waitForSelector('.nd-save-blocked');
   }],
 ];

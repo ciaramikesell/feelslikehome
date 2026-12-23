@@ -1,6 +1,6 @@
 # Home Discovery V9.0 — canonical catalog
 
-The 36 presets the catalog knows and the scoring identity each one maps to: the 24 standard features of Step 2's gallery (spec revision 3) and 12 from earlier revisions, kept so existing choices and typed text keep their name and meaning. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` pins it.
+The 42 presets the catalog knows and the scoring identity each one maps to: the 30 standard features of Step 2's gallery (spec revision 3) and 12 from earlier revisions, kept so existing choices and typed text keep their name and meaning. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` pins it.
 
 This PR is a catalog and a dormant flag only:
 
@@ -11,7 +11,7 @@ This PR is a catalog and a dormant flag only:
 ## 1. How a preset maps to Match
 
 - **Identity.** A preset's **identity** is the `category:label` key Match already reads, for example `features:Kitchen Island`.
-  - The V9 wording ("Island / peninsula") is presentation only.
+  - The V9 wording ("Island/Peninsula") is presentation only.
   - Existing identities are reused exactly as stored.
 - **Selection.** Selecting a preset will write a tier under that identity, exactly as My Search does today (`addCriterion`). For every preset, the tests check three things in the JS scorer: once selected it is a Match criterion; with no answer it stays Unknown; Yes and No score as met and missed. It is also stored under a tier the SQL co-buyer scorer reads, with no retired skip and no alias fold.
 - **Retired identities are never reused.** `RETIRED_PURCHASE_BUILT_IN_KEYS` are silently ignored by both scorers. Neither they, nor case or spacing variants of them, nor legacy aliases that fold onto another key, appear in the catalog.
@@ -44,25 +44,31 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 | Basement | Full basement | `features:Full Basement` | new | Buyer | illustration `full-basement` (photo needed) | not retired `features:Basement`; overlaps Finished / Walkout |
 | Basement | Finished basement | `features:Finished basement` | catalog | Buyer · Home Fact · Listing text | photo `finished-basement` | overlaps Walkout basement |
 | Basement | Walkout basement | `features:Walkout basement` | catalog | Buyer · Home Fact · Listing text | photo `walkout-basement` | overlaps Finished basement |
-| Living spaces | Home office | `features:Home office` | catalog | Buyer · Listing text | photo `home-office` | — |
-| Living spaces | Guest bedroom | `features:Guest Bedroom` | active_unoffered | Buyer · Listing text | photo `extra-bedroom` | not `features:Guest / In-Law Suite` |
-| Living spaces | Private primary bathroom | `features:Primary ensuite` | catalog | Buyer · Listing text | photo `primary-ensuite` | — |
-| Living spaces | Walk-in closet | `features:Walk-in Closets` | new | Buyer | illustration `walk-in-closet` (photo needed) | not retired `features:Walk-In Closet` |
-| Living spaces | Laundry room | `features:Laundry Room` | new | Buyer | photo `first-floor-laundry` | not `features:Main Floor Laundry` |
-| Living spaces | Dedicated dining room | `features:Formal Dining Room` | catalog | Buyer | photo `formal-dining` | overlaps Eat-in kitchen |
+| Living Spaces | Home office | `features:Home office` | catalog | Buyer · Listing text | photo `home-office` | — |
+| Living Spaces | Guest bedroom | `features:Guest Bedroom` | active_unoffered | Buyer · Listing text | photo `extra-bedroom` | not `features:Guest / In-Law Suite` |
+| Living Spaces | Private primary bathroom | `features:Primary ensuite` | catalog | Buyer · Listing text | photo `primary-ensuite` | — |
+| Living Spaces | Walk-in closet | `features:Walk-in Closets` | new | Buyer | illustration `walk-in-closet` (photo needed) | not retired `features:Walk-In Closet` |
+| Living Spaces | Laundry room | `features:Laundry Room` | new | Buyer | photo `first-floor-laundry` | not `features:Main Floor Laundry` |
+| Living Spaces | Dedicated dining room | `features:Formal Dining Room` | catalog | Buyer | photo `formal-dining` | overlaps Eat-in kitchen |
 | Kitchen | Walk-in pantry | `features:Walk-in Pantry` | catalog | Buyer · Listing text | photo `walk-in-pantry` | not retired `features:Pantry` |
-| Kitchen | Island / peninsula | `features:Kitchen Island` | catalog | Buyer | photo `kitchen-island` | overlaps Countertop seating |
+| Kitchen | Island/Peninsula | `features:Kitchen Island` | catalog | Buyer | photo `kitchen-island` | overlaps Countertop seating |
 | Kitchen | Eat-in kitchen | `features:Eat-in Kitchen` | catalog | Buyer | photo `eat-in-kitchen` | overlaps Dedicated dining room |
 | Details | High ceilings | `features:High Ceilings` | catalog | Buyer | photo `high-ceilings` | not retired `homeFeel:Openness / Ceiling Height` |
 | Details | Fireplace | `features:Fireplace` | catalog | Buyer · Listing text | photo `fireplace` | — |
 | Details | Architectural character | `features:Architectural Character` | new | Buyer | photo `built-in-shelving` | not `features:Original Architectural Details`, not retired `homeFeel:Character / Charm` |
 | Outdoor | Fenced yard | `exterior:Fenced yard` | catalog | Buyer · Listing text | photo `fenced-yard` | not `exterior:Privacy Fencing` |
-| Outdoor | Patio / deck | `exterior:Patio / deck` | catalog | Buyer · Listing text | photo `deck-patio` | — |
+| Outdoor | Patio/Deck | `exterior:Patio / deck` | catalog | Buyer · Listing text | photo `deck-patio` | — |
 | Outdoor | Pool | `exterior:Pool` | catalog | Buyer · Listing text | photo `pool` | — |
 | Outdoor | Front porch | `exterior:Front porch` | catalog | Buyer | photo `front-porch` | — |
 | Outdoor | Attached garage | `exterior:Garage` + qualifier `attached` | catalog | Buyer · Home Fact | photo `garage-attached` | alternative Detached garage; not `exterior:Attached garage` |
 | Outdoor | Detached garage | `exterior:Garage` + qualifier `detached` | catalog | Buyer · Home Fact | photo `garage-detached` | alternative Attached garage; not `exterior:Detached garage` |
-| Kept, not standard | Countertop seating | `features:Countertop Seating` | existing_custom | Buyer | photo `countertop-seating` | overlaps Island / peninsula |
+| Location & Neighborhood | Cul-de-sac | `location:Cul-de-Sac` | catalog | Buyer | photo `cul-de-sac` | — |
+| Location & Neighborhood | Walkable neighborhood | `location:Walkable Neighborhood` | catalog | Buyer | illustration `walkable-neighborhood` (photo needed) | never inferred from an address |
+| Location & Neighborhood | Low-traffic street | `location:Low-Traffic Street` | catalog | Buyer | photo `low-traffic-street` | — |
+| Location & Neighborhood | No HOA | `location:No HOA` | catalog | Buyer · Home Fact | illustration `no-hoa` (photo needed) | missing HOA information stays Unknown |
+| Location & Neighborhood | Public transportation access | `location:Public Transportation Access` | new | Buyer | illustration `public-transportation` (photo needed) | not the unscored amenity `public_transit` |
+| Location & Neighborhood | Privacy | `location:Privacy` | new | Buyer | illustration `privacy` (photo needed) | not retired `homeFeel:Privacy`, not `exterior:Privacy`, not `exterior:Privacy Fencing` |
+| Kept, not standard | Countertop seating | `features:Countertop Seating` | existing_custom | Buyer | photo `countertop-seating` | overlaps Island/Peninsula |
 | Kept, not standard | Windows overlooking the yard | `features:Windows Overlooking the Yard` | new | Buyer | none (icon AppWindow) | overlaps Large windows |
 | Kept, not standard | Playroom | `features:Playroom` | new | Buyer | none (icon Sofa) | — |
 | Kept, not standard | Mudroom | `features:Mudroom` | active_unoffered | Buyer · Listing text | none (icon Shirt) | **gated** until its Production scoring migration is verified |
@@ -77,15 +83,15 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 
 **Totals:**
 
-- Status: 19 catalog, 2 active_unoffered, 2 existing_custom, 13 new.
-- Evidence: 4 presets can be answered by a Home Fact today (Finished basement, Walkout basement, Attached garage, Detached garage). 12 can get a listing-text suggestion. Every preset can be answered by the buyer.
-- Images: 24 have photographs, 4 (all standard) show an FLH illustration until theirs is delivered, and 8 no longer appear as cards.
+- Status: 23 catalog, 2 active_unoffered, 2 existing_custom, 15 new.
+- Evidence: 5 presets can be answered by a Home Fact today (Finished basement, Walkout basement, Attached garage, Detached garage, No HOA). 12 can get a listing-text suggestion. Every preset can be answered by the buyer.
+- Images: 26 have photographs, 8 (all standard) show an FLH illustration until theirs is delivered, and 8 no longer appear as cards.
 
 ## 3. Follow-up work this catalog documents (none is built here)
 
-### 3.1 New canonical identities (13)
+### 3.1 New canonical identities (15)
 
-`features:Windows Overlooking the Yard`, `features:Playroom`, `features:Walk-in Closets`, `features:Laundry Room`, `features:Full Basement`, `features:Single-Floor Living`, `features:ADA Accessibility`, `exterior:Open Lawn`, `location:Waterfront`, `features:Architectural Character`, `features:Original Architectural Details`, `features:Hardwood Flooring`, `features:Exposed Brick or Beams`.
+`features:Windows Overlooking the Yard`, `features:Playroom`, `features:Walk-in Closets`, `features:Laundry Room`, `features:Full Basement`, `features:Single-Floor Living`, `features:ADA Accessibility`, `exterior:Open Lawn`, `location:Waterfront`, `features:Architectural Character`, `features:Original Architectural Details`, `features:Hardwood Flooring`, `features:Exposed Brick or Beams`, `location:Public Transportation Access`, `location:Privacy`.
 
 - Each is a plain Yes / No priority, so both scorers already count it once selected. No Match change is needed to score them.
 - Adding them to the offered catalog (`getItemlistCategories`) and to My Search's choices is a later, flag-gated change.

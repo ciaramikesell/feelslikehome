@@ -26,7 +26,7 @@ import { criterionDisplayLabel } from '@/lib/constants';
 import {
   DISCOVERY_COMPLETION, LEVEL_LABELS, conflictValueText, destinationSummary, neighborhoodSettingLabels, priorityText,
 } from '@/lib/homeDiscoveryFlow';
-import { draftErrorMessage } from '@/components/discovery/FeatureGallery';
+import { draftErrorMessage, featurePicture } from '@/components/discovery/FeatureGallery';
 
 const BUCKETS = ['must', 'important', 'nice'];
 
@@ -49,7 +49,7 @@ export default function FinalReviewScreen({ draft, confirmed, privateContext, ap
     key,
     title: LEVEL_LABELS[key],
     items: entries.filter((entry) => entry.level === key)
-      .map((entry) => ({ key: entry.id, displayLabel: priorityText(entry, { lotUnit }), source: entry.kind === 'custom' ? 'custom' : 'catalog' })),
+      .map((entry) => ({ key: entry.id, displayLabel: priorityText(entry, { lotUnit }), picture: featurePicture(entry.presetIds), source: entry.kind === 'custom' ? 'custom' : 'catalog' })),
   }));
   const total = view.reduce((sum, bucket) => sum + bucket.items.length, 0);
 
@@ -103,8 +103,8 @@ export default function FinalReviewScreen({ draft, confirmed, privateContext, ap
         {total === 0 && <p className="nd-review-empty">You haven’t chosen anything yet. That’s fine: you can add preferences to your Home Profile anytime.</p>}
       </HomeCollection>
       <p className="nd-review-edit">
-        <button type="button" className="nd-edit" onClick={() => onEdit('basics')}>Edit the basics</button>
-        <button type="button" className="nd-edit" onClick={() => onEdit('features')}>Edit your features</button>
+        <button type="button" className="nd-edit" onClick={() => onEdit('basics')}>Edit The Basics</button>
+        <button type="button" className="nd-edit" onClick={() => onEdit('features')}>Edit What Matters</button>
       </p>
 
       {(location.destinations.length > 0 || kept.length > 0 || uncounted.length > 0) && (
@@ -129,7 +129,7 @@ export default function FinalReviewScreen({ draft, confirmed, privateContext, ap
       )}
 
       <p className="nd-notice nd-review-unknown" data-tone="warm">
-        Choosing something doesn’t mean a home has it. If we don’t know, we’ll say so, and it never counts against the home.
+        If we don’t know whether a home has something, we’ll say so. Unknown never counts against it.
       </p>
     </>
   );

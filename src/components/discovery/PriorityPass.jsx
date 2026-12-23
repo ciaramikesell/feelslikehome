@@ -2,7 +2,8 @@
 
 // Step 3's two passes over one list, everything the buyer chose so far:
 //   dealbreakers  "Which of these are dealbreakers?"      → Must Have
-//   bonuses       "Which of these would be nice bonuses?" → Nice to Have
+//   bonuses       "Which of the remaining features would simply be nice to
+//                 have?"                                 → Nice to Have
 // Neither has to be answered: what is left unmarked is Important, and a level
 // the buyer confirmed before shows as already marked and stays as it is until
 // they change it. The second pass shows only what isn't a dealbreaker.
@@ -10,18 +11,18 @@
 import { useMemo } from 'react';
 import { discoveryPrioritiesView, setDiscoveryPriority, unmarkDiscoveryPriority } from '@/lib/homeDiscoveryDraft';
 import { priorityText } from '@/lib/homeDiscoveryFlow';
-import { homeDiscoveryPreset, isGalleryPreset } from '@/lib/homeDiscoveryCatalog';
-import { presetPicture } from '@/components/discovery/FeatureGallery';
+import { featurePicture } from '@/components/discovery/FeatureGallery';
 
 const GROUPS = [
   { kind: 'essential', title: 'The basics' },
-  { kind: 'feature', title: 'Your features' },
+  { kind: 'feature', title: 'Home features' },
+  { kind: 'location', title: 'Location & Neighborhood' },
   { kind: 'custom', title: 'Added by you' },
 ];
 export const PASS_MARK = { dealbreakers: 'must', bonuses: 'nice' };
 
 function PriorityOption({ entry, text, checked, onChange }) {
-  const picture = presetPicture(homeDiscoveryPreset((entry.presetIds || []).find(isGalleryPreset)));
+  const picture = featurePicture(entry.presetIds);
   return (
     <label className="nd-pick" data-checked={checked ? 'true' : undefined}>
       <input type="checkbox" className="nd-pick-input" name="priority" value={entry.id} checked={checked} onChange={(event) => onChange(event.target.checked)} />
@@ -40,7 +41,6 @@ export default function PriorityPass({ part, draft, confirmed, apply, onEdit }) 
   const all = useMemo(() => discoveryPrioritiesView(draft, confirmed), [draft, confirmed]);
   const entries = part === 'bonuses' ? all.filter((entry) => entry.level !== 'must') : all;
   const lotUnit = draft.answers.lotSizeUnit || null;
-  const marked = entries.filter((entry) => entry.level === mark).length;
 
   if (!entries.length) {
     return all.length
@@ -74,11 +74,6 @@ export default function PriorityPass({ part, draft, confirmed, apply, onEdit }) 
           </fieldset>
         );
       })}
-      <p className="nd-pick-count" aria-live="polite">
-        {part === 'dealbreakers'
-          ? `${marked === 1 ? '1 dealbreaker' : `${marked} dealbreakers`}`
-          : `${marked === 1 ? '1 nice bonus' : `${marked} nice bonuses`} · ${entries.length - marked} Important`}
-      </p>
     </>
   );
 }

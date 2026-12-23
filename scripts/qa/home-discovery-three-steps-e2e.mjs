@@ -66,6 +66,7 @@ await check('Step 1: numbers and a private place are saved to the private draft;
   await go(page, /Discover my preferences/, /step=1/);
   await page.getByLabel('Maximum budget').fill('650000');
   await page.getByLabel('Minimum bathrooms').fill('2.5');
+  await page.locator('.nd-disclosure-toggle', { hasText: 'Places that matter to you' }).click();
   await page.getByRole('button', { name: /Work/ }).click();
   await page.getByLabel('Address').fill(ADDRESS);
   await go(page, /^Continue/, /step=2/);
@@ -75,11 +76,13 @@ await check('Step 1: numbers and a private place are saved to the private draft;
 await check('Step 2: selections survive a reload; still nothing confirmed', async () => {
   await box(page, 'Laundry room').check();
   await box(page, 'High ceilings').check();
+  for (const label of ['No HOA', 'Public transportation access', 'Privacy']) await box(page, label).check();
   await page.getByText('Saved to your private draft').waitFor();
-  await waitFor(() => /High Ceilings/.test(JSON.stringify(draft(owner))), 'selection stored');
+  await waitFor(() => /High Ceilings/.test(JSON.stringify(draft(owner))) && /location:Privacy/.test(JSON.stringify(draft(owner))), 'selection stored');
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(await box(page, 'Laundry room').isChecked(), true);
   assert.equal(await box(page, 'High ceilings').isChecked(), true);
+  assert.equal(await box(page, 'Public transportation access').isChecked(), true);
   assert.deepEqual(confirmedDoc(owner), ownerBefore, 'Match still reads the confirmed document');
 });
 await check('Step 3: a dealbreaker, a bonus, Back, then confirm', async () => {
@@ -87,6 +90,7 @@ await check('Step 3: a dealbreaker, a bonus, Back, then confirm', async () => {
   await box(page, 'Laundry room').check();
   await go(page, /^Continue/, /part=bonuses/);
   await box(page, 'High ceilings').check();
+  await box(page, 'Privacy').check();
   await go(page, /^Back/, /step=3(?!.*bonuses)/);
   assert.equal(await box(page, 'Laundry room').isChecked(), true);
   await go(page, /^Continue/, /part=bonuses/);
@@ -97,6 +101,7 @@ await check('Step 3: a dealbreaker, a bonus, Back, then confirm', async () => {
   const after = confirmedDoc(owner);
   assert.equal(after.features.tiers['Laundry Room'], 'must');
   assert.equal(after.features.tiers['High Ceilings'], 'nice');
+  assert.deepEqual(['No HOA', 'Public Transportation Access', 'Privacy'].map((label) => after.location.tiers[label]), ['important', 'important', 'nice'], 'location features, ranked and stored');
   assert.equal(after.budget.value, '650000');
   assert.equal(after.bathsMin.value, '2.5');
   // Everything confirmed before keeps its level.

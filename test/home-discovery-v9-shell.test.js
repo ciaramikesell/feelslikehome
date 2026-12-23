@@ -50,11 +50,11 @@ test('navigation: the introduction, then three steps carried in the URL', () => 
 test('progress: approved labels, "Step N of 3", and done / current / upcoming segments', () => {
   assert.equal(discoveryProgress(WELCOME), null, 'the introduction is outside the numbered progress');
   const one = discoveryProgress('basics');
-  assert.deepEqual([one.caption, one.label], ['Step 1 of 3', 'The basics']);
+  assert.deepEqual([one.caption, one.label], ['Step 1 of 3', 'The Basics']);
   assert.deepEqual(one.segments.map((s) => s.state), ['current', 'upcoming', 'upcoming']);
   for (const key of ['dealbreakers', 'bonuses', 'review']) {
     const three = discoveryProgress(key, [1, 2, 3]);
-    assert.deepEqual([three.caption, three.label], ['Step 3 of 3', 'What matters most?']);
+    assert.deepEqual([three.caption, three.label], ['Step 3 of 3', 'Rank Priorities']);
     assert.deepEqual(three.segments.map((s) => s.state), ['done', 'done', 'current']);
   }
   // A step visited earlier (then left by Back) still shows as done.
@@ -174,8 +174,8 @@ test('navigation: a step change waits for a successful save, and stays put when 
   assert.ok(goTo.indexOf('if (!saved)') < goTo.indexOf('router.push'), 'the save result is checked before moving');
   // Back, Skip and Continue all go through goTo.
   assert.match(source, /onBack=\{\(\) => goTo\(previousDiscoveryScreen\(screen\)\)\}/);
-  assert.match(source, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/);
-  assert.match(source, /onContinue=\{ready \? \(isReview \? reveal : \(\) => goTo\(next\)\) : null\}/);
+  assert.match(source, /onSkip=\{screen === 'dealbreakers' \|\| screen === 'bonuses' \? \(\) => goTo\(next\) : null\}/);
+  assert.match(source, /onContinue=\{leavingForRentals \? continueRenting : ready \? \(isReview \? reveal : \(\) => goTo\(next\)\) : null\}/);
   assert.equal((source.match(/router\.push\(/g) || []).length, 5, 'only goTo, the Welcome choices (made before any draft change) and leaving after confirmation navigate');
   // Confirming saves first too, inside the shared confirmation flow, and the
   // confirmed screen opens only on a confirmed outcome.

@@ -58,7 +58,9 @@ Breakpoints: phone < 600px, tablet 600–959px, desktop ≥ 960px. Fields are tw
 | `ToggleChip` | A compact, wrapping chip (a checkbox): visible pill 32px, target 44px; the approved short wording below 600px, and the full wording kept as its accessible name. |
 | `AddInline` | "+ Add something that's missing": a text button that opens one field with Add and Cancel; Escape closes it and returns focus; errors keep it open. |
 | `ConflictChoice`, `ConfirmedScreen` (in `FinalReviewScreen.jsx`) | The approved "Choose which change to keep" card (nothing preselected), and the post-confirmation screen. |
-| `NavFooter`, `SaveStatus` | Back · Skip for now · Continue; the private-draft note; a polite live save status with Try again. |
+| `StepShell` | The onboarding shell. From 960px: a rail that stays in place, with the FLH logo and the three named steps (current, completed, upcoming; a step already reached is a button). Below that: the masthead and compact progress. |
+| `Disclosure` | A section of Step 1 that opens where it is and says what it holds while closed. |
+| `NavFooter`, `SaveStatus` | Back · Skip (Step 3's two questions only) · Continue; a live count, staying in reach under long lists; a polite live save status with Try again. |
 | `.nd-save-blocked` (in `HomeDiscovery`) | The alert shown when a step change was held because the draft could not be saved: the buyer stays on the step, with Try again (save, then continue in the chosen direction). |
 | `Notice`, `LoadingFields` | Error / info / warm notices; skeleton while the draft opens. |
 
@@ -69,9 +71,9 @@ Every photograph is inspiration, never evidence: no image implies that a home ha
 | Use | Asset | Status |
 |---|---|---|
 | Welcome | `public/images/Warm Cottage.png` (existing FLH welcome photograph, also on the public landing and native welcome) | **Temporary, approved by the founder as the temporary Welcome image** (PR #215 review). The approved design shows a brick house in an arch; that photograph has not been delivered as a file, and this PR does not wait for it. No screenshot-extracted or unlicensed photograph is used. Served through `next/image`, so phones download a small rendition of the 3 MB PNG. |
-| Home Profile hero | `public/images/Warm Cottage.png` (the same existing licensed photograph) | **Temporary (Work package C).** The Figma hero (a living room) has not been delivered as a file; nothing was extracted. Captioned “A little inspiration for your search. This home is not a listing.” A delivered licensed photograph, or one per theme, is a prelaunch requirement. |
+| Home Profile hero | `public/images/Warm Cottage.png` (the same existing licensed photograph) | **Temporary (Work package C).** The Figma hero (a living room) has not been delivered as a file; nothing was extracted. Captioned “For inspiration, not a listing”. A delivered licensed photograph, or one per theme, is a prelaunch requirement. |
 | Neighborhood settings (6) | Line icons on oat tiles | **Temporary fallback, approved (PR #216 review); licensed photography is a prelaunch requirement.** Not delivered as files; the Figma photographs are screenshot exports. A delivered photo replaces an icon without code changes beyond the catalog entry. |
-| 24 standard features | 20 founder photographs in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 4 FLH illustrations in `public/images/discovery` | **Four photographs needed:** walk-in closet, full basement, single-floor living, accessibility features. See `catalog.md` §3.5. |
+| 30 standard features | 22 founder photographs in `public/images/onboarding` (`ONBOARDING_PHOTOS`); 8 FLH illustrations in `public/images/discovery`, marked unapproved in the catalog and in each file | **Eight photographs needed.** See `three-step-onboarding.md` §3. |
 
 **Prelaunch requirement (founder decision, PR #216 review):** licensed photography replaces every icon placeholder before V9 is activated. The 12 presets still needing photography: Windows overlooking the yard, Playroom, Mudroom (gated), Walk-in closet, Full basement, Single-floor living, ADA accessibility, A spacious open lawn, A waterfront setting, Original architectural details, Hardwood floors, Exposed brick or beams.
 

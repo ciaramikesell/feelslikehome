@@ -85,7 +85,7 @@ dbTest('a new buyer’s draft is created, persists every change, and resumes on 
   const laptop = await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
   assert.equal(laptop.revision, 7);
   assert.equal(laptop.draft.progress.step, 2);
-  assert.deepEqual(labels(laptop.draft), { fresh_picks: ['Home office', 'Sunroom'], must: ['Island / peninsula'], important: [], nice: [] });
+  assert.deepEqual(labels(laptop.draft), { fresh_picks: ['Home office', 'Sunroom'], must: ['Island/Peninsula'], important: [], nice: [] });
   assert.deepEqual(discoveryGalleryView(laptop.draft).groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.id).sort(),
     ['kitchen.peninsula-island', 'lifestyle.home-office']);
   assert.deepEqual(laptop.draft.essentials.budget, { value: '650000', firm: true });

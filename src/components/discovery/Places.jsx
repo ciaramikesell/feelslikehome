@@ -54,7 +54,9 @@ function PlaceForm({ fields, errors, onField, onSubmit, onCancel, saveLabel, aut
 // `ref.commit()` is called before the screen is left: a completed place still
 // in the form is kept, an untouched form is simply closed, and a half-filled
 // one returns false with what is missing shown, so nothing typed is lost.
-export default function Places({ destinations, onChange, ref }) {
+// `onAttention` is called when that happens, so a folded section can open;
+// `heading={false}` when the section around it already names it.
+export default function Places({ destinations, onChange, ref, onAttention = null, heading = true }) {
   // null, or { index: 'new' | row, shortcut, fields, errors }
   const [form, setForm] = useState(null);
   const [message, setMessage] = useState('');
@@ -93,6 +95,7 @@ export default function Places({ destinations, onChange, ref }) {
       const untouched = form.index === 'new' && !form.fields.address.trim() && !form.fields.maxDriveMinutes && fold(form.fields.label) === fold(name);
       if (untouched) { setForm(null); return true; }
       if (save(false)) return true;
+      onAttention?.();
       requestAnimationFrame(() => {
         const bad = wrapRef.current?.querySelector('[aria-invalid="true"], [data-invalid="true"] select');
         bad?.focus();
@@ -100,7 +103,7 @@ export default function Places({ destinations, onChange, ref }) {
       });
       return false;
     },
-  }), [form, save]);
+  }), [form, save, onAttention]);
 
   // A shortcut opens the form with its name filled in. While a form is already
   // open it only changes the name, and never one the buyer typed themselves.
@@ -129,8 +132,8 @@ export default function Places({ destinations, onChange, ref }) {
   };
 
   return (
-    <section ref={wrapRef} className="nd-section nd-places" aria-labelledby="places-heading">
-      <h2 id="places-heading" className="nd-heading">Places that matter to you.</h2>
+    <section ref={wrapRef} className={heading ? 'nd-section nd-places' : 'nd-places'} aria-label="Places that matter to you">
+      {heading && <h2 className="nd-heading">Places that matter to you</h2>}
       <p className="nd-places-lead">Is there somewhere you’d love to stay close to?</p>
       {destinations.length > 0 && (
         <ul className="nd-destinations">
