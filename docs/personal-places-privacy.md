@@ -26,8 +26,8 @@ A connected Realtor still reads current buyers' priorities, through
 Each step needs founder approval. Do not start one until the step before it has
 the result shown.
 
-1. **Remove the Preview guard.** Take `vercel.json` out of the branch (see
-   "Preview guard"), and confirm the pull request no longer lists it.
+1. **Confirm the pull request** is at its reviewed commit and up to date with
+   `main`.
 2. **Check Production.** Run `supabase/personal-places-privacy-check.sql` in the
    SQL Editor. It is one read-only SELECT that returns counts, never personal
    data. The first row must say `READY TO APPLY`.
@@ -60,13 +60,14 @@ release rather than passing it.
 Applying step 5 before step 3 leaks nothing, but a Realtor would see empty
 buyer priorities until the code is deployed.
 
-### Preview guard
+### Preview builds
 
-Preview deployments use the Production database, so `vercel.json` on this branch
-turns off automatic deployments for this branch alone. It must not reach `main`.
-Vercel reads the file from the pushed commit, so removing it would itself start
-a Preview. First set the project's Ignored Build Step to skip everything except
-Production, or point Preview at its own database; then remove the file.
+Preview deployments use the Production database. The Vercel project's Ignored
+Build Step skips non-Production builds of this pull request's branch and of
+`claude/home-discovery-vnext-docs`; every other branch, and Production, builds as
+before. Before this change it was the default (no custom command). Set it back to
+the default once both pull requests are closed, or when Preview has its own
+database.
 
 ## Rollback
 
