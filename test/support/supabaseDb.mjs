@@ -61,6 +61,7 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   // The single-statement 2026-12-14 form reaches the same definitions.
   { file: 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql' },
   { file: 'supabase/migrations/2026-12-24-personal-places-privacy.sql' },
+  { file: 'supabase/migrations/2026-12-27-home-discovery-draft-version-guard.sql' },
 ];
 
 const SUPABASE_SHIM = `

@@ -6,7 +6,7 @@ import {
   addCustomFeature, createHomeDiscoveryDraft, moveCollectionItem, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, relaxFirmRequirement,
   resolveConfirmationConflict, selectPreset, setSearchEssential,
 } from '@/lib/homeDiscoveryDraft';
-import { CONFLICTS_UNRESOLVED, DRAFT_CONFLICT, HomeDiscoveryConflictError } from '@/lib/supabase/homeDiscoveryDrafts';
+import { CONFLICTS_UNRESOLVED, DRAFT_CONFLICT, HomeDiscoveryConflictError, HomeDiscoveryNewerDraftError } from '@/lib/supabase/homeDiscoveryDrafts';
 import { addCriterion } from '@/lib/searchProfile';
 import { defaultPriorities } from '@/lib/constants';
 
@@ -87,7 +87,7 @@ function fixture(state) {
     return { confirmed, draft: normalizeHomeDiscoveryDraft(draft), role: 'owner', initialChoice: 'home_buy', onboardingComplete: true };
   }
   if (state === 'cobuyer') return { confirmed: null, draft: createHomeDiscoveryDraft(null), role: 'co_buyer', invitedBy: 'Jordan', onboardingComplete: false };
-  return { confirmed: null, draft: createHomeDiscoveryDraft(null), role: 'owner', onboardingComplete: false, fail: state === 'error', saveFails: state === 'savefail' };
+  return { confirmed: null, draft: createHomeDiscoveryDraft(null), role: 'owner', onboardingComplete: false, fail: state === 'error', saveFails: state === 'savefail', newer: state === 'newer' };
 }
 
 const savesFail = () => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-nd-preview-save-fails');
@@ -96,6 +96,8 @@ const confirmFails = () => typeof document !== 'undefined' && document.documentE
 // <html data-nd-preview-confirm-response-lost> lets confirmation succeed but
 // loses its response (the write happens, the browser sees an error);
 // <html data-nd-preview-status-fails> makes the read-only status check fail.
+// <html data-nd-preview-newer> (or ?state=newer from the start): a later app
+// version has saved the draft.
 const flag = (name) => typeof document !== 'undefined' && document.documentElement.hasAttribute(name);
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -112,6 +114,7 @@ export default function DiscoveryPreview({ state = 'new' }) {
     let confirmed = data.confirmed;
     let privateContext = null;
     let confirmation = null;
+    const refuseNewer = () => { if (data.newer || flag('data-nd-preview-newer')) throw new HomeDiscoveryNewerDraftError(); };
     const record = () => {
       // Lets the browser tests see what confirmation wrote, and how often.
       document.documentElement.dataset.ndPreviewConfirmations = String((Number(document.documentElement.dataset.ndPreviewConfirmations) || 0) + 1);
@@ -121,10 +124,12 @@ export default function DiscoveryPreview({ state = 'new' }) {
       async open() {
         await wait(120);
         if (data.fail) throw new Error('preview: open failed');
+        refuseNewer();
         return { draft: stored, revision, confirmed, privateContext };
       },
       async update(operation) {
         await wait(80);
+        refuseNewer();
         if (savesFail()) throw new Error('preview: save failed');
         if (status !== 'in_progress') throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'preview: draft closed');
         stored = normalizeHomeDiscoveryDraft(operation(stored));
@@ -133,6 +138,7 @@ export default function DiscoveryPreview({ state = 'new' }) {
       },
       async review() {
         await wait(100);
+        refuseNewer();
         if (status !== 'in_progress') throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'preview: draft closed');
         const { changes, conflicts } = planHomeDiscoveryConfirmation(stored, confirmed);
         return { reviewedRevision: revision, changes, conflicts, confirmed };

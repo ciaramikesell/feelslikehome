@@ -184,7 +184,7 @@ test('navigation: a step change waits for a successful save, and stays put when 
   assert.match(source, /onBack=\{\(\) => goTo\(previousDiscoveryStep\(step\)\)\}/);
   assert.match(source, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/);
   assert.match(source, /onContinue=\{ready \? \(isReview \? reveal : next \? \(\) => goTo\(next\) : null\) : null\}/);
-  assert.equal((source.match(/router\.push\(/g) || []).length, 5, 'only goTo, the Welcome choices (made before any draft change) and leaving after confirmation navigate');
+  assert.equal((source.match(/router\.push\(/g) || []).length, 6, 'only goTo, the Welcome choices (made before any draft change), leaving after confirmation and leaving a draft a newer version holds navigate');
   // Confirming saves first too, inside the shared confirmation flow, and the
   // confirmed screen opens only on a confirmed outcome.
   const flow = read('src/lib/homeDiscoveryConfirmation.js');

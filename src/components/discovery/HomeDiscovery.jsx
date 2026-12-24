@@ -21,7 +21,7 @@ import {
   DISCOVERY_COMPLETION, DISCOVERY_CONFIRMED_PARAM, DISCOVERY_HANDOFF_PATH, WELCOME, collectionSummary, discoveryHref, discoveryProgress, isDiscoveryStep, nextDiscoveryStep,
   parseDiscoveryStep, previousDiscoveryStep,
 } from '@/lib/homeDiscoveryFlow';
-import { CONFIRMATION_OUTCOMES, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
+import { CONFIRMATION_OUTCOMES, NEWER_DRAFT, runDiscoveryConfirmation } from '@/lib/homeDiscoveryConfirmation';
 
 const PRIVATE_NOTE = 'Private draft · Active Match results stay unchanged until confirmation.';
 const LEVEL_TITLES = { must: 'Must Have', important: 'Important', nice: 'Nice to Have' };
@@ -49,6 +49,24 @@ function SaveBlocked({ direction, busy, onRetry }) {
       </p>
       <NdButton variant="secondary" onClick={onRetry} busy={busy}>Try again</NdButton>
     </div>
+  );
+}
+
+// A later version of the app holds this draft (an old tab, say). Nothing here
+// may open or change it.
+function NewerVersion({ lostChange, titleRef, onLeave }) {
+  return (
+    <QuestionShell title="Refresh to keep going." lead="Your Home Discovery was saved by a newer version of Feels Like Home, so this page can’t open it." titleRef={titleRef}>
+      <Notice tone="info" role="alert">
+        Your saved answers are safe, and Match still uses your confirmed preferences.
+        {lostChange && ' Anything you just changed on this page wasn’t saved.'}
+      </Notice>
+      <p>If you still see this after refreshing, try again later.</p>
+      <p>
+        <NdButton onClick={() => window.location.reload()}>Refresh</NdButton>{' '}
+        <NdButton variant="secondary" onClick={onLeave}>Go to your homes</NdButton>
+      </p>
+    </QuestionShell>
   );
 }
 
@@ -215,6 +233,9 @@ export default function HomeDiscovery({
           await reload().catch(() => {});
           setReview({ phase: 'error', conflicts: [], index: 0, message: 'Your draft changed on another device or tab, so we’ve loaded the latest version. Check it, then reveal your Home Profile again.' });
           break;
+        case CONFIRMATION_OUTCOMES.NEWER_VERSION:
+          discovery.noteNewer({ code: NEWER_DRAFT });
+          break;
         case CONFIRMATION_OUTCOMES.FAILED:
           setReview({ phase: 'error', conflicts: [], index: 0, message: 'We couldn’t confirm your choices. Nothing has changed: Match still uses your previous preferences. Check your connection and try again.' });
           break;
@@ -239,7 +260,8 @@ export default function HomeDiscovery({
       adopt(saved.draft, reviewed.confirmed);
       if (reviewed.conflicts.length) setReview({ phase: 'conflicts', conflicts: reviewed.conflicts, index: 0, message: null });
       else setReview({ phase: 'idle', conflicts: [], index: 0, message: 'Your choice is saved. Reveal your Home Profile when you’re ready.' });
-    } catch {
+    } catch (error) {
+      if (discovery.noteNewer(error)) return;
       setReview((current) => ({ ...current, message: 'We couldn’t save your choice. Check your connection and try again.' }));
     } finally {
       setBusy(null);
@@ -325,6 +347,17 @@ export default function HomeDiscovery({
             onRetryOnboarding={finishOnboarding}
             onContinue={leave}
           />
+        </main>
+      </NdRoot>
+    );
+  }
+
+  if (discovery.newer) {
+    return (
+      <NdRoot>
+        <Masthead />
+        <main className="nd-main">
+          <NewerVersion lostChange={discovery.newer.lostChange} titleRef={titleRef} onLeave={() => (services.leave ? services.leave('/homes') : router.push('/homes'))} />
         </main>
       </NdRoot>
     );

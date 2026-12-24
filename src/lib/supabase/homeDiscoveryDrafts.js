@@ -23,7 +23,7 @@
 // with resolveOnboardingSearch (collaboration.js), exactly as for onboarding.
 
 import {
-  createHomeDiscoveryDraft, isProfileEditDraft, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, rebaseHomeDiscoveryDraft,
+  createHomeDiscoveryDraft, isNewerHomeDiscoveryDraft, isProfileEditDraft, normalizeHomeDiscoveryDraft, planHomeDiscoveryConfirmation, rebaseHomeDiscoveryDraft,
   resolveConfirmationConflict,
 } from '@/lib/homeDiscoveryDraft';
 
@@ -47,6 +47,20 @@ export class HomeDiscoveryConflictError extends Error {
   }
 }
 
+// The stored draft was saved by a later app version: this one must not change,
+// confirm or replace it while it is in progress. Never retried; the buyer
+// refreshes to get the latest version.
+export const NEWER_DRAFT = 'home_discovery_draft_newer_version';
+export class HomeDiscoveryNewerDraftError extends Error {
+  constructor() {
+    super('This Home Discovery was saved by a newer version of the app');
+    this.name = 'HomeDiscoveryNewerDraftError';
+    this.code = NEWER_DRAFT;
+  }
+}
+const isNewerDraftRefusal = (error) => error?.code === 'PT409' && String(error.message || '').includes(NEWER_DRAFT);
+const refuseNewer = (row) => { if (row?.status === 'in_progress' && row.newerVersion) throw new HomeDiscoveryNewerDraftError(); };
+
 // The two RPCs' own conflicts, and nothing else: SQLSTATE PT409 (HTTP 409)
 // since 2026-12-13-home-discovery-drafts-conflict-errcode.sql, 40001 before
 // it (PostgREST retried that without limit), so the app works on either
@@ -57,13 +71,17 @@ export const conflictReason = (error) => (CONFLICT_SQLSTATES.has(error?.code)
   ? [DRAFT_CONFLICT, PRIORITIES_CHANGED].find((reason) => String(error.message || '').includes(reason)) || null
   : null);
 
+// `newerVersion`: saved by a later app version. Its draft is null, never a
+// partial copy that could be saved back.
 function rowToDraft(row) {
   if (!row) return null;
+  const newerVersion = isNewerHomeDiscoveryDraft(row.draft);
   return {
     searchId: row.search_id,
     status: row.status,
     revision: row.revision,
-    draft: normalizeHomeDiscoveryDraft(row.draft),
+    draft: newerVersion ? null : normalizeHomeDiscoveryDraft(row.draft),
+    ...(newerVersion ? { newerVersion } : {}),
     confirmedRevision: row.confirmed_revision ?? null,
     confirmationId: row.confirmation_id ?? null,
     confirmedAt: row.confirmed_at ?? null,
@@ -102,12 +120,14 @@ export async function loadPrivateDiscoveryContext(supabase, searchId, userId) {
 
 // Saves a draft if it is still at expectedRevision (0: there is no draft yet).
 export async function saveHomeDiscoveryDraft(supabase, searchId, draft, expectedRevision) {
+  if (isNewerHomeDiscoveryDraft(draft)) throw new HomeDiscoveryNewerDraftError();
   const { data, error } = await supabase.rpc('save_home_discovery_draft', {
     p_search_id: searchId,
     p_expected_revision: expectedRevision,
     p_draft: normalizeHomeDiscoveryDraft(draft),
   });
   if (error) {
+    if (isNewerDraftRefusal(error)) throw new HomeDiscoveryNewerDraftError();
     const reason = conflictReason(error);
     if (reason) throw new HomeDiscoveryConflictError(reason);
     throw error;
@@ -127,6 +147,7 @@ export async function openHomeDiscoveryDraft(supabase, searchId, userId, { attem
       loadHomeDiscoveryDraft(supabase, searchId, userId),
       loadConfirmedPriorities(supabase, searchId, userId),
     ]);
+    refuseNewer(existing);
     try {
       // A Home Profile edit's draft is not a Discovery: start a new round.
       if (existing?.status === 'in_progress' && !isProfileEditDraft(existing.draft)) {
@@ -151,6 +172,7 @@ export async function openHomeDiscoveryDraft(supabase, searchId, userId, { attem
 export async function updateHomeDiscoveryDraft(supabase, searchId, userId, operation, { attempts = 3 } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     const current = await loadHomeDiscoveryDraft(supabase, searchId, userId);
+    refuseNewer(current);
     if (!current || current.status !== 'in_progress' || isProfileEditDraft(current.draft)) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery in progress');
     const next = normalizeHomeDiscoveryDraft(operation(current.draft));
     if (JSON.stringify(next) === JSON.stringify(current.draft)) return current;
@@ -171,6 +193,7 @@ export async function reviewHomeDiscoveryConfirmation(supabase, searchId, userId
     loadHomeDiscoveryDraft(supabase, searchId, userId),
     loadConfirmedPriorities(supabase, searchId, userId),
   ]);
+  refuseNewer(current);
   if (!current || current.status !== 'in_progress') throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery in progress');
   const { changes, conflicts } = planHomeDiscoveryConfirmation(current.draft, confirmed);
   return { reviewedRevision: current.revision, changes, conflicts };
@@ -205,6 +228,7 @@ export async function confirmHomeDiscoveryDraft(supabase, searchId, userId, { re
       loadConfirmedPriorities(supabase, searchId, userId),
     ]);
     if (!current) throw new HomeDiscoveryConflictError(DRAFT_CONFLICT, 'There is no Discovery draft to confirm');
+    refuseNewer(current);
     const plan = current.status === 'confirmed'
       ? { priorities: confirmed || {}, privateContext: null, changes: [], conflicts: [] }
       : planHomeDiscoveryConfirmation(current.draft, confirmed);
@@ -221,6 +245,7 @@ export async function confirmHomeDiscoveryDraft(supabase, searchId, userId, { re
       const row = firstRow(data);
       return { outcome: row.outcome, revision: row.revision, confirmedAt: row.confirmed_at, changes: plan.changes };
     }
+    if (isNewerDraftRefusal(error)) throw new HomeDiscoveryNewerDraftError();
     const reason = conflictReason(error);
     if (reason === PRIORITIES_CHANGED && attempt < attempts) continue;
     if (reason) throw new HomeDiscoveryConflictError(reason);
@@ -249,6 +274,7 @@ export async function discardProfileEditDraft(supabase, searchId, userId, revisi
   const { data, error } = await supabase.from('home_discovery_drafts').delete()
     .eq('search_id', searchId).eq('user_id', userId).eq('revision', revision).eq('status', 'in_progress')
     .select('revision');
+  if (isNewerDraftRefusal(error)) return false; // a later version's draft, never this edit's
   if (error) throw error;
   return Array.isArray(data) && data.length > 0;
 }
@@ -256,5 +282,6 @@ export async function discardProfileEditDraft(supabase, searchId, userId, revisi
 // Abandons the participant's draft. Their confirmed preferences are untouched.
 export async function discardHomeDiscoveryDraft(supabase, searchId, userId) {
   const { error } = await supabase.from('home_discovery_drafts').delete().eq('search_id', searchId).eq('user_id', userId);
+  if (isNewerDraftRefusal(error)) throw new HomeDiscoveryNewerDraftError();
   if (error) throw error;
 }
