@@ -23,17 +23,50 @@ A connected Realtor still reads current buyers' priorities, through
 
 ## Release order
 
-1. Run `supabase/personal-places-privacy-check.sql` (read-only, counts only).
-   Continue only if every `required` row is true.
-2. Deploy the app code. It works against the old database, and it already stops
-   the app from sending places to anyone else.
-3. Apply `supabase/migrations/2026-12-24-personal-places-privacy.sql`. Until
-   then, a Realtor or co-buyer calling the database API directly can still read
-   places: the code alone does not close the gap.
-4. Run the check again. Every `required` and `state` row should be true.
+Each step needs founder approval. Do not start one until the step before it has
+the result shown.
 
-Applying step 3 before step 2 leaks nothing, but a Realtor would see empty
+1. **Remove the Preview guard.** Take `vercel.json` out of the branch (see
+   "Preview guard"), and confirm the pull request no longer lists it.
+2. **Check Production.** Run `supabase/personal-places-privacy-check.sql` in the
+   SQL Editor. It is one read-only SELECT that returns counts, never personal
+   data. The first row must say `READY TO APPLY`.
+3. **Release the code.** Merge the pull request. Wait until the Production
+   deployment is ready and its commit is the merge commit. This works against
+   the old database, and the app stops sending places to anyone else.
+4. **Smoke-test.** As a buyer: Map, My Search, a home, Compare. As a Realtor:
+   a client's priorities still show.
+5. **Apply the migration**,
+   `supabase/migrations/2026-12-24-personal-places-privacy.sql`, as one paste.
+   It commits completely or not at all. Until it is applied, a direct database
+   API call can still read places: the code alone does not close the gap.
+6. **Check again.** The first row must say `APPLIED AND VERIFIED`.
+7. Repeat step 4.
+
+### If the check says STOP
+
+Do not continue. Rows with `ok = false` say why. The check recognises exact
+policies, function bodies, security settings and grants; anything else stops the
+release rather than passing it.
+
+- `required`: Production differs from the repository. Reconcile it first
+  (docs/production-schema-drift-repair.md).
+- `review`, AMBIGUOUS OWNERSHIP above 0: a person must review those rows before
+  release. Never reassign, merge or share them automatically. Until resolved,
+  each place stays private to the person its row names.
+- `neither the expected state before ... nor after`: something is half-applied
+  or edited by hand.
+
+Applying step 5 before step 3 leaks nothing, but a Realtor would see empty
 buyer priorities until the code is deployed.
+
+### Preview guard
+
+Preview deployments use the Production database, so `vercel.json` on this branch
+turns off automatic deployments for this branch alone. It must not reach `main`.
+Vercel reads the file from the pushed commit, so removing it would itself start
+a Preview. First set the project's Ignored Build Step to skip everything except
+Production, or point Preview at its own database; then remove the file.
 
 ## Rollback
 
@@ -49,9 +82,8 @@ No structural ambiguity was found. `commute_destinations.user_id` is required.
 The September backfill gave copies in `searches.priorities` to the search owner,
 the only person who could write that column, and copies in a member's document to
 that member. The migration therefore reassigns nothing. The check reports counts
-to confirm this on real data, including an `AMBIGUOUS OWNERSHIP` row. If it is
-not 0, places are still private to the person each row names; review those rows
-before proposing any reassignment.
+to confirm this on real data, including an `AMBIGUOUS OWNERSHIP` row. Anything
+above 0 stops the release for review.
 
 A person who has left a search keeps their own places there, visible only to them.
 
@@ -60,3 +92,14 @@ A person who has left a search keeps their own places there, visible only to the
 Match and Compare are unchanged: neither ever used another person's places. The
 older Commute criterion still counts wherever it counted before. Retiring it is
 part of Home Discovery VNext.
+
+## How it is tested
+
+- `test/personal-places-privacy-db.test.js` (real Postgres): every table, and
+  every function in the API by exact signature, called as owner, co-buyer,
+  Realtor, former Realtor and outsider. A new function or signature fails the
+  test until it is added. There are no views. The check is run against 40 altered
+  databases and must stop on each.
+- `scripts/qa/personal-places-privacy-e2e.mjs`: signed-in browser run on local
+  data, on the migrated and the unmigrated database. It searches everything the
+  app sends the browser for another person's places.

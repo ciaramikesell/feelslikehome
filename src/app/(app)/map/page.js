@@ -27,8 +27,9 @@ export default async function MapPage() {
     })));
     // Only the signed-in person's own places are ever loaded here: a co-buyer's
     // are private to them. Pins stay the legacy Places (they carry stored
-    // coordinates). Confirmed Discovery destinations are never pinned or sent anywhere else: the map only needs
-    // to know that this buyer's Match has drive-time criteria it cannot show.
+    // coordinates). Confirmed Discovery destinations are never pinned or sent
+    // anywhere else: the map only needs to know that this buyer's Match has
+    // drive-time criteria it cannot show.
     const destinations = personalDestinations.filter((destination) => destination.kind === 'legacy');
     const hasDestinationCriteria = personalDestinations.some((destination) => destination.criterion === 'destination');
     const mappedDestinations = await Promise.all(destinations.map(async (destination) => ({

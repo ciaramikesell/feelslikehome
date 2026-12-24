@@ -331,6 +331,12 @@ export function createTestDatabase({ schemaSql = null, steps = POST_SNAPSHOT_MIG
       const { stdout } = must(psql(name, `select coalesce(json_agg(t), '[]'::json) from (${query}) t;`), query);
       return JSON.parse(stdout || '[]');
     },
+    // The same, after `change`, which is rolled back: what a query reports about
+    // an altered database.
+    adminAfter(change, query) {
+      const { stdout } = must(psql(name, `begin;\n${change}\nselect coalesce(json_agg(t), '[]'::json) from (${query}) t;\nrollback;`), change);
+      return JSON.parse(stdout || '[]');
+    },
     exec(statement) { must(psql(name, statement), statement); },
     // Runs a repository SQL file the way an operator pastes it into the
     // Supabase SQL Editor (function bodies validated, as Postgres does by

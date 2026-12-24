@@ -24,7 +24,7 @@ import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { register } from 'node:module';
-import { createTestDatabase } from '../../test/support/supabaseDb.mjs';
+import { createTestDatabase, POST_SNAPSHOT_MIGRATIONS } from '../../test/support/supabaseDb.mjs';
 
 register('../../test/support/aliasHooks.mjs', import.meta.url);
 
@@ -382,7 +382,10 @@ async function seed() {
   return { search, legacyHomeId: legacy.id, users: Object.fromEntries(Object.entries(users).map(([key, user]) => [key, { id: user.id, email: user.email, session: sessionFor(user) }])) };
 }
 
-db = createTestDatabase();
+// FLH_QA_WITHOUT=<text> leaves out the migrations whose file name contains it:
+// the state in which new code runs before its migration is applied.
+const without = process.env.FLH_QA_WITHOUT;
+db = createTestDatabase(without ? { steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => !step.file?.includes(without)) } : {});
 const seeded = await seed();
 process.on('SIGINT', () => { db.drop(); process.exit(0); });
 process.on('SIGTERM', () => { db.drop(); process.exit(0); });

@@ -52,3 +52,15 @@ test('the map and My Search have no input for anyone else\'s places', () => {
   const panel = source('src/components/MySearchPanel.jsx');
   assert.doesNotMatch(panel.slice(panel.indexOf('function CollaboratorSummary'), panel.indexOf('function HomeProfileEntry')), /commuteDestinations|places/i);
 });
+
+test('the release check names the exact function bodies in the repository', async () => {
+  const { functionCatalog } = await import('./support/functionCatalog.mjs');
+  const catalog = functionCatalog();
+  const check = source('supabase/personal-places-privacy-check.sql');
+  const latest = (name) => catalog.filter((row) => row.name === name).at(-1).md5;
+  const listed = [...check.matchAll(/^ {2}\('([a-z_]+)', '([0-9a-f]{32})'\)/gm)].map(([, name, md5]) => [name, md5]);
+  assert.equal(listed.length, 10);
+  for (const [name, md5] of listed) assert.equal(md5, latest(name), name);
+  const before = catalog.filter((row) => row.name === 'resolve_collaborator_search_context' && /2026-09-19/.test(row.file)).at(-1).md5;
+  for (const md5 of [before, latest('resolve_collaborator_search_context'), latest('resolve_realtor_buyer_priorities'), latest('priorities_without_personal_places')]) assert.ok(check.includes(`'${md5}'`), md5);
+});
