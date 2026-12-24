@@ -29,13 +29,14 @@ test('solo owner: Your People shows the solo state and both invitations, not a c
   assert.doesNotMatch(people, /solo && <InviteRealtor|isOwner && <InviteRealtor/);
 });
 
-test('owner + co-buyer with completed criteria: a real display name and compact tier/place counts, not an itemized list', async () => {
+test('owner + co-buyer with completed criteria: a real display name and compact tier counts, not an itemized list', async () => {
   const panel = await source('src/components/MySearchPanel.jsx');
   const people = await source('src/components/YourPeople.jsx');
   assert.match(people, /Choosing with you\. Their priorities and ratings are their own\./);
   assert.match(people, /\{collaboratorSummary\}/);
   assert.match(panel, /\{name\}&apos;s priorities/);
-  assert.match(panel, /\{name\}&apos;s places/);
+  // Places are private to whoever entered them, their number included.
+  assert.doesNotMatch(panel, /\{name\}&apos;s places/);
   assert.match(panel, /countOf\('must'\)/);
   assert.match(panel, /countOf\('important'\)/);
   assert.match(panel, /countOf\('nice'\)/);

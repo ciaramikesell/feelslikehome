@@ -23,13 +23,17 @@ import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON, POST_SNAPSHOT_MIG
 
 register('./support/aliasHooks.mjs', import.meta.url);
 const {
-  acceptInvitation, createInvitation, createRealtorSuggestion, dismissSuggestion, getHomesForUser, getRealtorRelationships,
+  acceptInvitation, createInvitation, getClientSearchPriorities, createRealtorSuggestion, dismissSuggestion, getHomesForUser, getRealtorRelationships,
   leaveSearch, promoteSuggestion, removeMember, saveHomePersonalAndShared,
   savePriorities, saveRealtorNote, suggestHomeTour,
 } = await import('../src/lib/supabase/collaboration.js');
 const { deleteHome } = await import('../src/lib/supabase/data.js');
 
 const MIGRATION = 'supabase/migrations/2026-10-12-realtor-access-and-home-ownership.sql';
+// Applied after MIGRATION and replaces two of its policies, so a database from
+// before MIGRATION does not have it either.
+const PLACES_PRIVACY = 'supabase/migrations/2026-12-24-personal-places-privacy.sql';
+const STEPS_BEFORE = POST_SNAPSHOT_MIGRATIONS.filter((step) => ![MIGRATION, PLACES_PRIVACY].includes(step.file));
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 const denied = (error) => /row-level security|permission denied|access denied|42501|no longer available/i.test(error?.message || String(error));
 
@@ -89,7 +93,7 @@ async function realtorContext(client, userId, searchId) {
   const membership = await client.from('search_members').select('search_id').eq('search_id', searchId).eq('user_id', userId).eq('role', 'realtor');
   if (!(membership.data || []).length) return null;
   const homes = await getHomesForUser(client, userId, searchId);
-  const priorities = (await client.from('search_member_priorities').select('user_id,priorities').eq('search_id', searchId)).data;
+  const priorities = await getClientSearchPriorities(client, [searchId]);
   const states = homes.length ? (await client.from('home_member_state').select('home_id,user_id,status,ratings,checks').in('home_id', homes.map((home) => home.id))).data : [];
   return { homes, priorities, states, suggestions: await getSuggestions(client, searchId) };
 }
@@ -485,7 +489,7 @@ dbTest('direct-write bypasses are refused for Realtors, removed Realtors and out
 
 dbTest('the migration secures Realtor-added homes and suggestions that already exist, without changing any row', async () => {
   // Build the pre-fix database, create data the old way, then apply the fix.
-  const legacy = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  const legacy = createTestDatabase({ steps: STEPS_BEFORE });
   try {
     const p = await household(legacy);
     const accepted = await acceptedSuggestion(legacy, p, '100 Legacy Rd');
@@ -565,7 +569,7 @@ dbTest('the migration secures Realtor-added homes and suggestions that already e
 });
 
 dbTest('the migration refuses to apply over a leftover policy that would keep the old access', () => {
-  const drifted = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  const drifted = createTestDatabase({ steps: STEPS_BEFORE });
   try {
     drifted.exec(`create policy "hms_select_members" on public.home_member_state for select using (public.can_access_home(home_id, auth.uid()))`);
     const flagged = preflight(drifted).find((row) => row.item.startsWith('no unexpected permissive'));
@@ -588,7 +592,7 @@ dbTest('production\'s CRLF copies of the 2026-09-16 suggestion functions are rec
   const source = readFileSync(new URL('../supabase/migrations/2026-09-16-realtor-suggestions.sql', import.meta.url), 'utf8');
   const definitions = [...source.matchAll(/create or replace function public\.(?:promote|dismiss)_realtor_suggestion\([\s\S]*?\$\$;/g)].map((m) => m[0]);
   assert.equal(definitions.length, 2);
-  const crlf = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  const crlf = createTestDatabase({ steps: STEPS_BEFORE });
   try {
     crlf.exec(definitions.map((sql) => sql.replace(/\r?\n/g, '\r\n')).join('\n'));
     const bodies = Object.fromEntries(crlf.admin(`select proname, md5(prosrc) as raw, md5(replace(prosrc, chr(13), '')) as lf from pg_proc

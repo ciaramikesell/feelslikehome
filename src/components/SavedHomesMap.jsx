@@ -24,19 +24,18 @@ function MarkerContent({ selected, address }) {
 
 // Places That Matter markers use the sage/positive location language, never
 // the terracotta home language, so a place can never be mistaken for a
-// contender — a collaborator's place gets an additional modifier class for
-// its own quieter attribution color, but is otherwise the same marker type.
-function DestinationMarkerContent({ selected, label, isCollaborator }) {
+// contender.
+function DestinationMarkerContent({ selected, label }) {
   const node = document.createElement('button');
   node.type = 'button';
-  node.className = `hh-map-marker hh-map-destination-marker${isCollaborator ? ' is-collaborator' : ''}${selected ? ' selected' : ''}`;
+  node.className = `hh-map-marker hh-map-destination-marker${selected ? ' selected' : ''}`;
   node.setAttribute('aria-label', `${selected ? 'Selected place' : 'Select place'}: ${label}`);
   node.setAttribute('aria-pressed', String(selected));
   node.innerHTML = '<span aria-hidden="true">•</span>';
   return node;
 }
 
-export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations = [], collaboratorDestinations = [], collaboratorName = null, priorities, hasDestinationCriteria = false }) {
+export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations: places = [], priorities, hasDestinationCriteria = false }) {
   const vocabulary = homeVocabulary(priorities);
   // The buyer's own Map gets every home they can read, archived ones included.
   // A page restored from the client Router Cache can predate an archive,
@@ -46,18 +45,9 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
   const homes = useMemo(() => (userId ? withConfirmedSaves(userId, serverHomes).filter((home) => !isArchivedStatus(home.status)) : serverHomes), [userId, serverHomes]);
   const eligible = useMemo(() => homes.filter((home) => home.mapPosition), [homes]);
   const unresolved = useMemo(() => homes.filter((home) => !home.mapPosition), [homes]);
-  // Places That Matter displayed on Map may come from more than one
-  // decision-making participant, but displaying a place here never
-  // transfers ownership, creates a shared criterion, or allows editing --
-  // each row just carries who it belongs to for attribution. Own and
-  // collaborator places share one list/marker pipeline from here on so
-  // selection, markers, and the rail/cards behave identically for both.
-  const places = useMemo(() => [
-    ...destinations.map((d) => ({ ...d, owner: 'self' })),
-    ...collaboratorDestinations.map((d) => ({ ...d, owner: 'collaborator' })),
-  ], [destinations, collaboratorDestinations]);
+  // The signed-in person's own places. They are private: a co-buyer's places
+  // are never loaded, so nothing here needs to say whose a place is.
   const eligibleDestinations = useMemo(() => places.filter((destination) => destination.mapPosition), [places]);
-  const isCollaborativeMap = places.some((destination) => destination.owner === 'collaborator');
   // Start with the geography unobstructed. A preview is an explicit result of
   // choosing a marker/list row, rather than permanent furniture over the map.
   const [selection, setSelection] = useState(null);
@@ -90,7 +80,7 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
         bounds.extend(home.mapPosition);
       });
       eligibleDestinations.forEach((destination) => {
-        const marker = new AdvancedMarkerElement({ map, position: destination.mapPosition, title: destination.label, content: DestinationMarkerContent({ selected: selection?.type === 'destination' && destination.id === selection.id, label: destination.label, isCollaborator: destination.owner === 'collaborator' }) });
+        const marker = new AdvancedMarkerElement({ map, position: destination.mapPosition, title: destination.label, content: DestinationMarkerContent({ selected: selection?.type === 'destination' && destination.id === selection.id, label: destination.label }) });
         marker.addListener('click', () => setSelection({ type: 'destination', id: destination.id }));
         markersRef.current.set(`destination:${destination.id}`, marker);
         bounds.extend(destination.mapPosition);
@@ -110,7 +100,7 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
         marker.content = MarkerContent({ selected: selection?.type === 'home' && id === selection.id, address: home ? homeIdentity(home, priorities).accessible : '' });
       } else {
         const destination = eligibleDestinations.find((item) => item.id === id);
-        marker.content = DestinationMarkerContent({ selected: selection?.type === 'destination' && id === selection.id, label: destination?.label, isCollaborator: destination?.owner === 'collaborator' });
+        marker.content = DestinationMarkerContent({ selected: selection?.type === 'destination' && id === selection.id, label: destination?.label });
       }
     });
     const selectedItem = selection?.type === 'home'
@@ -181,7 +171,7 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
         {selectedDestination && <article className="hh-map-preview hh-map-destination-preview">
           <MapPin size={28} aria-hidden="true" />
           <div className="hh-map-preview-copy">
-            <div className="hh-map-place-label">{selectedDestination.owner === 'collaborator' ? `${collaboratorName || 'Your collaborator'}'s place` : 'Place that matters'}</div>
+            <div className="hh-map-place-label">Place that matters</div>
             <strong>{selectedDestination.label}</strong><small>{selectedDestination.address}</small>
           </div>
         </article>}
@@ -212,16 +202,13 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
       {places.length > 0 ? (
         <div className="hh-map-places-cards">
           {places.map((destination) => {
-            const attribution = destination.owner === 'collaborator' ? `${collaboratorName || 'Your collaborator'}'s place` : 'Your place';
             if (!destination.mapPosition) return (
-              <div key={destination.id} className={`hh-map-place-card is-unplaced ${destination.owner === 'collaborator' ? 'is-collaborator' : ''}`}>
+              <div key={destination.id} className="hh-map-place-card is-unplaced">
                 <MapPin size={15} aria-hidden="true" />
                 <div>
                   <strong>{destination.label}</strong>
                   {destination.address && <small>{destination.address}</small>}
-                  <span className="hh-map-place-attribution">
-                    {isCollaborativeMap && `${attribution} · `}Not on the map yet
-                  </span>
+                  <span className="hh-map-place-attribution">Not on the map yet</span>
                 </div>
               </div>
             );
@@ -229,7 +216,7 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
               <button
                 key={destination.id}
                 type="button"
-                className={`hh-map-place-card ${destination.owner === 'collaborator' ? 'is-collaborator' : ''} ${selection?.type === 'destination' && destination.id === selection.id ? 'selected' : ''}`}
+                className={`hh-map-place-card ${selection?.type === 'destination' && destination.id === selection.id ? 'selected' : ''}`}
                 onClick={() => setSelection({ type: 'destination', id: destination.id })}
               >
                 <MapPin size={15} aria-hidden="true" />
@@ -237,7 +224,6 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
                   <strong>{destination.label}</strong>
                   {destination.address && <small>{destination.address}</small>}
                   <span className="hh-map-place-attribution">
-                    {isCollaborativeMap && `${attribution} · `}
                     {destination.maxDriveMinutes != null ? `${destination.maxDriveMinutes} min max` : 'Informational only'}
                   </span>
                 </div>

@@ -99,10 +99,10 @@ test('no invented/stale commute values: place cards show the truthful existing m
   assert.match(map, /destination\.maxDriveMinutes != null \? `\$\{destination\.maxDriveMinutes\} min max` : 'Informational only'/);
 });
 
-test('collaborator places data path reuses resolveCollaboratorSearchContext -- the same authorized relationship #86 already established, not a second identity path', async () => {
+test('the map never loads a collaborator\'s places: they are private to whoever entered them', async () => {
   const page = await source('src/app/(app)/map/page.js');
   assert.match(page, /import \{ createClient \} from '@\/lib\/supabase\/server'/);
-  assert.match(page, /resolveCollaboratorSearchContext/);
+  assert.doesNotMatch(page, /resolveCollaboratorSearchContext|collaborator/i);
   // Exactly one auth resolution per request: requireUser, no independent getUser().
   const getUserCalls = (page.match(/\.auth\.getUser\(\)/g) || []).length;
   assert.equal(getUserCalls, 0, 'map/page.js must not call getUser() directly -- only through requireUser()');
@@ -110,7 +110,7 @@ test('collaborator places data path reuses resolveCollaboratorSearchContext -- t
   assert.match(page, /return withAuthRecovery\(async \(\) => \{/);
 });
 
-test('collaborator places are read-only on Map: no patch/mutation path, no inline edit/remove controls, ever', async () => {
+test('places are read-only on Map: no patch/mutation path, no inline edit/remove controls, ever', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
   assert.doesNotMatch(map, /deleteCommuteDestination|updateCommuteDestination|createCommuteDestination/);
   assert.doesNotMatch(map, /<input/);
@@ -130,9 +130,9 @@ test('Edit places routes to the canonical My Search editor -- Map never hosts a 
   assert.match(map, /<Link className="hh-btn hh-btn-ghost hh-map-edit-places" href="\/search">Edit places<\/Link>/);
 });
 
-test('safe collaborator attribution: the real display name from #86\'s mechanism, never a raw email, never generic "collaborator" database language', async () => {
+test('no attribution, raw email or database language on place cards', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
-  assert.match(map, /collaboratorName/);
+  assert.doesNotMatch(map, /collaborator/i);
   assert.doesNotMatch(map, /@gmail|@yahoo|@hotmail|auth\.users/i);
   assert.doesNotMatch(map, /participant state|collaborator record/i);
 });
@@ -161,12 +161,6 @@ test('empty states stay truthful: no homes/places, homes with none mappable, and
   assert.match(map, /!eligible\.length && <p className="hh-map-rail-empty">/);
 });
 
-test('solo search: no collaboration attribution noise when there is no collaborator place to attribute', async () => {
-  const map = await source('src/components/SavedHomesMap.jsx');
-  assert.match(map, /const isCollaborativeMap = places\.some\(\(destination\) => destination\.owner === 'collaborator'\);/);
-  assert.match(map, /\{isCollaborativeMap && `\$\{attribution\} · `\}/);
-});
-
 test('mobile: Mapped homes stays visible as the accessible non-marker alternative and page sections follow the bounded map', async () => {
   const css = await source('src/app/globals.css');
   const block = css.match(/@media \(max-width: 700px\) \{\s*\n\s*\.hh-map-page-intro[\s\S]*?\n\}/)?.[0] || '';
@@ -188,7 +182,7 @@ test('mobile: no horizontal desktop rail forced onto a phone -- place cards beco
 test('accessibility: Mapped Homes rows and Place cards are real buttons (keyboard/focus-accessible), not marker-only selection', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
   assert.match(map, /<button key=\{home\.id\} type="button" className=\{selection\?\.type === 'home' && home\.id === selection\.id \? 'selected' : ''\} onClick=\{\(\) => setSelection\(\{ type: 'home', id: home\.id \}\)\}>/);
-  assert.match(map, /className=\{`hh-map-place-card \$\{destination\.owner === 'collaborator' \? 'is-collaborator' : ''\} \$\{selection\?\.type === 'destination'/);
+  assert.match(map, /className=\{`hh-map-place-card \$\{selection\?\.type === 'destination'/);
   assert.match(map, /aria-label="Map of your saved homes and places that matter"/);
 });
 

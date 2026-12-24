@@ -12,6 +12,7 @@ import { defaultPriorities } from '@/lib/constants';
 import { deriveSharedFactPriorityAwareness } from '@/lib/sharedFactPriorityAwareness';
 import { hasOutstandingWantToTour } from '@/lib/lifecycle';
 import { prioritiesForExplicitSave } from '@/lib/searchIntent';
+import { withoutPersonalPlaces } from '@/lib/personalPlacesPrivacy';
 import { RECORD_COLUMNS, recordFromRow } from '@/lib/clientRecords';
 import { evidenceBasisFields, evidenceBasisHolds } from '@/lib/offeredFactEvidence';
 import { sameProperty } from '@/lib/lookupSession';
@@ -284,6 +285,20 @@ export async function getRealtorRelationships(supabase, userId) {
   });
 }
 
+// Current buyers' priorities for searches this Realtor is on, without anyone's
+// personal places. Until 2026-12-24-personal-places-privacy.sql is applied the
+// function does not exist: read the rows directly, as before, and strip the
+// places here on the server. (After it, that direct read returns nothing.)
+const isMissingRealtorPriorities = (error) => error?.code === 'PGRST202' || error?.code === '42883';
+async function getRealtorBuyerPriorities(supabase, searchIds) {
+  let { data, error } = await supabase.rpc('resolve_realtor_buyer_priorities', { p_search_ids: searchIds });
+  if (isMissingRealtorPriorities(error)) {
+    ({ data, error } = await supabase.from('search_member_priorities').select('search_id,user_id,priorities').in('search_id', searchIds));
+  }
+  if (error) throw error;
+  return (data || []).map((row) => ({ ...row, priorities: withoutPersonalPlaces(row.priorities) }));
+}
+
 export async function getRealtorSearchContext(supabase, userId, searchId) {
   const { data: membership, error: membershipError } = await supabase.from('search_members')
     .select('search_id').eq('search_id', searchId).eq('user_id', userId).eq('role', 'realtor').maybeSingle();
@@ -292,13 +307,12 @@ export async function getRealtorSearchContext(supabase, userId, searchId) {
   const { data: search, error: searchError } = await supabase.from('searches').select(SEARCH_SHARED_COLUMNS).eq('id', searchId).maybeSingle();
   if (searchError) throw searchError;
   if (!search) return null;
-  const [{ data: people, error: rosterError }, { data: priorityRows, error: priorityError }, homes] = await Promise.all([
+  const [{ data: people, error: rosterError }, priorityRows, homes] = await Promise.all([
     supabase.rpc('get_realtor_client_roster', { p_search_ids: [searchId] }),
-    supabase.from('search_member_priorities').select('user_id,priorities').eq('search_id', searchId),
+    getRealtorBuyerPriorities(supabase, [searchId]),
     getHomesForUser(supabase, userId, searchId),
   ]);
   if (rosterError) throw rosterError;
-  if (priorityError) throw priorityError;
   const homeIds = homes.map((home) => home.id);
   let states = [];
   if (homeIds.length) {
@@ -307,7 +321,7 @@ export async function getRealtorSearchContext(supabase, userId, searchId) {
     states = result.data || [];
   }
   const suggestions = await getSuggestions(supabase, searchId);
-  return { search, people: people || [], priorities: priorityRows || [], homes, states, suggestions, viewerId: userId };
+  return { search, people: people || [], priorities: priorityRows, homes, states, suggestions, viewerId: userId };
 }
 
 export async function getSuggestions(supabase, searchId) {
@@ -433,13 +447,15 @@ export async function resolveCoBuyerComparePerspectives(supabase, search, homeId
 
 // Read-only, search-scoped collaboration context. The RPC verifies that the
 // caller belongs to the search and returns only the other current participant's
-// search preferences and intentionally-added places; writes remain own-row-only.
+// search preferences; writes remain own-row-only. Their personal places are
+// private: neither the places nor the older copy inside a saved priorities
+// document is ever returned, whichever version of the RPC answers.
 export async function resolveCollaboratorSearchContext(supabase, search) {
   if (!search) return null;
   const { data, error } = await supabase.rpc('resolve_collaborator_search_context', { p_search_id: search.id });
   if (error) throw error;
   const row = data?.[0];
-  return row ? { priorities: row.priorities || {}, commuteDestinations: row.commute_destinations || [], homeStates: row.home_states || [], displayName: row.display_name || null } : null;
+  return row ? { priorities: withoutPersonalPlaces(row.priorities), homeStates: row.home_states || [], displayName: row.display_name || null } : null;
 }
 
 // Saves priorities only to the authenticated participant's row, for owners
@@ -1516,11 +1532,9 @@ export async function openConnectedClientRecord(supabase, searchId) {
 }
 
 // The buyers' own preference documents for searches the Realtor is on right
-// now (RLS: participants and current Realtors only), reduced by the caller to
-// a short summary. Never stored anywhere.
+// now, without personal places, reduced by the caller to a short summary.
+// Never stored anywhere.
 export async function getClientSearchPriorities(supabase, searchIds) {
   if (!searchIds.length) return [];
-  const { data, error } = await supabase.from('search_member_priorities').select('search_id,user_id,priorities').in('search_id', searchIds);
-  if (error) throw error;
-  return data || [];
+  return getRealtorBuyerPriorities(supabase, searchIds);
 }

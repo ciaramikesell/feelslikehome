@@ -4,7 +4,7 @@ import { PageIntro } from '@/components/ui';
 import SavedHomesMap from '@/components/SavedHomesMap';
 import { normalizePriorities } from '@/lib/constants';
 import { currentDestinationCoordinates, currentHomeCoordinates } from '@/lib/commute';
-import { resolveActiveSearch, resolvePriorities, getHomesForUser, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, getHomesForUser } from '@/lib/supabase/collaboration';
 import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 
 export default async function MapPage() {
@@ -13,11 +13,10 @@ export default async function MapPage() {
     const user = await requireUser(supabase);
     const { search } = await resolveActiveSearch(supabase, user.id);
     const prioritiesRead = resolvePriorities(supabase, search, user.id);
-    const [homes, priorities, personalDestinations, collaboratorContext] = await Promise.all([
+    const [homes, priorities, personalDestinations] = await Promise.all([
       getHomesForUser(supabase, user.id, search.id),
       prioritiesRead,
       getPersonalDestinations(supabase, search.id, user.id, prioritiesRead),
-      resolveCollaboratorSearchContext(supabase, search),
     ]);
     // Every home this buyer can read, archived ones included: SavedHomesMap
     // applies this tab's confirmed saves and then leaves archived homes out, so
@@ -26,8 +25,9 @@ export default async function MapPage() {
       ...home,
       mapPosition: await currentHomeCoordinates(home),
     })));
-    // Pins stay the legacy Places (they carry stored coordinates). Private
-    // destinations are never pinned or sent anywhere else: the map only needs
+    // Only the signed-in person's own places are ever loaded here: a co-buyer's
+    // are private to them. Pins stay the legacy Places (they carry stored
+    // coordinates). Confirmed Discovery destinations are never pinned or sent anywhere else: the map only needs
     // to know that this buyer's Match has drive-time criteria it cannot show.
     const destinations = personalDestinations.filter((destination) => destination.kind === 'legacy');
     const hasDestinationCriteria = personalDestinations.some((destination) => destination.criterion === 'destination');
@@ -35,18 +35,6 @@ export default async function MapPage() {
       ...destination,
       mapPosition: await currentDestinationCoordinates(destination),
     })));
-    // Read-only on Map: this is the same collaborator relationship Search and
-    // Compare already resolve through resolveCollaboratorSearchContext, not a
-    // second identity/authorization path. Places stay attributed to their
-    // owner and are never merged into the current user's editable list (see
-    // CommuteDestinations, still scoped to searchId+userId for all writes).
-    const mappedCollaboratorDestinations = await Promise.all(
-      (collaboratorContext?.commuteDestinations || []).map(async (destination) => ({
-        ...destination,
-        mapPosition: await currentDestinationCoordinates(destination),
-      }))
-    );
-
     return (
       <>
         <div className="hh-map-page-intro">
@@ -56,8 +44,6 @@ export default async function MapPage() {
           homes={mapped}
           userId={user.id}
           destinations={mappedDestinations}
-          collaboratorDestinations={mappedCollaboratorDestinations}
-          collaboratorName={collaboratorContext?.displayName || null}
           priorities={normalizePriorities(priorities)}
           hasDestinationCriteria={hasDestinationCriteria}
         />
