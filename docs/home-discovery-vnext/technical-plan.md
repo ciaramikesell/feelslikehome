@@ -122,7 +122,13 @@ New Yes / No labels need no scoring migration. Each one does need a display labe
 
 ### 3. Photos
 
-Inventory rechecked on main `7c68faf`: **none of the 12 property or 20 lifestyle photos has arrived there yet.** Recheck before stage 2 begins.
+Inventory on main `157702f`, 24 December 2026: **32 new uploads. All 20 lifestyle choices and 11 property features now have a photo.** The founder is still adding photos, so recheck before stage 2 begins.
+
+- **Still without its own photo:** Energy-Efficient Home. Covered Front Porch has only the existing `front-porch.webp`; confirm that it shows a covered porch.
+- **Two files for one choice:** `lifestyle-multigenerational-living.jpg` shows a family; the `.avif` of the same name shows moving boxes. The founder chooses.
+- **Small originals:** `lifestyle-connected-community.png` (420 px wide), `generous-distance-between-homes.jpg` and `lifestyle-wildlife-nature.jpg` (547), `lifestyle-preparing-for-empty-nest.jpg` (640, with black bars), `lifestyle-crafting-making.jpg` (678), `lifestyle-working-from-home.jpg` (745), `lifestyle-home-improvement.jpg` (750).
+- **Meaning to confirm:** `guest-bedroom-private-bathroom.avif` does not clearly show a bathroom.
+- **A test on main now fails** because it requires every upload to be listed by name (`test/mobile-priority-onboarding-v3.test.js`, "photos: an explicit manifest…"). Stage 2 lists these files; the app is not affected.
 
 - Expect the founder's exact file names in `public/images/onboarding/`; map each name in the manifest rather than renaming the file.
 - States: ready, awaiting, retired. An awaiting photo shows the approved fallback, never another feature's photo.
