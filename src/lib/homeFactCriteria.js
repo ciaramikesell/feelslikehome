@@ -23,10 +23,14 @@
 // Detached, priorities.exterior.garagePreference). It stays ONE criterion,
 // counted once; the qualifier only decides which garage type fulfils it.
 
+import { normalizeSearchIntent } from './searchIntent.js';
+
 // Criterion keys, under every label they are stored as (today's purchase label,
 // and the rental / investment / pre-unification label).
 export const HOME_FACT_CRITERIA = Object.freeze({
   garage: Object.freeze(['exterior:Garage']),
+  noGarage: Object.freeze(['exterior:No Garage']),
+  noBasement: Object.freeze(['features:No Basement']),
   finishedBasement: Object.freeze(['features:Finished basement', 'features:Finished Basement']),
   walkoutBasement: Object.freeze(['features:Walkout basement', 'features:Walkout Basement']),
   firstFloorLaundry: Object.freeze(['features:First-floor laundry', 'features:First-Floor Laundry']),
@@ -43,13 +47,22 @@ export function garagePreferenceOf(priorities) {
   const value = priorities?.exterior?.garagePreference;
   return GARAGE_PREFERENCES.includes(value) ? value : 'any';
 }
-// The per-buyer context a fact reading needs. Only Garage uses it.
-export const homeFactContext = (priorities) => ({ garagePreference: garagePreferenceOf(priorities) });
+// No Garage and No Basement are read for Home to Buy only: a renter's or an
+// investor's own priority typed in the same words is answered by them, as before.
+const HOME_TO_BUY_CONCEPTS = new Set(['noGarage', 'noBasement']);
+// The per-buyer context a fact reading needs: Garage's qualifier, and whether
+// this is anything other than a Home to Buy search (as the database scorer
+// decides it, from the document's searchType).
+export const homeFactContext = (priorities) => ({
+  garagePreference: garagePreferenceOf(priorities),
+  ...(normalizeSearchIntent(priorities?.searchType) !== 'purchase' ? { homeToBuy: false } : {}),
+});
 
 const CONCEPT_BY_KEY = new Map(Object.entries(HOME_FACT_CRITERIA).flatMap(([concept, keys]) => keys.map((key) => [key, concept])));
 
-export function homeFactConcept(key) {
-  return CONCEPT_BY_KEY.get(key) || null;
+export function homeFactConcept(key, context = {}) {
+  const concept = CONCEPT_BY_KEY.get(key) || null;
+  return context.homeToBuy === false && HOME_TO_BUY_CONCEPTS.has(concept) ? null : concept;
 }
 
 // Garage spaces as a count: exactly one number is the count ('2', '3+', '2 car',
@@ -185,10 +198,23 @@ function readConcept(concept, home, context = {}) {
       const spaces = garageSpacesCount(home?.garageSpaces);
       return spaces === null ? undefined : spaces > 0 ? true : 'no';
     }
-    if (concept === 'centralAir') return undefined;
+    if (concept === 'centralAir' || concept === 'noGarage' || concept === 'noBasement') return undefined;
   }
   switch (concept) {
     case 'garage': return garageReading(home, context.garagePreference);
+    // An affirmative wish for a home without one: the exact opposite of what the
+    // facts confirm. A missing fact, or two that disagree, is Unknown: silence
+    // about a garage or a basement never confirms there isn't one. The database
+    // scorer reads both the same way (2026-12-25-no-garage-no-basement-match.sql).
+    case 'noGarage': {
+      const garage = garageReading(home);
+      return garage === undefined ? undefined : garage === 'no' ? true : 'no';
+    }
+    case 'noBasement': {
+      if (basementContradiction(home)) return undefined;
+      if (condition === 'none' || style === 'none') return true;
+      return BASEMENT_CONDITIONS.has(condition) || BASEMENT_STYLES.has(style) ? 'no' : undefined;
+    }
     // "None" in either basement field means there is no basement, unless the
     // other field describes one (a contradiction, which answers nothing).
     // Unfinished is not finished either way; partially finished is neither.
@@ -221,10 +247,11 @@ function readConcept(concept, home, context = {}) {
   }
 }
 
-// `context` is homeFactContext(priorities): the buyer's own garage qualifier.
+// `context` is homeFactContext(priorities): the buyer's own garage qualifier and
+// whether the search is Home to Buy.
 // Without it Garage reads as Any, exactly as before the qualifier counted.
 export function homeFactAnswer(home, key, context = {}) {
-  const concept = homeFactConcept(key);
+  const concept = homeFactConcept(key, context);
   return concept ? readConcept(concept, home, context) : undefined;
 }
 
@@ -244,6 +271,8 @@ export function resolveCriterionAnswer(home, key, checks = {}, context = {}) {
 // Where each concept's fact lives on Home Facts: [field id, short label].
 export const HOME_FACT_LINKS = Object.freeze({
   garage: ['hf-garageType', 'Garage'],
+  noGarage: ['hf-garageType', 'Garage'],
+  noBasement: ['hf-basement', 'Basement'],
   finishedBasement: ['hf-basement', 'Basement'],
   walkoutBasement: ['hf-basement', 'Basement'],
   firstFloorLaundry: ['hf-laundryLocation', 'Laundry'],

@@ -59,8 +59,12 @@ test('the release check names the exact function bodies in the repository', asyn
   const check = source('supabase/personal-places-privacy-check.sql');
   const latest = (name) => catalog.filter((row) => row.name === name).at(-1).md5;
   const listed = [...check.matchAll(/^ {2}\('([a-z_]+)', '([0-9a-f]{32})'\)/gm)].map(([, name, md5]) => [name, md5]);
-  assert.equal(listed.length, 10);
-  for (const [name, md5] of listed) assert.equal(md5, latest(name), name);
+  assert.equal(listed.length, 11);
+  // The Compare scorer may be this migration's or the next one's (2026-12-25), so
+  // the check still reads "applied and verified" after it; every other is one body.
+  const SCORER = 'resolve_cobuyer_compare_perspectives';
+  assert.deepEqual(listed.filter(([name]) => name === SCORER).map(([, md5]) => md5), catalog.filter((row) => row.name === SCORER).slice(-2).map((row) => row.md5));
+  for (const [name, md5] of listed.filter(([name]) => name !== SCORER)) assert.equal(md5, latest(name), name);
   const before = catalog.filter((row) => row.name === 'resolve_collaborator_search_context' && /2026-09-19/.test(row.file)).at(-1).md5;
   for (const md5 of [before, latest('resolve_collaborator_search_context'), latest('resolve_realtor_buyer_priorities'), latest('priorities_without_personal_places')]) assert.ok(check.includes(`'${md5}'`), md5);
 });
