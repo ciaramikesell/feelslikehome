@@ -219,7 +219,7 @@ const API_FUNCTIONS = {
   start_home_tour: ['p_home_id', 'p_expected_revision', 'p_op_id', 'p_active'], suggest_home_tour: ['p_search_id', 'p_home_id'], suggestion_listing_identity: ['p_url', 'p_address'],
 };
 // Not callable by any API role: trigger bodies and internal helpers.
-const INTERNAL_FUNCTIONS = ['apply_home_vision', 'home_floor_plan_role_sees_all_objects', 'priorities_without_personal_places', 'realtor_connection_target_for'];
+const INTERNAL_FUNCTIONS = ['apply_home_vision', 'home_floor_plan_role_sees_all_objects', 'home_to_buy_document', 'lock_home_vision', 'priorities_without_personal_places', 'realtor_connection_target_for', 'require_home_to_buy'];
 const LEAVES = new Set(['remove_search_realtor']);
 
 dbTest('every function in the API is known, whatever its signature; no view exists; internals are not callable', () => {
@@ -483,6 +483,8 @@ dbTest('the check stops on every missing, loosened or altered policy, function, 
     'another priorities reader runnable signed out': 'grant execute on function public.claim_prospective_search(uuid, jsonb, uuid) to anon;',
     'helper runnable by signed-in people': 'grant execute on function public.priorities_without_personal_places(jsonb) to authenticated;',
     'function owned by another role': 'alter function public.resolve_realtor_buyer_priorities(uuid[]) owner to service_role;',
+    'Home to Buy rule runnable by signed-in people': 'grant execute on function public.require_home_to_buy(uuid, uuid, jsonb) to authenticated;',
+    'Home to Buy rule altered': redefine('require_home_to_buy', `replace(d, 'declare', '-- edited' || chr(10) || 'declare')`),
     'a new function reads places': `create function public.shared_places(p_search_id uuid) returns setof text language sql security definer as $f$ select address from public.commute_destinations $f$;`,
     'a new SQL-body function reads places': `create function public.shared_places() returns bigint language sql security definer return (select count(*) from public.commute_destinations);`,
     'a view reads places': 'create view public.shared_places as select label from public.commute_destinations;',

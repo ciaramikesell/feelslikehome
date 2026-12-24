@@ -120,6 +120,11 @@ other_readers as (
     and (p.prosrc ~* 'commute_destinations|search_member_priorities' or coalesce(pg_get_function_sqlbody(p.oid), '') ~* 'commute_destinations|search_member_priorities')
     and not (n.nspname = 'public' and (p.proname in (select name from unchanged_fn)
       or p.proname in ('resolve_collaborator_search_context', 'resolve_realtor_buyer_priorities')))
+    -- 2026-12-26: two internal rules that read only the search type, or whether a
+    -- person has priorities, and return nothing. By exact body, callable by nobody.
+    and not (n.nspname = 'public' and (p.proname::text, md5(replace(p.prosrc, chr(13), ''))) in (
+        ('require_home_to_buy', '0c0d455b2bf32c5179cce7e8d2165a2e'), ('apply_home_vision', '8862152b8a02100b893254214395bdd2'))
+      and not exists (select 1 from fn f where f.name = p.proname and f.grantees <> ''))
   union all
   select distinct vn.nspname || '.' || v.relname || ' (view)'
   from pg_depend d join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class join pg_namespace vn on vn.oid = v.relnamespace

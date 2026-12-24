@@ -483,7 +483,10 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   // The Compare scorer reads the table and writes nothing.
   const SCORER = '2026-12-25-no-garage-no-basement-match.sql';
   assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\b(insert\s+into|delete\s+from)\b|\bupdate\s+public\./i.test(read(`supabase/migrations/${SCORER}`).replace(/--.*$/gm, '')), 'reads only');
-  for (const name of migrations.filter((n) => ![...CONFLICT_FIXES, PLACES_PRIVACY, SCORER].includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
+  // VNext's private storage reads a search's type and writes nothing to the table.
+  const VISION = '2026-12-26-home-discovery-vision.sql';
+  assert.ok(!/(alter\s+table|insert\s+into|delete\s+from|update|\bon)\s+(only\s+)?public\.search_member_priorities/i.test(read(`supabase/migrations/${VISION}`).replace(/--.*$/gm, '')), 'reads only');
+  for (const name of migrations.filter((n) => ![...CONFLICT_FIXES, PLACES_PRIVACY, SCORER, VISION].includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
   for (const name of CONFLICT_FIXES) assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\bgrant\s+\w+\s+on\b|\brevoke\b/i.test(read(`supabase/migrations/${name}`)), `${name} changes no table, policy, trigger or grant`);
 });
 

@@ -37,8 +37,10 @@ Lifestyle answers, the chosen path and the saved Home Personality are new column
 - Not readable by a co-buyer, Realtor, former member or outsider. Never copied into priorities, and never read by Match.
 - One confirmation saves priorities, places, answers and result together, or nothing.
 - A saved personality changes only when the person saves a new one.
-- A second device gets a conflict, never a silent overwrite.
-- Explore First is refused for the search's owner.
+- A second device gets a conflict, never a silent overwrite. **Every saved record has a number that is never used again**, so a device holding an older record's number can't overwrite one that was deleted and made again. That includes places in a VNext confirmation.
+- **Home to Buy only.** Both write functions refuse a rental or investment search, for the person's own confirmed type or, while they have none, the organizer's. They can't turn one into a purchase either; that stays in My Search. Before any type is confirmed, answers belong in the draft and only a Home to Buy confirmation is accepted.
+- **Explore First is only for an invited co-buyer with no priorities of their own yet.** The organizer, a Realtor, and anyone who has confirmed priorities are refused. If the organizer has not confirmed a Home to Buy search, it can't be saved yet.
+- The live V9 functions are untouched, so rental and investment searches save as before.
 - Personality names are checked for shape only, because the archetypes are not approved.
 
 ## Photos
@@ -74,7 +76,7 @@ All 56 choices have a photo, mapped by exact file name. Formats are recorded fro
 
 ## Before the VNext flag can be turned on
 
-1. Places privacy migration applied and verified.
+1. Places privacy migration verified (status unconfirmed, see below).
 2. None and private storage migrations applied and verified.
 3. A Discovery that refuses newer drafts instead of overwriting them, live before any VNext draft exists.
 4. The Discovery engine, then every screen package.
@@ -88,7 +90,9 @@ VNext takes precedence over `FLH_HOME_DISCOVERY_V9`, which is on in Production. 
 
 ## Migrations
 
-None has been applied anywhere but local test databases. Each needs its own approval. Run its check before and after.
+**Migration 1's status is unconfirmed.** Its workflow was reported complete, but no verification result is recorded here. Do not run it again. Run its read-only check: `APPLIED AND VERIFIED` closes it, `READY TO APPLY` means it was not applied, and `STOP` needs review.
+
+Migrations 2 and 3 have run only on local test databases. Each needs its own approval. Run its check before and after.
 
 | Order | Migration | Check |
 | --- | --- | --- |
@@ -100,7 +104,7 @@ None has been applied anywhere but local test databases. Each needs its own appr
 
 This code is safe before 2 and 3: no screen offers None or uses the storage. The one exception is a buyer who typed exactly "No Garage" or "No Basement" as their own priority. The None check counts them; if there are any, apply 2 first.
 
-**Rollback:** 2, re-apply `2026-12-10-garage-capacity-match.sql`. 3, drop the three functions and leave the columns, so no one's answers are lost.
+**Rollback:** 2, re-apply `2026-12-10-garage-capacity-match.sql`. 3, drop the six functions and leave the columns and sequence, so no one's answers are lost.
 
 ## Preview database
 
@@ -109,3 +113,19 @@ node scripts/build-preview-database-setup.mjs preview-setup.sql
 ```
 
 It connects to nothing. The file stops at once if the project already has FLH tables or accounts. Nothing has been created.
+
+Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage and home photos. Connecting Vercel Preview to it is a separate, approved step.
+
+## Safeguard review
+
+The storage check now compares the exact text of every constraint, the exact list of who may run each function, owners, policies, the revision sequence and function bodies. It fails on any difference.
+
+| Tested in `test/home-vision-db.test.js` | Result |
+| --- | --- |
+| Record deleted, then made again by VNext or by V9; old number used to save or confirm | Refused, nothing changed |
+| Old number used after deletion, with no new record | Refused, not brought back |
+| Two devices at the same moment | First is kept, second is told |
+| Every write on six kinds of rental and investment search, and on an unstated one, as organizer and co-buyer | Refused, nothing changed |
+| The live V9 confirmation on the same searches | Still works |
+| Explore First by organizer, Realtor, outsider, and a co-buyer with priorities | Refused |
+| 25 deliberate mistakes in grants, constraints, owners, policies, sequence and functions | Check fails each time |
