@@ -77,9 +77,9 @@ This PR and #232 both stay in draft and unmerged during visual acceptance testin
 
 ### Founder photography
 
-Five of the six photographs were uploaded to `main` and are used unchanged: `single-floor-living.jpg`, `accessibility-features.jpg`, `walk-in-closet.jpg`, `no-hoa.jpg` and `public-transportation-access.jpg`.
+Five of the six photographs were uploaded to `main` and are used unchanged: `single-floor-living.avif` (uploaded as `.jpg` but AVIF inside; renamed, same bytes), `accessibility-features.jpg`, `walk-in-closet.jpg`, `no-hoa.jpg` and `public-transportation-access.jpg`.
 
-**Outstanding: `nearby-parks-and-trails.jpg`** is not in the repository. Its card shows the founder's earlier `parks-nearby.webp`, recorded as a stand-in in the catalog (`awaiting`), until it arrives.
+**Held: `nearby-parks-and-trails.jpg`** was uploaded to `main` (7c68faf). By founder decision the card keeps `parks-nearby.webp` for now; the new file is reserved in `PENDING_ONBOARDING_PHOTOS` and shown nowhere.
 
 The earlier illustrations stay in `public/images/discovery/` but nothing uses them.
 

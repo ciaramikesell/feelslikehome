@@ -107,7 +107,7 @@ const identity = (categoryKey, label) => Object.freeze({ categoryKey, label });
 const photo = (art) => Object.freeze({ status: 'photo', art, icon: null });
 const needed = (icon) => Object.freeze({ status: 'needed', art: null, icon });
 // In the gallery with an earlier founder photograph of the same thing, until
-// the file made for this card arrives (listed in OUTSTANDING_PHOTOGRAPHY).
+// the founder switches it on (listed in OUTSTANDING_PHOTOGRAPHY).
 const interim = (art, awaiting) => Object.freeze({ status: 'photo', art, icon: null, awaiting });
 const rel = (type, target, note) => Object.freeze({ type, target, note });
 

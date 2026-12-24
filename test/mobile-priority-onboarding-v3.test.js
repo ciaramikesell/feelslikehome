@@ -313,11 +313,11 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
   // or one of the explicitly reserved, not-yet-assigned uploads — never both,
   // never neither. A new unassigned upload still fails here until it is mapped
   // or reserved by name.
-  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => /\.(?:webp|jpg)$/.test(file));
+  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => /\.(?:webp|jpg|avif)$/.test(file));
   const active = Object.values(ONBOARDING_PHOTOS).map((photo) => photo.file);
   const pending = Object.keys(PENDING_ONBOARDING_PHOTOS);
   const retired = Object.keys(RETIRED_ONBOARDING_PHOTOS);
-  assert.deepEqual([...pending].sort(), ['apartment-pool.webp', 'private-garage.webp'], 'only these two are reserved (rental catalog work)');
+  assert.deepEqual([...pending].sort(), ['apartment-pool.webp', 'nearby-parks-and-trails.jpg', 'private-garage.webp'], 'only these are reserved (rental catalog work, and the parks photo the founder is holding)');
   assert.deepEqual([...retired].sort(), ['walkable-to-schools.webp'], 'only this card was retired (PR #186)');
   assert.ok(active.includes('privacy-fence.webp'), 'Privacy Fence is now an active photo (PR #186)');
   assert.deepEqual([...pending, ...retired].filter((file) => active.includes(file)), [], 'a reserved or retired upload is not also an active mapping');
@@ -327,7 +327,7 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
     for (const width of CARD_WIDTHS) assert.equal(existsSync(new URL(`../public/images/onboarding/cards/${file.replace(/\.webp$/, '').replace('walkable-to-schools', 'walkable-schools')}-${width}.webp`, import.meta.url)), false, `${file}: no card derivative is served`);
   }
   for (const file of pending) {
-    const key = file.replace(/\.webp$/, '');
+    const key = file.replace(/\.(?:webp|jpg)$/, '');
     assert.equal(cardImage(key), null, `${file} is never shown`);
     assert.equal(arts.has(key), false, `${file} is not referenced by any card`);
     for (const width of CARD_WIDTHS) assert.equal(existsSync(new URL(`../public/images/onboarding/cards/${key}-${width}.webp`, import.meta.url)), false, `${file} has no derivative yet`);

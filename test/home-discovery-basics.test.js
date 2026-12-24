@@ -179,9 +179,9 @@ test('unfinished draft from the 30-card gallery: moved features keep their selec
 
 test('photographs: all 24 cards load a founder photograph, never an illustration; each card has its own', () => {
   const EXPECTED = {
-    'functionality.single-floor-living': 'single-floor-living.jpg', 'functionality.ada-accessibility': 'accessibility-features.jpg', 'lifestyle.walk-in-closet': 'walk-in-closet.jpg',
+    'functionality.single-floor-living': 'single-floor-living.avif', 'functionality.ada-accessibility': 'accessibility-features.jpg', 'lifestyle.walk-in-closet': 'walk-in-closet.jpg',
     'location.no-hoa': 'no-hoa.jpg', 'location.public-transportation': 'public-transportation-access.jpg', 'location.walkable-neighborhood': 'sidewalks.webp',
-    'location.parks-trails': 'parks-nearby.webp', // stand-in until nearby-parks-and-trails.jpg is uploaded
+    'location.parks-trails': 'parks-nearby.webp', // kept for now by founder decision; nearby-parks-and-trails.jpg is reserved
   };
   const arts = HOME_DISCOVERY_GALLERY_IDS.map((id) => homeDiscoveryPreset(id).image.art);
   assert.equal(new Set(arts).size, 24);
