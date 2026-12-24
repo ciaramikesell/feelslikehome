@@ -8,15 +8,15 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  AppWindow, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
-  TreeDeciduous, Warehouse, Waves,
+  AppWindow, Ban, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
+  Route, TreeDeciduous, Trees, Warehouse, Waves,
 } from 'lucide-react';
 
 // Icons named by the catalog (image.icon) and the neighborhood settings. Only
 // these are bundled.
 const ICONS = {
-  AppWindow, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
-  TreeDeciduous, Warehouse, Waves,
+  AppWindow, Ban, Building2, CircleMinus, DoorOpen, Footprints, House, Layers, Library, Shirt, Sofa, Store, Tractor,
+  Route, TreeDeciduous, Trees, Warehouse, Waves,
 };
 export const ndIcon = (name) => ICONS[name] || null;
 
@@ -31,14 +31,12 @@ function CardMark({ checked }) {
   );
 }
 
-// One selectable card: a square photograph (or an icon tile when no
-// photograph exists yet) with its label below. `variant` 'wide' lays the
-// picture beside a larger label (Step 4 functionality on desktop).
-// `picture`: { kind: 'photo', src, srcSet } | null; `icon`: a catalog icon name.
-export function SelectCard({ label, checked, onChange, picture = null, icon = null, variant = 'square', sizes, name, value, disabled, describedBy }) {
+// One selectable card: a picture (a photograph, or an icon tile)
+// with its label below. `picture`: { kind, src, srcSet? } | null; `icon`: an icon name.
+export function SelectCard({ label, checked, onChange, picture = null, icon = null, sizes, name, value, disabled, describedBy }) {
   const Icon = ndIcon(icon);
   return (
-    <label className={cx('nd-card', `nd-card-${variant}`)} data-checked={checked ? 'true' : undefined}>
+    <label className="nd-card" data-checked={checked ? 'true' : undefined}>
       <input
         type="checkbox"
         className="nd-card-input"
@@ -50,7 +48,7 @@ export function SelectCard({ label, checked, onChange, picture = null, icon = nu
         onChange={(event) => onChange(event.target.checked)}
       />
       <span className="nd-card-picture">
-        {picture?.kind === 'photo'
+        {picture
           // eslint-disable-next-line @next/next/no-img-element -- card-sized derivatives with their own srcSet
           ? <img src={picture.src} srcSet={picture.srcSet} sizes={sizes} alt="" loading="lazy" decoding="async" width="400" height="300" />
           : <span className="nd-card-icon" aria-hidden="true">{Icon && <Icon size={28} strokeWidth={1.5} />}</span>}
@@ -89,7 +87,9 @@ export function ToggleChip({ label, shortLabel, checked, onChange, name, value }
 // "+ Add something that's missing": a text button that opens one field with
 // Add and Cancel. `onAdd(text)` returns { error } to keep the field open with
 // a message, or anything else to close it. The opener gets focus back.
-export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add', onAdd, maxLength = 80, className }) {
+// `suggest(text)` may return existing choices ([{ id, label, text }]) to offer
+// before the typed words are added as they are; picking one calls onAdd with it.
+export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add', onAdd, suggest = null, maxLength = 80, className }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
@@ -102,12 +102,13 @@ export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add',
     else if (reopen.current) { reopen.current = false; openerRef.current?.focus(); }
   }, [open]);
   const close = () => { reopen.current = true; setOpen(false); setText(''); setError(null); };
-  const submit = (event) => {
-    event.preventDefault();
-    const result = onAdd(text);
+  const suggestions = open && suggest ? suggest(text) : [];
+  const add = (value) => {
+    const result = onAdd(value);
     if (result?.error) { setError(result.error); return; }
     close();
   };
+  const submit = (event) => { event.preventDefault(); add(text); };
   if (!open) {
     return (
       <button type="button" ref={openerRef} className={cx('nd-add', className)} onClick={() => setOpen(true)}>
@@ -139,6 +140,13 @@ export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add',
         <button type="button" className="nd-button nd-button-quiet" onClick={close}>Cancel</button>
       </div>
       {error && <p id={`${id}-error`} className="nd-field-error" role="alert">{error}</p>}
+      {suggest && <p className="nd-sr-only" role="status">{suggestions.length ? `${suggestions.length} existing ${suggestions.length === 1 ? 'preference matches' : 'preferences match'}.` : ''}</p>}
+      {suggestions.length > 0 && (
+        <div className="nd-suggestions" role="group" aria-label="Existing preferences">
+          <span className="nd-suggestions-title">Already here. Is it one of these?</span>
+          {suggestions.map((entry) => <button key={entry.id} type="button" className="nd-suggestion" onClick={() => add(entry.text)}><span aria-hidden="true">+</span> {entry.label}</button>)}
+        </div>
+      )}
     </form>
   );
 }

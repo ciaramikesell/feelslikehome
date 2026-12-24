@@ -154,18 +154,18 @@ test('flag off: the feature flag stays off and nothing outside Discovery writes 
   // package C; its edits go through the same setSearchEssential). Nothing
   // writes it to confirmed preferences outside those flag-gated paths.
   const readers = files.filter((file) => readFileSync(file, 'utf8').includes('garageSpacesMin')).map((file) => file.slice(file.indexOf('src/')));
-  assert.deepEqual(readers.sort(), ['src/components/discovery/DiscoveryPreview.jsx', 'src/components/profile/ProfilePreview.jsx']);
+  assert.deepEqual(readers.sort(), ['src/components/discovery/DiscoveryPreview.jsx', 'src/components/discovery/SearchEssentialsScreen.jsx', 'src/components/profile/ProfilePreview.jsx']);
   assert.match(readFileSync(new URL('src/lib/homeDiscoveryFlow.js', ROOT), 'utf8'), /field: 'garageSpacesMin', label: 'Minimum garage capacity'/);
 });
 
 /* ------------------------------- Home Discovery essential ------------------------------- */
 
-test('discovery: firm is Must Have, flexible follows the essentials policy, unanswered writes nothing, never inferred', () => {
+test('discovery: an older draft’s firm is Must Have, a new number is Important, unanswered writes nothing, never inferred', () => {
   const draft = createHomeDiscoveryDraft(null);
   const firm = planHomeDiscoveryConfirmation(setSearchEssential(draft, 'garageSpacesMin', { value: '2', firm: true }), null).priorities;
   assert.deepEqual(firm.garageSpacesMin, { value: '2', tier: 'must' });
   const flexible = planHomeDiscoveryConfirmation(setSearchEssential(draft, 'garageSpacesMin', { value: '2' }), null).priorities;
-  assert.deepEqual(flexible.garageSpacesMin, { value: '2', tier: GARAGE_SPACES_MIN_DEFAULT_TIER }, 'a flexible number takes the default level; no importance question');
+  assert.deepEqual(flexible.garageSpacesMin, { value: '2', tier: 'important' }, 'a new number is Important until the buyer marks it in Step 3');
   const unanswered = planHomeDiscoveryConfirmation(setSearchEssential(draft, 'garageSpacesMin', { firm: true }), null).priorities;
   assert.equal(Object.hasOwn(unanswered, 'garageSpacesMin'), false, 'firm without a number, or skipped: no requirement');
   // Garage presets, attached or detached, never imply a capacity.
@@ -178,7 +178,7 @@ test('discovery: existing buyers keep everything; a confirmed Must Have minimum 
   let confirmed = withCapacity(withGarage(purchase(), 'important', 'attached'), '2', 'must');
   confirmed = { ...confirmed, budget: { value: '600000', tier: 'important' } };
   const draft = createHomeDiscoveryDraft(confirmed);
-  assert.deepEqual(searchEssentialsView(draft, confirmed).find((entry) => entry.field === 'garageSpacesMin'), { field: 'garageSpacesMin', label: 'Garage spaces', value: '2', firm: true });
+  assert.deepEqual(searchEssentialsView(draft, confirmed).find((entry) => entry.field === 'garageSpacesMin'), { field: 'garageSpacesMin', label: 'Garage spaces', value: '2', tier: 'must' });
   assert.deepEqual(planHomeDiscoveryConfirmation(draft, confirmed).priorities, prioritiesForExplicitSave(normalizePriorities(confirmed)), 'untouched: nothing changes');
   assert.deepEqual(planHomeDiscoveryConfirmation(setSearchEssential(draft, 'garageSpacesMin', { value: '3', firm: false }), confirmed).priorities.garageSpacesMin, { value: '3', tier: 'must' });
   assert.deepEqual(planHomeDiscoveryConfirmation(relaxFirmRequirement(draft, 'garageSpacesMin'), confirmed).priorities.garageSpacesMin, { value: '2', tier: 'important' });

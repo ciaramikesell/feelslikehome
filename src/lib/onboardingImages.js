@@ -74,6 +74,14 @@ export const ONBOARDING_PHOTOS = Object.freeze({
   // Home to Buy catalog refinement (PR #186): the founder's privacy-fence upload,
   // reserved in #185, now pictures Privacy Fence (exterior:Privacy Fencing).
   'privacy-fence': photo('privacy-fence.webp'),
+  // Home Discovery V9 (founder uploads, main cb875c9). single-floor-living
+  // was uploaded as .jpg but holds AVIF data: renamed, bytes unchanged. Its
+  // card derivatives are ordinary WebP, like every other card's.
+  'single-floor-living': photo('single-floor-living.avif'),
+  'accessibility-features': photo('accessibility-features.jpg'),
+  'walk-in-closet': photo('walk-in-closet.jpg'),
+  'no-hoa': photo('no-hoa.jpg'),
+  'public-transportation-access': photo('public-transportation-access.jpg', { targetKB: { 800: 110 } }),
   // Shown with the Rental Essentials pets question, never on a ranked card.
   'pet-friendly': photo('pet-friendly.webp'),
 });
@@ -89,6 +97,8 @@ export const ONBOARDING_PHOTOS = Object.freeze({
 // scripts/visual/onboarding-card-images.mjs.
 export const PENDING_ONBOARDING_PHOTOS = Object.freeze({
   'apartment-pool.webp': Object.freeze({ intended: 'Apartment to Rent · The Property · Pool (icon-only today)' }),
+  // Uploaded in main 7c68faf. The card keeps parks-nearby.webp for now (founder decision).
+  'nearby-parks-and-trails.jpg': Object.freeze({ intended: 'Home Discovery · Nearby Parks & Trails (shows parks-nearby.webp today)' }),
   'private-garage.webp': Object.freeze({ intended: 'Apartment to Rent · The Unit · Private Garage suggestion (icon-only today)' }),
 });
 

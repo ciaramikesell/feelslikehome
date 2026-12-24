@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import Image from 'next/image';
 import { ChoiceGroup, NdButton, Notice } from '@/components/neighborhood-desk/NeighborhoodDesk';
-import { WELCOME_PATHS, WELCOME_SEARCH_CHOICES, welcomeDestination } from '@/lib/homeDiscoveryFlow';
+import { RENTAL_EXPERIENCES, WELCOME_PATHS, WELCOME_SEARCH_CHOICES, welcomeDestination } from '@/lib/homeDiscoveryFlow';
 
 // Inspirational photograph, not a listing. The approved design's brick
 // house is not yet delivered as a full-resolution asset; FLH's existing
@@ -14,11 +14,11 @@ export const WELCOME_PHOTO = Object.freeze({
   alt: 'A welcoming cottage with a front porch and a garden path',
 });
 
-// The Welcome, outside the numbered steps. Nothing is preselected: a buyer
-// chooses what they are looking for before either path. An invited co-buyer
-// has joined a Home to Buy search, so they are not asked again.
-export default function WelcomeScreen({ titleRef, initialChoice = null, invitedBy = null, isCoBuyer = false, onDiscover, onSaveFirst, onRenter, busy = null, error = null }) {
-  const [choice, setChoice] = useState(isCoBuyer ? 'home_buy' : initialChoice);
+// The introduction, before Step 1. Nothing is preselected: a buyer chooses what
+// they are looking for before either path. An invited co-buyer has joined a
+// Home to Buy search, so they are not asked again. Renters continue in the
+// existing rental setup, which asks for a monthly rent instead of a budget.
+export default function WelcomeScreen({ titleRef, choice, onChoose, invitedBy = null, isCoBuyer = false, onDiscover, onSaveFirst, onRenter, busy = null, error = null }) {
   const [missing, setMissing] = useState(false);
   const groupRef = useRef(null);
 
@@ -34,10 +34,10 @@ export default function WelcomeScreen({ titleRef, initialChoice = null, invitedB
     else onDiscover();
   };
   const choose = (key) => {
-    setChoice(key);
+    onChoose(key);
     setMissing(false);
   };
-  const renting = choice === 'home_rent' || choice === 'apartment_rent';
+  const renting = RENTAL_EXPERIENCES.includes(choice);
 
   return (
     <div className="nd-welcome">
@@ -72,13 +72,13 @@ export default function WelcomeScreen({ titleRef, initialChoice = null, invitedB
               {renting ? 'Continue' : 'Discover my preferences'}
             </NdButton>
             <p className="nd-helper">
-              {renting ? 'You’ll set up your rental search in a few short steps.' : 'Answer a few questions to build a Home Profile around what matters to you.'}
+              {renting ? 'Set up your rental search in a few short steps, starting with your monthly rent.' : 'Three short steps to a Home Profile that’s all yours.'}
             </p>
           </div>
           {!renting && (
             <div className="nd-welcome-path">
               <NdButton variant="quiet" onClick={() => go(WELCOME_PATHS.SAVE_FIRST)} busy={busy === 'save_first'} disabled={Boolean(busy)}>Save a home first</NdButton>
-              <p className="nd-helper">Already found a place? Save it and come back to Discovery anytime.</p>
+              <p className="nd-helper">Already found a place? Save it and come back anytime.</p>
             </div>
           )}
         </div>

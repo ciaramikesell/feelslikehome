@@ -607,6 +607,8 @@ export function garageAnswerDetail(home, yes, garagePreference = 'any') {
 }
 function answerDetail(key, yes, source, home, priorities) {
   if (source === 'home_facts' && key === 'exterior:Garage') return garageAnswerDetail(home, yes, garagePreferenceOf(priorities));
+  if (source === 'home_facts' && key === 'exterior:No Garage') return yes ? 'No garage' : garageAnswerDetail(home, true);
+  if (source === 'home_facts' && key === 'features:No Basement') return yes ? 'No basement' : 'Has a basement';
   return yes ? 'Yes' : 'No';
 }
 
@@ -805,7 +807,8 @@ export function computeMatch(home, priorities, routeEvaluation = null) {
       // home that predates this UI. UNKNOWN MUST NOT PRODUCE MISSING.
       //
       // A Home Fact can answer some of these exactly (homeFactCriteria.js:
-      // Garage from type and spaces (with the buyer's qualifier), Finished / Walkout basement, laundry floor,
+      // Garage from type and spaces (with the buyer's qualifier), No Garage, No Basement,
+      // Finished / Walkout basement, laundry floor,
       // First-Floor Primary, No HOA, Central Air). The buyer's own Yes / No always wins;
       // otherwise the fact answers; otherwise Unknown. The fact is read here,
       // never copied into anyone's checks.

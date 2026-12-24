@@ -215,20 +215,19 @@ await check('archived home: no start button; Restore points to Archived', async 
 
 /* -------------------------------- Home Profile -------------------------------- */
 
-await check('Home Profile: Before your visit lists own Want to Tour homes and replaces the placeholder', async () => {
+await check('Home Profile: Before your visit lists own Want to Tour homes; nothing is shown without them', async () => {
   const profile = await open('/dev/profile?touring=1');
   const section = profile.locator('.tx-profile-visit');
   await section.getByRole('heading', { name: 'Before your visit' }).waitFor();
   assert.equal(await section.locator('li').count(), 3);
   assert.equal(await section.locator('a').first().getAttribute('href'), `/tour/${ID(1)}`);
-  assert.equal(await profile.getByLabel('My touring guide: coming later').count(), 0);
   await profile.close();
   const none = await open('/dev/profile?touring=none');
   assert.equal(await none.locator('.tx-profile-visit').count(), 0, 'absent with no Want to Tour homes');
-  assert.equal(await none.getByLabel('My touring guide: coming later').count(), 0);
   await none.close();
   const off = await open('/dev/profile');
-  assert.equal(await off.getByLabel('My touring guide: coming later').count(), 1, 'flag off keeps the placeholder');
+  assert.equal(await off.locator('.tx-profile-visit').count(), 0);
+  assert.equal(await off.getByText(/coming later/i).count(), 0, 'no placeholder when touring is off');
   await off.close();
 });
 

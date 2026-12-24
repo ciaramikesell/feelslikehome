@@ -1421,6 +1421,8 @@ table.hh-table tr:hover td { background: rgba(24,63,51,0.035); }
 .pl-art-composition { position: relative; width: 100%; }
 .pl-source-photo { position: relative; overflow: hidden; width: 100%; border-radius: var(--flh-radius-sm); }
 .pl-source-photo > img { position: absolute; display: block; max-width: none; height: auto; }
+.pl-source-photo.is-whole { border-radius: 9%; }
+.pl-source-photo.is-whole > img { height: 100%; object-fit: cover; }
 .pl-art-priorities, .pl-art-homes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.4cqi; width: 100%; }
 .pl-art-priority, .pl-art-home { min-width: 0; padding: 1.6cqi 1.6cqi 2.4cqi; border-radius: var(--flh-radius-md); background: var(--paper-raised); box-shadow: var(--flh-shadow-raised); text-align: center; }
 .pl-art-priority > strong { display: block; margin: 2.4cqi 0 1.8cqi; white-space: nowrap; font: 600 clamp(13px, 3.5cqi, 28px)/1.1 var(--font-public-serif); letter-spacing: -.025em; }

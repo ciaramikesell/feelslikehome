@@ -11,7 +11,7 @@ import {
 } from '../src/lib/homeDiscoveryDraft.js';
 import { HOME_DISCOVERY_PRESETS, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
 import {
-  PROFILE_FALLBACK, PROFILE_REVEAL_HREF, PROFILE_SAVE_OUTCOMES, PROFILE_THEME_OF, PROFILE_THEMES, addProfileCustomFeature, addProfilePreset,
+  PROFILE_FALLBACK, PROFILE_REVEAL_HREF, PROFILE_SAVE_OUTCOMES, PROFILE_THEME_OF, PROFILE_THEMES, PROFILE_UNTHEMED, addProfileCustomFeature, addProfilePreset,
   homeProfilePersonalization, homeProfileView, planProfileEdit, profileCatalogView, profileEditHasChanges, removeProfilePreset, runProfileSave,
   searchTeamView, startProfileEdit, DRAFT_CONFLICT, CONFLICTS_UNRESOLVED,
 } from '../src/lib/homeProfile.js';
@@ -46,7 +46,8 @@ const saved = (confirmed, draft) => planProfileEdit(draft, confirmed).priorities
 
 test('personalization: every catalog identity belongs to exactly one published theme', () => {
   const identities = new Set(HOME_DISCOVERY_PRESETS.map(presetIdentityKey));
-  assert.deepEqual([...identities].sort(), Object.keys(PROFILE_THEME_OF).sort());
+  // Location & Neighborhood features say nothing about the home itself, so they never name it.
+  assert.deepEqual([...identities].sort(), [...Object.keys(PROFILE_THEME_OF), ...PROFILE_UNTHEMED].sort());
   const themeKeys = PROFILE_THEMES.map((theme) => theme.key);
   for (const theme of Object.values(PROFILE_THEME_OF)) assert.ok(themeKeys.includes(theme), theme);
 });
@@ -111,7 +112,7 @@ test('view: confirmed preferences only; Fresh Picks never shown; an empty profil
   const view = homeProfileView(doc, { importantDestinations: [{ label: 'Work', address: '1 Main St', maxDriveMinutes: 30 }] });
   assert.deepEqual(view.collection.map((bucket) => bucket.key), ['must', 'important', 'nice']);
   assert.equal(view.featureCount, 5);
-  assert.deepEqual(view.essentials.slice(0, 2).map((entry) => [entry.display, entry.firmness]), [['$650,000', 'Firm'], ['3 beds', 'Flexible']]);
+  assert.deepEqual(view.essentials.slice(0, 2).map((entry) => [entry.display, entry.levelLabel]), [['$650,000', 'Must Have'], ['3 beds', 'Important']]);
   assert.equal(view.essentials[2].display, 'Not set');
   assert.deepEqual(view.location.destinations.map((entry) => entry.label), ['Work']);
   const empty = homeProfileView({ ...defaultPriorities(), searchType: 'purchase' }, null);
@@ -137,10 +138,10 @@ test('essentials: Firm makes a Must Have, Flexible lowers it explicitly, blank c
   assert.equal(computeMatch(home, cleared)?.score, computeMatch(home, never)?.score);
 });
 
-test('essentials: a new flexible lot size starts at Nice to Have; garage capacity keeps its existing storage', () => {
+test('essentials: a new lot size starts at Important; garage capacity keeps its existing storage', () => {
   const doc = buyer();
   const lot = saved(doc, edit(doc, (d) => setSearchEssential(d, 'lotSizeTarget', { value: '0.25' })));
-  assert.deepEqual(lot.lotSizeTarget, { ...(doc.lotSizeTarget || {}), value: '0.25', tier: 'nice' });
+  assert.deepEqual(lot.lotSizeTarget, { ...(doc.lotSizeTarget || {}), value: '0.25', tier: 'important' });
   const garage = saved(doc, edit(doc, (d) => setSearchEssential(d, 'garageSpacesMin', { value: '2' })));
   assert.equal(garage.garageSpacesMin.value, '2');
 });
@@ -217,13 +218,14 @@ test('collection: removal is never a negative preference, and undo restores the 
   assert.equal(profileEditHasChanges(draft, doc), false);
 });
 
-test('collection: garage alternatives stay one criterion; gated presets stay unavailable', () => {
+test('collection: garage alternatives stay one criterion; gated presets are not offered', () => {
   let draft = edit(null, (d) => addProfilePreset(d, 'additional.attached-garage'), (d) => addProfilePreset(d, 'additional.detached-garage'));
   assert.equal(saved(null, draft).exterior.garagePreference, 'any');
   draft = removeProfilePreset(draft, 'additional.detached-garage');
   assert.equal(saved(null, draft).exterior.garagePreference, 'attached');
   const catalog = profileCatalogView(draft).flatMap((section) => section.presets);
-  assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom').available, false);
+  assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom'), undefined);
+  assert.equal(catalog.length, 34, 'the same 24 standard features as Discovery, and its garage, basement and yard choices');
   assert.throws(() => addProfilePreset(draft, 'lifestyle.mudroom'), /./);
   assert.equal(catalog.find((preset) => preset.id === 'additional.attached-garage').selected, true);
   assert.equal(catalog.find((preset) => preset.id === 'additional.detached-garage').selected, false);
@@ -231,7 +233,7 @@ test('collection: garage alternatives stay one criterion; gated presets stay una
 
 test('collection: 30+ features and long names survive a round trip', () => {
   let draft = startProfileEdit(null);
-  for (const preset of HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'available')) draft = addProfilePreset(draft, preset.id);
+  for (const preset of HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'available' && !['outdoor.unfenced-yard', 'additional.no-garage', 'additional.no-basement'].includes(entry.id))) draft = addProfilePreset(draft, preset.id);
   for (let i = 0; i < 6; i += 1) draft = addProfileCustomFeature(draft, `A very long feature description number ${i} that keeps going for a while`);
   const doc = saved(null, draft);
   const view = homeProfileView(doc, null);
@@ -468,13 +470,16 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   // none of them touches the Home Profile's table.
   const migrations = readdirSync(new URL('supabase/migrations/', ROOT)).filter((name) => name > '2026-12-10-garage-capacity-match.sql');
   assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql', '2026-12-12-home-tour-reflections-guard-conflict-errcode.sql',
-    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql']);
+    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql', '2026-12-24-no-garage-no-basement-match.sql']);
   // The drafts conflict fix (both forms) restates confirm_home_discovery_draft,
   // whose body writes the participant's own row exactly as before; neither
   // changes a table, policy, trigger or grant
   // (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
   const CONFLICT_FIXES = ['2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql'];
-  for (const name of migrations.filter((n) => !CONFLICT_FIXES.includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
+  // The No garage / No basement scorer only reads it, as every scorer before it did.
+  const SCORER = '2026-12-24-no-garage-no-basement-match.sql';
+  assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\b(insert into|update|delete from)\s+public\./i.test(read(`supabase/migrations/${SCORER}`)), 'the scorer writes nothing');
+  for (const name of migrations.filter((n) => n !== SCORER && !CONFLICT_FIXES.includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
   for (const name of CONFLICT_FIXES) assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\bgrant\s+\w+\s+on\b|\brevoke\b/i.test(read(`supabase/migrations/${name}`)), `${name} changes no table, policy, trigger or grant`);
 });
 
@@ -484,13 +489,11 @@ test('Discovery opens the Home Profile as its reveal once confirmed', () => {
   assert.match(flow, /if \(!confirmedView \|\| !onboarding\.done \|\| revealed\.current\) return;/, 'only after account onboarding is finished');
 });
 
-test('screen: approved structure; no dead buttons for sharing or the touring guide', () => {
+test('screen: approved structure; no placeholders for things that don’t exist yet', () => {
   const screen = read('src/components/profile/HomeProfile.jsx');
-  for (const text of ['Your Home Profile', 'Save a home', 'Search essentials', 'Location preferences', 'Your search team', 'A little inspiration for your search. This home is not a listing.']) {
+  for (const text of ['Your Home Profile', 'Save a home', 'Search essentials', 'Invite your people', 'What matters most', 'Places that matter to you', 'Your search team', 'For inspiration, not a listing']) {
     assert.ok(screen.includes(text), text);
   }
-  assert.ok(!/<button[^>]*>\s*(My touring guide|Share my Home Profile)/.test(screen), 'not presented as working buttons');
-  assert.match(screen, /aria-label="Share my Home Profile: coming later"/);
-  assert.match(screen, /Your destinations, addresses and private notes are never included\./);
+  assert.doesNotMatch(screen, /coming (later|soon)|My touring guide|Share my Home Profile/i);
   assert.match(screen, /src: '\/images\/Warm Cottage\.png'/, 'the existing licensed photograph');
 });

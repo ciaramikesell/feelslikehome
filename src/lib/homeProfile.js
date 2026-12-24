@@ -14,7 +14,7 @@
 // a private, in-memory draft from the confirmed document
 // (createHomeDiscoveryDraft), changes it with the same pure operations
 // Discovery uses, and is turned back into a document by
-// planHomeDiscoveryConfirmation — so firm semantics, the flexible lot size,
+// planHomeDiscoveryConfirmation — so levels, lot size units,
 // garage capacity and garage type, blank fields, dedupe and custom wording
 // all behave exactly as they do in Discovery, and an edit made elsewhere in
 // the meantime is merged when it does not compete and reported as a conflict
@@ -22,12 +22,12 @@
 // in-memory draft.
 
 import { criterionDisplayLabel } from './constants.js';
+import { BASICS_FEATURE_IDS, homeDiscoveryPreset } from './homeDiscoveryCatalog.js';
 import {
   FRESH_PICKS, MAX_IMPORTANT_DESTINATIONS, addCustomFeature, createHomeDiscoveryDraft, deselectPreset, discoveryLocationView,
   homeCollectionView, isProfileEditDraft, markProfileEditDraft, moveCollectionItem, neighborhoodView, normalizeHomeDiscoveryDraft,
-  planHomeDiscoveryConfirmation, searchEssentialsView, selectPreset, setImportantDestinations,
+  discoveryGalleryView, planHomeDiscoveryConfirmation, presetSelected, searchEssentialsView, selectPreset, setImportantDestinations,
 } from './homeDiscoveryDraft.js';
-import { HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SECTIONS, presetIdentityKey } from './homeDiscoveryCatalog.js';
 import { essentialReview, neighborhoodSettingLabels } from './homeDiscoveryFlow.js';
 
 export const PROFILE_PATH = '/profile';
@@ -56,7 +56,16 @@ export const PROFILE_THEMES = Object.freeze([
   Object.freeze({ key: 'space', name: 'The flexible home', phrase: 'spread out' }),
 ]);
 
-// Catalog identity → theme. Every preset identity is listed exactly once
+// Ranked like the rest, but never read for the name: Location & Neighborhood
+// features (it says nothing about where a home is), and not wanting a garage or
+// a basement (it says nothing about what a home has).
+export const PROFILE_UNTHEMED = Object.freeze([
+  'location:Cul-de-Sac', 'location:Walkable Neighborhood', 'location:Low-Traffic Street', 'location:No HOA',
+  'location:Public Transportation Access', 'location:Parks nearby', 'location:Privacy',
+  'exterior:No Garage', 'features:No Basement',
+]);
+
+// Catalog identity → theme. Every other preset identity is listed exactly once
 // (test/home-profile.test.js checks it).
 export const PROFILE_THEME_OF = Object.freeze({
   'features:Countertop Seating': 'gather',
@@ -80,6 +89,8 @@ export const PROFILE_THEME_OF = Object.freeze({
   'features:Windows Overlooking the Yard': 'outdoors',
   'exterior:Open Lawn': 'outdoors',
   'exterior:Fenced yard': 'outdoors',
+  'exterior:Privacy Fencing': 'outdoors',
+  'exterior:Unfenced Yard': 'outdoors',
   'exterior:Garden Space': 'outdoors',
   'exterior:Patio / deck': 'outdoors',
   'features:Original Architectural Details': 'character',
@@ -87,6 +98,9 @@ export const PROFILE_THEME_OF = Object.freeze({
   'features:Large Windows': 'character',
   'features:Hardwood Flooring': 'character',
   'features:Exposed Brick or Beams': 'character',
+  'features:Laundry Room': 'ease',
+  'exterior:Front porch': 'outdoors',
+  'features:Architectural Character': 'character',
   'features:Playroom': 'space',
   'features:Full Basement': 'space',
   'features:Finished basement': 'space',
@@ -150,7 +164,7 @@ export function homeProfileView(confirmedRaw, privateContext = null) {
     .map((setting) => `${criterionDisplayLabel('location', setting.label)} (${LEVEL[setting.tier] || 'Important'})`);
   const collection = homeCollectionView(draft).filter((bucket) => bucket.key !== FRESH_PICKS);
   const featureCount = collection.reduce((sum, bucket) => sum + bucket.items.length, 0);
-  const essentialsSet = essentials.filter((entry) => entry.firmness).length;
+  const essentialsSet = essentials.filter((entry) => entry.level).length;
   const hasLocation = Boolean(location.settings.length || location.amenities.length || location.destinations.length || kept.length);
   return {
     personalization: homeProfilePersonalization(confirmedRaw),
@@ -186,20 +200,22 @@ export const addProfilePreset = (rawDraft, presetId) => settleFreshPicks(selectP
 export const removeProfilePreset = (rawDraft, presetId) => deselectPreset(rawDraft, presetId);
 export const addProfileCustomFeature = (rawDraft, text) => settleFreshPicks(addCustomFeature(rawDraft, text));
 
-// The approved catalog, by section, for "Add features": each preset with
-// whether it is in the collection. Gated presets are listed as unavailable,
-// exactly as in Discovery.
+// For "Add features": garage type, basement and yard, then the approved 24
+// features by gallery group, each with whether it is in the collection. A
+// feature the gallery no longer offers stays in the buyer's collection, and
+// "Add your own" still finds it.
 export function profileCatalogView(rawDraft) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
-  return HOME_DISCOVERY_SECTIONS.map((section) => ({
-    key: section.key,
-    title: section.title,
-    presets: HOME_DISCOVERY_PRESETS.filter((preset) => preset.section === section.key).map((preset) => {
-      const item = draft.collection[presetIdentityKey(preset)];
-      const selected = Boolean(item) && (!preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value));
-      return { id: preset.id, label: preset.label, available: preset.availability.status === 'available', selected };
-    }),
-  }));
+  const basics = {
+    key: 'basics',
+    title: 'Garage, basement and yard',
+    presets: BASICS_FEATURE_IDS.map(homeDiscoveryPreset).map((preset) => ({ id: preset.id, label: preset.label, selected: presetSelected(draft, preset) })),
+  };
+  return [basics, ...discoveryGalleryView(draft).groups.map((group) => ({
+    key: group.key,
+    title: group.title,
+    presets: group.cards.map(({ id, label, selected }) => ({ id, label, selected })),
+  }))];
 }
 
 const cleanDestination = (entry) => ({ label: String(entry?.label || ''), address: String(entry?.address || ''), maxDriveMinutes: entry?.maxDriveMinutes ?? null });

@@ -13,7 +13,7 @@ import { SourcePhoto } from '@/components/PublicFeatureArtwork';
 // isn't in the listing yet, so it stays unknown rather than counting against it.
 const heroNote = [
   { label: 'Front porch', state: 'Yes', met: true },
-  { label: 'Mature trees', state: 'Yes', met: true },
+  { label: 'Home office', state: 'Yes', met: true },
   { label: 'Garage', state: 'Not listed yet', met: false },
 ];
 const closingHomes = [[70, 227, 409, 425], [533, 227, 389, 425], [979, 227, 400, 425]];
@@ -64,7 +64,7 @@ export default function PublicLanding() {
         </div>
         <figure className="pl-hero-visual"><Image src="/images/Warm Cottage.png" alt="A welcoming cottage with a front porch at golden hour" fill priority sizes="(max-width: 900px) 100vw, 58vw" />
           <figcaption className="pl-hero-note">
-            <span className="sr-only">Illustrative example: the front porch and mature trees match your priorities. The garage isn’t listed yet, and unknown isn’t no.</span>
+            <span className="sr-only">Illustrative example: the front porch and home office match your priorities. The garage isn’t listed yet, and unknown isn’t no.</span>
             <span className="pl-hero-note-head" aria-hidden="true"><span className="pl-hero-note-kicker">How this one fits you</span><span className="pl-hero-note-tag">Example</span></span>
             <ul aria-hidden="true">{heroNote.map(({ label, state, met }) => <li key={label} className={met ? 'is-met' : 'is-unknown'}>
               <Heart size={16} fill={met ? 'currentColor' : 'none'} strokeWidth={met ? 0 : 2} /><span>{label}</span><small>{state}</small>

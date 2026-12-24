@@ -10,7 +10,7 @@ export const features = [
   {
     id: 'priorities', short: 'Priorities', title: 'Rank what matters',
     copy: 'Pick the features you care about, then decide how much each one matters to you.',
-    alt: 'Illustrated priorities: Home Office is Must Have, Fenced Yard is Important, and Soaking Tub is Nice to Have.',
+    alt: 'Illustrated priorities: Home Office is Must Have, Fenced Yard is Important, and Eat-in Kitchen is Nice to Have.',
   },
   {
     id: 'listings', short: 'Save', title: 'Save homes from anywhere',

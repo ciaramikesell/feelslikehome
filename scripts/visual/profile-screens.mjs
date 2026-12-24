@@ -20,8 +20,8 @@ const WIDTHS = [
 const flag = (page, name) => page.evaluate((n) => document.documentElement.setAttribute(n, ''), name);
 const editEssentials = async (page) => {
   await page.getByRole('button', { name: 'Edit search essentials' }).click();
-  await page.getByLabel('Maximum budget').fill('700000');
-  await page.getByRole('group', { name: 'Maximum budget: firm or flexible' }).getByLabel('Flexible').check();
+  await page.getByLabel('Maximum budget', { exact: true }).fill('700000');
+  await page.getByLabel('How much maximum budget matters').selectOption('important');
 };
 const SHOTS = [
   ['profile-reveal', 'state=revealed'],
@@ -34,7 +34,7 @@ const SHOTS = [
   ['profile-large', 'state=large'],
   ['profile-edit-essentials', 'state=returning', editEssentials],
   ['profile-edit-location', 'state=returning', async (page) => {
-    await page.getByRole('button', { name: 'Edit location preferences' }).click();
+    await page.getByRole('button', { name: 'Edit places' }).click();
     await page.locator('.nd-cards[data-layout=settings]').getByRole('checkbox', { name: 'Suburban', exact: true }).check();
   }],
   ['profile-edit-collection', 'state=returning', async (page) => {
@@ -61,9 +61,9 @@ const SHOTS = [
     await page.getByText('Choose which change to keep').waitFor();
   }],
   ['profile-destinations-blocked', 'state=draft', async (page) => {
-    await page.getByRole('button', { name: 'Edit location preferences' }).click();
+    await page.getByRole('button', { name: 'Edit places' }).click();
     await page.getByRole('button', { name: 'Remove Work' }).click();
-    await page.getByRole('button', { name: 'Save location' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await page.waitForSelector('.nd-save-blocked');
   }],
 ];

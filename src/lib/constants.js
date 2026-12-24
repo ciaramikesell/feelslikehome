@@ -262,6 +262,9 @@ const CRITERION_DISPLAY_LABEL_OVERRIDES = {
   'exterior:Detached garage': 'Detached Garage',
   'exterior:Large backyard': 'Large Backyard',
   'exterior:Front porch': 'Front Porch',
+  // Home Discovery's wording: the buyer's own accessibility needs, not a claim
+  // of ADA compliance. Stored identity unchanged.
+  'features:ADA Accessibility': 'Accessibility Features',
 };
 
 // Additive catalog metadata. Stored priority identities remain `category:label`;

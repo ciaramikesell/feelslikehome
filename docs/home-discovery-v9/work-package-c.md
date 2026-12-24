@@ -149,7 +149,7 @@ There are no blended scores, no new permissions, no billing and no invented part
 
 ## 5. Sharing and the touring guide
 
-Both stay in their Figma positions, labelled *Coming later*, and neither is a button. Sharing uses the outlined secondary treatment. Its note says destinations, addresses and private notes will never be included. There is no public URL.
+**Superseded:** the three-step refinement removed both placeholders; neither is shown until it exists. Previously: both stay in their Figma positions, labelled *Coming later*, and neither is a button. Sharing uses the outlined secondary treatment. Its note says destinations, addresses and private notes will never be included. There is no public URL.
 
 ## 6. Reusable pieces
 

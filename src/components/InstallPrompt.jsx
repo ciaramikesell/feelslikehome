@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Download, Share, X } from 'lucide-react';
 import { BrandMark } from '@/components/ui';
 import { isNativeApp } from '@/lib/platform';
+import { installPromptSuppressed } from '@/lib/installPrompt';
 
 const DISMISS_KEY = 'flh-install-dismissed';
 
@@ -18,6 +20,7 @@ function isIOS() {
 }
 
 export default function InstallPrompt() {
+  const pathname = usePathname();
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [showIOSHint, setShowIOSHint] = useState(false);
   const [dismissed, setDismissed] = useState(true); // starts hidden until we know it's safe to show
@@ -76,6 +79,9 @@ export default function InstallPrompt() {
     dismiss();
   };
 
+  // Onboarding is never interrupted. The browser's offer is still captured, so
+  // the banner is there as soon as the person has moved on.
+  if (installPromptSuppressed(pathname)) return null;
   if (dismissed || modalOpen || (!deferredPrompt && !showIOSHint)) return null;
 
   return (

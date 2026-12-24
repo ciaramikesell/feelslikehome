@@ -271,7 +271,8 @@ test('flag off: no touring query runs and every page keeps its current behavior'
   const profile = read('src/app/profile/page.js');
   assert.match(profile, /touringExperienceEnabled\(\) && await resolveTouringAccess/);
   const homeProfile = read('src/components/profile/HomeProfile.jsx');
-  assert.match(homeProfile, /touringVisits == null/, 'the placeholder stays when touring is off');
+  assert.match(homeProfile, /touringVisits/);
+  assert.doesNotMatch(homeProfile, /coming later/i, 'nothing about touring is shown when it is off');
   // HomesBoard: with no touring prop, the board is as before.
   const board = read('src/components/HomesBoard.jsx');
   assert.match(board, /touring = null \}\) \{/);

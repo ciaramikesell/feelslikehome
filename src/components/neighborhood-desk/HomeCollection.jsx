@@ -1,41 +1,27 @@
 'use client';
 
-// The interactive Home Collection (spec §3; Figma "Home Collection" frames).
+// The interactive Home Collection: what a buyer chose, under Must Have,
+// Important and Nice to Have (three columns on desktop, stacked on phones and
+// tablets). Used by Step 3's final review and the permanent Home Profile.
 //
-//   • Fresh Picks above Must Have, Important and Nice to Have (three columns
-//     on desktop, stacked on phones and tablets).
 //   • Every chip is a button: click, tap or Enter opens a small move menu in
-//     place — Move to Must Have / Important / Nice to Have, Remove from
-//     collection, Cancel. That is the keyboard and touch way to move, and
-//     needs no dragging. On desktop a chip can also be dragged to a level.
+//     place (move to another level, remove, cancel). That is the keyboard and
+//     touch way to move, and needs no dragging. On desktop a chip can also be
+//     dragged to a level.
 //   • Removal is undoable from the bar that appears ("… removed · Undo").
 //   • Moves, removals and undo are announced politely.
-//   • `variant` 'disclosure' is the compact line that expands in place (no
-//     navigation, so the question keeps its scroll position); 'panel' is
-//     always open. On phones a large collection opens with only Fresh Picks
-//     expanded; each level opens on its own and stays as the buyer left it.
+//   • On phones each level folds on its own and stays as the buyer left it.
 //
-// No product rules: `view` is homeCollectionView(); the screen applies the
-// draft operations behind onMove / onRemove / onUndo. Fresh Picks is never a
-// destination (a new pick lands there).
+// No product rules: the screen passes the buckets in `view` and applies the
+// draft operations behind onMove / onRemove / onUndo.
 
 import { useEffect, useId, useRef, useState } from 'react';
 
-const cx = (...names) => names.filter(Boolean).join(' ');
 const MOVE_TARGETS = [
   { key: 'must', title: 'Must Have' },
   { key: 'important', title: 'Important' },
   { key: 'nice', title: 'Nice to Have' },
 ];
-const BUCKET_EMPTY = {
-  fresh_picks: 'New picks land here.',
-  must: 'Nothing here yet.',
-  important: 'Nothing here yet.',
-  nice: 'Nothing here yet.',
-};
-// Above this many features, a phone opens the collection with only Fresh
-// Picks expanded, so the levels don't push the question far away.
-const COMPACT_THRESHOLD = 12;
 
 function ChipMenu({ item, bucket, onMove, onRemove, onClose }) {
   const firstRef = useRef(null);
@@ -56,7 +42,7 @@ function ChipMenu({ item, bucket, onMove, onRemove, onClose }) {
             {`Move to ${target.title}`}
           </button>
         ))}
-        <button type="button" className="nd-chip-menu-action" data-tone="remove" onClick={() => onRemove(item)}>Remove from collection</button>
+        <button type="button" className="nd-chip-menu-action" data-tone="remove" onClick={() => onRemove(item)}>Remove</button>
         <button type="button" className="nd-chip-menu-action" data-tone="cancel" onClick={() => onClose(true)}>Cancel</button>
       </div>
     </div>
@@ -66,15 +52,13 @@ function ChipMenu({ item, bucket, onMove, onRemove, onClose }) {
 function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey, chipRefs, dragKey, setDragKey, onMove, onRemove, draggable }) {
   const [dropping, setDropping] = useState(false);
   const bodyId = useId();
-  const acceptsDrop = bucket.key !== 'fresh_picks';
-  const count = bucket.key === 'fresh_picks' && bucket.items.length ? `${bucket.items.length} new` : String(bucket.items.length);
   const menuItem = bucket.items.find((item) => item.key === menuKey);
   const closeMenu = (refocus) => {
     const key = menuKey;
     setMenuKey(null);
     if (refocus) requestAnimationFrame(() => chipRefs.current.get(key)?.focus());
   };
-  const dropProps = acceptsDrop && draggable ? {
+  const dropProps = draggable ? {
     onDragOver: (event) => {
       if (!dragKey || bucket.items.some((item) => item.key === dragKey)) return;
       event.preventDefault();
@@ -93,7 +77,7 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
   const heading = (
     <>
       <span className="nd-bucket-title">{bucket.title}</span>
-      <span className="nd-bucket-count">{count}</span>
+      <span className="nd-bucket-count">{bucket.items.length}</span>
     </>
   );
   return (
@@ -131,7 +115,8 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
                   onDragEnd={draggable ? () => setDragKey(null) : undefined}
                   onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
                 >
-                  <span className="nd-chip-grip" aria-hidden="true" />
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a small card derivative */}
+                  {item.picture && <img className="nd-chip-picture" src={item.picture.src} alt="" loading="lazy" decoding="async" width="28" height="28" />}
                   <span>
                     {item.displayLabel}
                     {item.source === 'custom' && <span className="nd-chip-custom"> · Custom</span>}
@@ -140,7 +125,7 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
               </li>
             ))}
           </ul>
-        ) : <p className="nd-bucket-empty">{BUCKET_EMPTY[bucket.key]}</p>}
+        ) : <p className="nd-bucket-empty">Nothing here yet.</p>}
         {menuItem && <ChipMenu item={menuItem} bucket={bucket} onMove={(item, target) => { setMenuKey(null); onMove(item, target); requestAnimationFrame(() => chipRefs.current.get(item.key)?.focus()); }} onRemove={(item) => { setMenuKey(null); onRemove(item); }} onClose={closeMenu} />}
       </div>
     </section>
@@ -148,32 +133,20 @@ function Bucket({ bucket, collapsible, collapsed, onToggle, menuKey, setMenuKey,
 }
 
 export default function HomeCollection({
-  view, summary, variant = 'disclosure', compact = false, draggable = false, onMove, onRemove, onUndo, undo = null,
-  announcement = '', headingLevel = 2, children, memory = null, actions = null, hint = null,
+  id = undefined, view, summary, compact = false, draggable = false, onMove, onRemove, onUndo, undo = null,
+  announcement = '', headingLevel = 2, title = 'Home Collection', noun = ['feature', 'features'], children, memory = null, actions = null, hint = null,
 }) {
-  // `memory` (optional, a ref owned by the screen) keeps whether the compact
-  // collection was open, and which levels were collapsed, from step to step.
-  const [open, setOpenState] = useState(variant === 'panel' || Boolean(memory?.current?.open));
   const [menuKey, setMenuKey] = useState(null);
   const [dragKey, setDragKey] = useState(null);
   const chipRefs = useRef(new Map());
-  const toggleRef = useRef(null);
-  const bodyId = useId();
-  // Which levels are collapsed on a phone: decided once, from the size of the
-  // collection when it is first shown, then left as the buyer sets it.
-  const [collapsed, setCollapsedState] = useState(() => new Set(memory?.current?.collapsed
-    || (summary.total > COMPACT_THRESHOLD ? ['must', 'important', 'nice'] : [])));
-  const setOpen = (update) => setOpenState((current) => {
-    const next = typeof update === 'function' ? update(current) : update;
-    if (memory && variant !== 'panel') memory.current = { ...memory.current, open: next };
-    return next;
-  });
+  // Which levels are folded on a phone. `memory` (optional, a ref owned by the
+  // screen) starts it and keeps it as the buyer leaves it.
+  const [collapsed, setCollapsedState] = useState(() => new Set(memory?.current?.collapsed || []));
   const setCollapsed = (update) => setCollapsedState((current) => {
     const next = update(current);
     if (memory) memory.current = { ...memory.current, collapsed: [...next] };
     return next;
   });
-  useEffect(() => { if (variant === 'panel') setOpen(true); }, [variant]);
   // A menu for an item that has left the collection closes.
   useEffect(() => {
     if (menuKey && !view.some((bucket) => bucket.items.some((item) => item.key === menuKey))) setMenuKey(null);
@@ -194,75 +167,43 @@ export default function HomeCollection({
   };
   const remove = (item) => onRemove(item.key);
 
-  const body = (
-    <>
-      <div className="nd-collection-grid">
-        {view.map((bucket) => (
-          <Bucket
-            key={bucket.key}
-            bucket={bucket}
-            collapsible={compact && bucket.key !== 'fresh_picks'}
-            collapsed={collapsed.has(bucket.key)}
-            onToggle={() => toggleBucket(bucket.key)}
-            menuKey={menuKey}
-            setMenuKey={setMenuKey}
-            chipRefs={chipRefs}
-            dragKey={dragKey}
-            setDragKey={setDragKey}
-            onMove={move}
-            onRemove={remove}
-            draggable={draggable}
-          />
-        ))}
-      </div>
-      {undo && (
-        <div className="nd-undo" role="status">
-          <span><strong>{undo.label}</strong> removed</span>
-          <button type="button" className="nd-button nd-button-secondary" onClick={onUndo}>Undo</button>
-        </div>
-      )}
-      {children}
-    </>
-  );
-
   return (
-    <section className="nd-collection" data-variant={variant} aria-label="Home Collection">
+    <section className="nd-collection" data-variant="panel" aria-label={title}>
       <p className="nd-sr-only" aria-live="polite">{announcement}</p>
-      {variant === 'panel' ? (
-        <>
-          <div className="nd-collection-panel-head">
-            <Heading className="nd-collection-heading">Home Collection</Heading>
-            <span className="nd-collection-total">{`${summary.total} ${summary.total === 1 ? 'feature' : 'features'}`}</span>
+      <div className="nd-collection-panel-head">
+        <Heading id={id} className="nd-collection-heading">{title}</Heading>
+        <span className="nd-collection-total">{`${summary.total} ${noun[summary.total === 1 ? 0 : 1]}`}</span>
+      </div>
+      {actions}
+      {summary.total > 0 && <p className="nd-helper nd-collection-hint">{hint || `Choose a feature to move or remove it${draggable ? ', or drag it to a level' : ''}.`}</p>}
+      <div className="nd-collection-panel-body">
+        <div className="nd-collection-grid">
+          {view.map((bucket) => (
+            <Bucket
+              key={bucket.key}
+              bucket={bucket}
+              collapsible={compact}
+              collapsed={collapsed.has(bucket.key)}
+              onToggle={() => toggleBucket(bucket.key)}
+              menuKey={menuKey}
+              setMenuKey={setMenuKey}
+              chipRefs={chipRefs}
+              dragKey={dragKey}
+              setDragKey={setDragKey}
+              onMove={move}
+              onRemove={remove}
+              draggable={draggable}
+            />
+          ))}
+        </div>
+        {undo && (
+          <div className="nd-undo" role="status">
+            <span><strong>{undo.label}</strong> removed</span>
+            <button type="button" className="nd-button nd-button-secondary" onClick={onUndo}>Undo</button>
           </div>
-          {actions}
-          {summary.total > 0 && <p className="nd-helper nd-collection-hint">{hint || `Choose a feature to move or remove it${draggable ? ', or drag it to a level' : ''}. Sorting is optional.`}</p>}
-          <div className="nd-collection-panel-body">{body}</div>
-        </>
-      ) : (
-        <>
-          <button
-            type="button"
-            ref={toggleRef}
-            className="nd-collection-toggle"
-            data-compact={compact ? 'true' : undefined}
-            data-filled={summary.total ? 'true' : undefined}
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => setOpen((value) => !value)}
-          >
-            <span>
-              <span className="nd-collection-title">Home Collection</span>
-              <span className="nd-collection-count">{summary.text}</span>
-            </span>
-            <span className="nd-chevron" aria-hidden="true" />
-          </button>
-          <div id={bodyId} className="nd-collection-body" hidden={!open}>
-            {summary.total > 0 && <p className="nd-helper nd-collection-hint">Choose a feature to move or remove it. Sorting is optional.</p>}
-            {body}
-            {compact && <button type="button" className="nd-button nd-button-primary nd-button-block nd-collection-done" onClick={() => { setOpen(false); toggleRef.current?.focus(); }}>Done</button>}
-          </div>
-        </>
-      )}
+        )}
+        {children}
+      </div>
     </section>
   );
 }

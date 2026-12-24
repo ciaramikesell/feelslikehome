@@ -1,4 +1,4 @@
-// Home Discovery V9 Work package A: the six-step shell, the Welcome, Step 1
+// Home Discovery V9 Work package A: the shell, the introduction, Step 1
 // (search essentials) and the scoped Neighborhood Desk components. Pure rules
 // run here; the screens themselves are exercised in a browser by
 // scripts/visual/discovery-e2e.mjs, and Step 1 persistence against a real
@@ -9,8 +9,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DISCOVERY_HANDOFF_PATH, ESSENTIAL_FIELDS, WELCOME, WELCOME_PATHS, collectionSummary, discoveryHref, discoveryProgress,
-  essentialFirmness, formatEssentialValue, isDiscoveryHandoff, nextDiscoveryStep, parseDiscoveryStep, parseEssentialInput,
-  previousDiscoveryStep, welcomeDestination,
+  formatEssentialValue, isDiscoveryHandoff, nextDiscoveryScreen, parseDiscoveryScreen, parseEssentialInput, previousDiscoveryScreen, welcomeDestination,
 } from '../src/lib/homeDiscoveryFlow.js';
 import {
   createHomeDiscoveryDraft, homeCollectionView, planHomeDiscoveryConfirmation, relaxFirmRequirement, SEARCH_ESSENTIALS,
@@ -26,32 +25,40 @@ const apply = (draft, ...ops) => ops.reduce((current, op) => op(current), draft)
 
 /* --------------------------------- navigation -------------------------------- */
 
-test('navigation: the Welcome, then six numbered steps carried in the URL', () => {
-  assert.equal(parseDiscoveryStep(undefined), WELCOME);
-  for (const bad of ['0', '7', '-1', 'two', '1.5', '', '99']) assert.equal(parseDiscoveryStep(bad), WELCOME, bad);
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => parseDiscoveryStep(String(n))), [1, 2, 3, 4, 5, 6]);
+test('navigation: the introduction, then three steps carried in the URL', () => {
+  assert.equal(parseDiscoveryScreen(undefined), WELCOME);
+  for (const bad of ['0', '7', '-1', 'two', '1.5', '', '99']) assert.equal(parseDiscoveryScreen(bad), WELCOME, bad);
+  assert.equal(parseDiscoveryScreen('1'), 'basics');
+  assert.equal(parseDiscoveryScreen('2'), 'features');
+  assert.equal(parseDiscoveryScreen('3'), 'dealbreakers');
+  assert.equal(parseDiscoveryScreen('3', 'bonuses'), 'bonuses');
+  assert.equal(parseDiscoveryScreen('3', 'review'), 'review');
+  assert.equal(parseDiscoveryScreen('3', 'castle'), 'dealbreakers');
+  // A bookmark from the six steps still lands somewhere sensible.
+  assert.deepEqual(['4', '5', '6'].map((step) => parseDiscoveryScreen(step)), ['features', 'features', 'dealbreakers']);
+  const keys = ['basics', 'features', 'dealbreakers', 'bonuses', 'review'];
+  for (const key of [WELCOME, ...keys]) {
+    const params = new URL(discoveryHref(key), 'http://x').searchParams;
+    assert.equal(parseDiscoveryScreen(params.get('step') ?? undefined, params.get('part') ?? undefined), key, 'the link opens the same screen');
+  }
   assert.equal(discoveryHref(WELCOME), '/discovery');
-  assert.equal(discoveryHref(3), '/discovery?step=3');
-  assert.equal(discoveryHref(1, '/dev/discovery'), '/dev/discovery?step=1');
-  assert.equal(nextDiscoveryStep(WELCOME), 1);
-  assert.equal(nextDiscoveryStep(5), 6);
-  assert.equal(nextDiscoveryStep(6), null, 'the Home Profile is a destination, not Step 7');
-  assert.equal(previousDiscoveryStep(1), WELCOME);
-  assert.equal(previousDiscoveryStep(6), 5, 'Back from the Final review returns to Step 5');
+  assert.equal(discoveryHref('basics', '/dev/discovery'), '/dev/discovery?step=1');
+  assert.deepEqual([WELCOME, ...keys].map(nextDiscoveryScreen), [...keys, null], 'the Home Profile is a destination, not a step');
+  assert.deepEqual(keys.map(previousDiscoveryScreen), [WELCOME, ...keys.slice(0, -1)]);
 });
 
-test('progress: approved labels, "Step N of 6", and done / current / upcoming segments', () => {
-  assert.equal(discoveryProgress(WELCOME), null, 'the Welcome is outside the numbered progress');
-  const one = discoveryProgress(1);
-  assert.equal(one.caption, 'Step 1 of 6');
-  assert.equal(one.label, 'Search essentials');
-  assert.deepEqual(one.segments.map((s) => s.state), ['current', 'upcoming', 'upcoming', 'upcoming', 'upcoming', 'upcoming']);
-  const five = discoveryProgress(5, [1, 2, 3, 4, 5]);
-  assert.equal(five.label, 'Character & outdoor living');
-  assert.deepEqual(five.segments.map((s) => s.state), ['done', 'done', 'done', 'done', 'current', 'upcoming']);
+test('progress: approved labels, "Step N of 3", and done / current / upcoming segments', () => {
+  assert.equal(discoveryProgress(WELCOME), null, 'the introduction is outside the numbered progress');
+  const one = discoveryProgress('basics');
+  assert.deepEqual([one.caption, one.label], ['Step 1 of 3', 'The Basics']);
+  assert.deepEqual(one.segments.map((s) => s.state), ['current', 'upcoming', 'upcoming']);
+  for (const key of ['dealbreakers', 'bonuses', 'review']) {
+    const three = discoveryProgress(key, [1, 2, 3]);
+    assert.deepEqual([three.caption, three.label], ['Step 3 of 3', 'Rank Priorities']);
+    assert.deepEqual(three.segments.map((s) => s.state), ['done', 'done', 'current']);
+  }
   // A step visited earlier (then left by Back) still shows as done.
-  assert.equal(discoveryProgress(2, [1, 2, 3, 4]).segments[3].state, 'done');
-  assert.equal(discoveryProgress(6).label, 'Final review');
+  assert.equal(discoveryProgress('features', [1, 2, 3]).segments[2].state, 'done');
 });
 
 test('Welcome: nothing chosen means nowhere to go; renters keep the existing onboarding', () => {
@@ -72,10 +79,9 @@ test('Welcome: nothing chosen means nowhere to go; renters keep the existing onb
 
 test('essentials: the approved six fields, in order, each on its existing storage', () => {
   assert.deepEqual(ESSENTIAL_FIELDS.map((f) => f.label), [
-    'Maximum budget', 'Minimum bedrooms', 'Minimum bathrooms', 'Minimum square footage', 'Minimum lot size', 'Minimum garage capacity',
+    'Maximum budget', 'Minimum bedrooms', 'Minimum bathrooms', 'Minimum home square footage', 'Minimum lot size', 'Minimum garage capacity',
   ]);
   for (const f of ESSENTIAL_FIELDS) assert.ok(SEARCH_ESSENTIALS[f.field], f.field);
-  assert.equal(ESSENTIAL_FIELDS.find((f) => f.field === 'lotSizeTarget').unit, 'sq ft', 'square feet is the approved lot-size default');
 });
 
 test('essentials: typed text is parsed strictly; blank clears; nothing is guessed', () => {
@@ -93,32 +99,20 @@ test('essentials: typed text is parsed strictly; blank clears; nothing is guesse
   assert.equal(formatEssentialValue('bedsMin', ''), '');
 });
 
-test('essentials: lot size is asked in square feet and stored in acres, the unit Match scores', () => {
+test('essentials: a lot size in square feet is stored in acres, the unit Match scores', () => {
   for (const sqft of [43560, 8000, 10000, 5227, 217800]) {
-    const { value } = parseEssentialInput('lotSizeTarget', String(sqft));
+    const { value } = parseEssentialInput('lotSizeTarget', String(sqft), { lotUnit: 'sqft' });
     assert.ok(Math.abs(Number(value) * 43560 - sqft) < 0.5, `${sqft} sq ft round-trips`);
-    assert.equal(formatEssentialValue('lotSizeTarget', value), sqft.toLocaleString('en-US'));
+    assert.equal(formatEssentialValue('lotSizeTarget', value, { lotUnit: 'sqft' }), sqft.toLocaleString('en-US'));
     // Draft validation accepts it as a decimal number of acres.
     const draft = setSearchEssential(createHomeDiscoveryDraft(null), 'lotSizeTarget', { value, firm: true });
     const { priorities } = planHomeDiscoveryConfirmation(draft, null);
     assert.ok(Math.abs(lotSizeAcres(`${priorities.lotSizeTarget.value} acres`) - sqft / 43560) < 1e-5);
   }
-  assert.ok(parseEssentialInput('lotSizeTarget', '0.25').error, 'a fraction of a square foot is refused, not read as acres');
+  assert.ok(parseEssentialInput('lotSizeTarget', '0.25', { lotUnit: 'sqft' }).error, 'a fraction of a square foot is refused, not read as acres');
 });
 
-test('essentials: Firm / Flexible is never preselected for a new value', () => {
-  const view = { value: '650000' };
-  assert.equal(essentialFirmness(undefined, view, null), null);
-  assert.equal(essentialFirmness({ value: '650000' }, view, { value: '', tier: 'important' }), null);
-  assert.equal(essentialFirmness({ firm: true }, view, null), 'firm');
-  assert.equal(essentialFirmness({ relaxed: true }, view, null), 'flexible');
-  assert.equal(essentialFirmness(undefined, { value: '' }, null), null, 'no control without a valid value');
-  // A returning buyer's confirmed values show as they are.
-  assert.equal(essentialFirmness(undefined, view, { value: '600000', tier: 'must' }), 'firm');
-  assert.equal(essentialFirmness(undefined, view, { value: '600000', tier: 'important' }), 'flexible');
-});
-
-test('essentials: blank creates nothing; Firm is a Must Have; Flexible keeps the existing level', () => {
+test('essentials: blank creates nothing; a new number is Important unless the buyer says otherwise', () => {
   const blank = createHomeDiscoveryDraft(null);
   assert.deepEqual(planHomeDiscoveryConfirmation(blank, null).changes, [], 'a skipped Step 1 writes nothing');
   const draft = apply(blank,
@@ -127,43 +121,41 @@ test('essentials: blank creates nothing; Firm is a Must Have; Flexible keeps the
     (d) => setSearchEssential(d, 'garageSpacesMin', { value: '2' }));
   const { priorities } = planHomeDiscoveryConfirmation(draft, null);
   assert.deepEqual(priorities.budget, { value: '650000', tier: 'must' });
-  assert.deepEqual(priorities.bedsMin, { value: '3', tier: 'important' }, 'Flexible keeps the default level');
-  assert.deepEqual(priorities.garageSpacesMin, { value: '2', tier: 'nice' }, 'garage capacity persists at its default level');
+  assert.deepEqual(priorities.bedsMin, { value: '3', tier: 'important' });
+  assert.deepEqual(priorities.garageSpacesMin, { value: '2', tier: 'important' }, 'garage capacity too');
   assert.equal(priorities.bathsMin.value, '', 'an unanswered field stays open');
   // A returning buyer's confirmed Must Have becomes Important only by an explicit Flexible.
   const confirmed = normalizePriorities({ searchType: 'purchase', budget: { value: '600000', tier: 'must' } });
   const view = searchEssentialsView(createHomeDiscoveryDraft(confirmed), confirmed).find((e) => e.field === 'budget');
-  assert.deepEqual(view, { field: 'budget', label: 'Budget', value: '600000', firm: true });
+  assert.deepEqual(view, { field: 'budget', label: 'Budget', value: '600000', tier: 'must' });
   assert.deepEqual(planHomeDiscoveryConfirmation(relaxFirmRequirement(createHomeDiscoveryDraft(confirmed), 'budget'), confirmed).priorities.budget, { value: '600000', tier: 'important' });
 });
 
-test('essentials: lot size — Firm is a Must Have, Flexible is Nice to Have for a new buyer, blank is nothing', () => {
-  const sqft = (n) => parseEssentialInput('lotSizeTarget', String(n)).value;
+test('essentials: lot size — Important for a new buyer, blank is nothing, and a returning buyer’s level is kept', () => {
+  const sqft = (n) => parseEssentialInput('lotSizeTarget', String(n), { lotUnit: 'sqft' }).value;
   const lot = (draft, confirmed = null) => planHomeDiscoveryConfirmation(draft, confirmed).priorities.lotSizeTarget;
   const fresh = createHomeDiscoveryDraft(null);
   // Blank: no requirement, unscored.
   assert.deepEqual(lot(fresh), { value: '', tier: 'dontcare' });
   assert.deepEqual(lot(setSearchEssential(fresh, 'lotSizeTarget', { value: '' })), { value: '', tier: 'dontcare' });
-  // Entered and left Flexible (unchosen or chosen): Nice to Have.
+  // Entered with no level: Important.
   const entered = setSearchEssential(fresh, 'lotSizeTarget', { value: sqft(8000) });
-  assert.equal(lot(entered).tier, 'nice');
-  assert.equal(lot(relaxFirmRequirement(entered, 'lotSizeTarget')).tier, 'nice');
-  assert.equal(lot(setSearchEssential(entered, 'lotSizeTarget', { firm: false })).tier, 'nice');
+  assert.equal(lot(entered).tier, 'important');
+  assert.equal(lot(relaxFirmRequirement(entered, 'lotSizeTarget')).tier, 'important');
+  assert.equal(lot(setSearchEssential(entered, 'lotSizeTarget', { firm: false })).tier, 'important');
   // Firm: Must Have.
   assert.equal(lot(setSearchEssential(entered, 'lotSizeTarget', { firm: true })).tier, 'must');
-  // Step 1 shows it as not firm.
-  assert.equal(searchEssentialsView(entered, null).find((e) => e.field === 'lotSizeTarget').firm, false);
-  // Only lot size changes: other flexible numbers keep their default level.
-  const beds = planHomeDiscoveryConfirmation(setSearchEssential(fresh, 'bedsMin', { value: '3' }), null).priorities.bedsMin;
-  assert.deepEqual(beds, { value: '3', tier: normalizePriorities({ searchType: 'purchase' }).bedsMin.tier });
-
-  // Returning buyers keep levels they set, including "not selected" on a lot size they entered.
+  // Returning buyers keep the levels they set.
   const base = normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' });
-  for (const tier of ['important', 'nice', 'dontcare']) {
+  for (const tier of ['important', 'nice']) {
     const confirmed = { ...base, lotSizeTarget: { value: '0.25', tier } };
     const changed = lot(setSearchEssential(createHomeDiscoveryDraft(confirmed), 'lotSizeTarget', { value: sqft(9000) }), confirmed);
     assert.equal(changed.tier, tier, `existing ${tier} kept`);
   }
+  // A stored number that was never counted stays uncounted until it is changed.
+  const uncounted = { ...base, lotSizeTarget: { value: '0.25', tier: 'dontcare' } };
+  assert.equal(lot(createHomeDiscoveryDraft(uncounted), uncounted).tier, 'dontcare');
+  assert.equal(lot(setSearchEssential(createHomeDiscoveryDraft(uncounted), 'lotSizeTarget', { value: sqft(9000) }), uncounted).tier, 'important');
   // A level set without a value is kept too.
   const levelOnly = { ...base, lotSizeTarget: { value: '', tier: 'important' } };
   assert.equal(lot(setSearchEssential(createHomeDiscoveryDraft(levelOnly), 'lotSizeTarget', { value: sqft(9000) }), levelOnly).tier, 'important');
@@ -181,9 +173,9 @@ test('navigation: a step change waits for a successful save, and stays put when 
   assert.match(goTo, /const saved = await flush\(\);\s*if \(!saved\) \{\s*setBlocked\(\{ target \}\);\s*return false;/, 'no navigation after a failed save');
   assert.ok(goTo.indexOf('if (!saved)') < goTo.indexOf('router.push'), 'the save result is checked before moving');
   // Back, Skip and Continue all go through goTo.
-  assert.match(source, /onBack=\{\(\) => goTo\(previousDiscoveryStep\(step\)\)\}/);
-  assert.match(source, /onSkip=\{next \? \(\) => goTo\(next\) : null\}/);
-  assert.match(source, /onContinue=\{ready \? \(isReview \? reveal : next \? \(\) => goTo\(next\) : null\) : null\}/);
+  assert.match(source, /onBack=\{\(\) => goTo\(previousDiscoveryScreen\(screen\)\)\}/);
+  assert.match(source, /onSkip=\{screen === 'dealbreakers' \|\| screen === 'bonuses' \? \(\) => goTo\(next\) : null\}/);
+  assert.match(source, /onContinue=\{leavingForRentals \? continueRenting : ready \? \(isReview \? reveal : \(\) => goTo\(next\)\) : null\}/);
   assert.equal((source.match(/router\.push\(/g) || []).length, 5, 'only goTo, the Welcome choices (made before any draft change) and leaving after confirmation navigate');
   // Confirming saves first too, inside the shared confirmation flow, and the
   // confirmed screen opens only on a confirmed outcome.
@@ -198,11 +190,6 @@ test('navigation: a step change waits for a successful save, and stays put when 
   assert.ok(hook.indexOf("setSaveState(pending.current.length ? 'pending' : 'saved')") > hook.indexOf('await services.update('), '"Saved" only after the save resolves');
 });
 
-test('essentials: the Firm / Flexible helper explains both in plain words', () => {
-  const screen = read('src/components/discovery/SearchEssentialsScreen.jsx');
-  assert.match(screen, /Firm means a home needs to meet it, so it becomes a Must Have\. Flexible means you’d still consider a home that falls a little short\./);
-});
-
 test('participation answers are presentation only: never written to preferences, never an invitation', () => {
   const draft = setDiscoveryAnswers(createHomeDiscoveryDraft(null), { participation: 'with_co_buyer', realtorInvolvement: 'working_with_one' });
   const { priorities, changes } = planHomeDiscoveryConfirmation(draft, null);
@@ -212,9 +199,9 @@ test('participation answers are presentation only: never written to preferences,
 });
 
 test('collection summary: empty state and running counts', () => {
-  assert.equal(collectionSummary(homeCollectionView(createHomeDiscoveryDraft(null))).text, '0 features · Your picks will appear here');
+  assert.equal(collectionSummary(homeCollectionView(createHomeDiscoveryDraft(null))).text, '0 features');
   const draft = apply(createHomeDiscoveryDraft(null), (d) => selectPreset(d, 'kitchen.walk-in-pantry'), (d) => selectPreset(d, 'additional.attached-garage'), (d) => selectPreset(d, 'additional.detached-garage'));
-  assert.deepEqual(collectionSummary(homeCollectionView(draft)), { total: 2, fresh: 2, text: '2 features · 2 Fresh Picks' }, 'Garage counts once');
+  assert.deepEqual(collectionSummary(homeCollectionView(draft)), { total: 2, fresh: 2, text: '2 features' }, 'Garage counts once');
 });
 
 /* --------------------------- release flag and isolation -------------------------- */

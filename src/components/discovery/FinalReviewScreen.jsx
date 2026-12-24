@@ -1,101 +1,135 @@
 'use client';
 
-// Step 6 — Final review, and what follows it.
+// Step 3's final review, and what follows it.
 //
-//   FinalReviewScreen  search essentials (Firm or Flexible), location
-//                      preferences and private destinations, each with Edit
-//                      back to its step. The interactive Home Collection is
-//                      passed in by the flow. Nothing has to be ranked again:
-//                      anything left in Fresh Picks becomes Important only at
-//                      confirmation.
+//   FinalReviewScreen  the completed Home Profile before it is confirmed:
+//                      everything the buyer chose, numbers included, under Must
+//                      Have, Important and Nice to Have, where each entry can be
+//                      moved or removed; then the private places, and anything
+//                      from earlier that is kept as it is.
 //   ConflictChoice     "Choose which change to keep": one competing edit at a
 //                      time, from the existing conflict contract
 //                      (planHomeDiscoveryConfirmation / resolveConfirmationConflict).
 //                      Nothing is preselected; the choice is saved to the
 //                      draft and applied only when the buyer confirms.
-//   ConfirmedScreen    the safe post-confirmation transition. Work package C
-//                      replaces its destination with the permanent Home Profile
-//                      (DISCOVERY_COMPLETION).
+//   ConfirmedScreen    the bridge to the permanent Home Profile while account
+//                      onboarding is finished (DISCOVERY_COMPLETION).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChoiceGroup, NdButton } from '@/components/neighborhood-desk/NeighborhoodDesk';
-import { discoveryLocationView, neighborhoodView, searchEssentialsView } from '@/lib/homeDiscoveryDraft';
+import { ChoiceGroup, NdButton, Notice } from '@/components/neighborhood-desk/NeighborhoodDesk';
+import HomeCollection from '@/components/neighborhood-desk/HomeCollection';
+import {
+  discoveryLocationView, discoveryPrioritiesView, neighborhoodView, removeCollectionItem, restoreSearchEssential, setDiscoveryPriority,
+  setSearchEssential, undoCollectionRemoval,
+} from '@/lib/homeDiscoveryDraft';
 import { criterionDisplayLabel } from '@/lib/constants';
 import {
-  DISCOVERY_COMPLETION, conflictValueText, destinationSummary, essentialReview, neighborhoodSettingLabels,
+  DISCOVERY_COMPLETION, LEVEL_LABELS, conflictValueText, destinationSummary, neighborhoodSettingLabels, priorityText,
 } from '@/lib/homeDiscoveryFlow';
+import { draftErrorMessage, featurePicture } from '@/components/discovery/FeatureGallery';
 
-const LEVEL = { must: 'Must Have', important: 'Important', nice: 'Nice to Have' };
+const BUCKETS = ['must', 'important', 'nice'];
 
-function ReviewHead({ title, onEdit, editLabel, level = 2 }) {
-  const Heading = `h${level}`;
-  return (
-    <div className="nd-review-head">
-      <Heading className={level === 2 ? 'nd-heading' : undefined}>{title}</Heading>
-      {onEdit && <button type="button" className="nd-edit" onClick={onEdit} aria-label={editLabel}>Edit</button>}
-    </div>
-  );
-}
-
-export default function FinalReviewScreen({ draft, confirmed, privateContext, onEdit, collection }) {
-  const essentials = useMemo(() => searchEssentialsView(draft, confirmed).map(essentialReview), [draft, confirmed]);
+export default function FinalReviewScreen({ draft, confirmed, privateContext, apply, onEdit, isDesktop }) {
+  const lotUnit = draft.answers.lotSizeUnit || null;
+  const entries = useMemo(() => discoveryPrioritiesView(draft, confirmed), [draft, confirmed]);
   const location = useMemo(() => discoveryLocationView(draft, confirmed, privateContext), [draft, confirmed, privateContext]);
-  // Location criteria a returning buyer already has (Cul-de-Sac, Sidewalks…):
-  // kept exactly as they are; listed so nothing is hidden.
-  const kept = useMemo(() => neighborhoodView(draft, confirmed).settings.filter((setting) => setting.selected), [draft, confirmed]);
-  const settings = neighborhoodSettingLabels(location.settings);
+  // Location criteria a returning buyer already has (Cul-de-Sac, Sidewalks…)
+  // and the context Discovery used to ask for: kept, and listed so nothing is
+  // hidden.
+  const kept = useMemo(() => [
+    ...neighborhoodView(draft, confirmed).settings.filter((setting) => setting.selected)
+      .map((setting) => `${criterionDisplayLabel('location', setting.label)} (${LEVEL_LABELS[setting.tier] || LEVEL_LABELS.important})`),
+    ...neighborhoodSettingLabels(location.settings),
+    ...location.amenities.map((entry) => entry.label),
+  ], [draft, confirmed, location]);
+  // A number that was stored but never counted stays exactly that.
+  const uncounted = entries.filter((entry) => entry.level === 'dontcare');
+  const view = BUCKETS.map((key) => ({
+    key,
+    title: LEVEL_LABELS[key],
+    items: entries.filter((entry) => entry.level === key)
+      .map((entry) => ({ key: entry.id, displayLabel: priorityText(entry, { lotUnit }), picture: featurePicture(entry.presetIds), source: entry.kind === 'custom' ? 'custom' : 'catalog' })),
+  }));
+  const total = view.reduce((sum, bucket) => sum + bucket.items.length, 0);
+
+  const memory = useRef({});
+  const [undo, setUndo] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [problem, setProblem] = useState(null);
+  const labelOf = (id) => { const entry = entries.find((candidate) => candidate.id === id); return entry ? priorityText(entry, { lotUnit }) : 'It'; };
+  const run = (operation, said) => {
+    try {
+      apply(operation);
+      setProblem(null);
+      setAnnouncement(said);
+      return true;
+    } catch (error) {
+      setProblem(draftErrorMessage(error));
+      return false;
+    }
+  };
+  const move = (id, level) => { run((current) => setDiscoveryPriority(current, id, level), `${labelOf(id)} moved to ${LEVEL_LABELS[level]}.`); };
+  const remove = (id) => {
+    const entry = entries.find((candidate) => candidate.id === id);
+    const label = labelOf(id);
+    const before = entry.field ? draft.essentials[entry.field] || null : null;
+    const removed = run((current) => (entry.field ? setSearchEssential(current, entry.field, { value: '' }) : removeCollectionItem(current, id)), `${label} removed. Undo is available.`);
+    if (removed) setUndo({ id, field: entry.field, before, label });
+  };
+  const undoRemoval = () => {
+    run((current) => (undo.field ? restoreSearchEssential(current, undo.field, undo.before) : undoCollectionRemoval(current, undo.id)), `${undo.label} is back.`);
+    setUndo(null);
+  };
 
   return (
     <>
-      <section className="nd-review-section" aria-labelledby="review-essentials">
-        <div className="nd-review-head">
-          <h2 id="review-essentials" className="nd-heading">Search essentials</h2>
-          <button type="button" className="nd-edit" onClick={() => onEdit(1)} aria-label="Edit search essentials">Edit</button>
+      <HomeCollection
+        view={view}
+        title="Your Home Profile"
+        noun={['preference', 'preferences']}
+        summary={{ total }}
+        compact={!isDesktop}
+        draggable={isDesktop}
+        onMove={move}
+        onRemove={remove}
+        onUndo={undoRemoval}
+        undo={undo}
+        announcement={announcement}
+        memory={memory}
+        hint={`${isDesktop ? 'Drag anything to another group, or select it' : 'Tap anything'} to move or remove it.`}
+      >
+        {problem && <Notice tone="error" role="alert">{problem}</Notice>}
+        {total === 0 && <p className="nd-review-empty">You haven’t chosen anything yet. That’s fine: you can add preferences to your Home Profile anytime.</p>}
+      </HomeCollection>
+      <p className="nd-review-edit">
+        <button type="button" className="nd-edit" onClick={() => onEdit('basics')}>Edit The Basics</button>
+        <button type="button" className="nd-edit" onClick={() => onEdit('features')}>Edit What Matters</button>
+      </p>
+
+      {(location.destinations.length > 0 || kept.length > 0 || uncounted.length > 0) && (
+        <div className="nd-review-more">
+          {location.destinations.length > 0 && (
+            <section aria-labelledby="review-places">
+              <h2 id="review-places" className="nd-subheading">Your places</h2>
+              <ul>{location.destinations.map((entry, index) => <li key={`${entry.label}-${index}`}>{destinationSummary(entry)}</li>)}</ul>
+              <p className="nd-private-note">
+                {'Only you can see these.'}{location.destinations.some((entry) => entry.maxDriveMinutes) && ' A place with a maximum drive counts as Important in your Match.'}
+              </p>
+            </section>
+          )}
+          {(kept.length > 0 || uncounted.length > 0) && (
+            <section aria-labelledby="review-kept">
+              <h2 id="review-kept" className="nd-subheading">Kept from before</h2>
+              {kept.length > 0 && <p>{kept.join(' · ')}</p>}
+              {uncounted.length > 0 && <p>{`Saved but not in your Match: ${uncounted.map((entry) => priorityText(entry, { lotUnit })).join(' · ')}`}</p>}
+            </section>
+          )}
         </div>
-        <ul className="nd-essentials-review">
-          {essentials.map((entry) => (
-            <li key={entry.field}>
-              <span className="nd-essential-value">{entry.display}</span>
-              <span className="nd-essential-label">{entry.label}</span>
-              {entry.firmness && <span className="nd-essential-firmness" data-firmness={entry.firmness}>{entry.firmness}</span>}
-            </li>
-          ))}
-        </ul>
-      </section>
+      )}
 
-      <section className="nd-review-section" aria-labelledby="review-location">
-        <h2 id="review-location" className="nd-heading">Location preferences</h2>
-        <div className="nd-location-review">
-          <div>
-            <ReviewHead title="Neighborhood settings" level={3} onEdit={() => onEdit(2)} editLabel="Edit neighborhood settings" />
-            {settings.length
-              ? <ul><li>{settings.join(' · ')}</li></ul>
-              : <p className="nd-review-empty">{location.settingsNoPreference ? 'No preference' : 'Not chosen'}</p>}
-            {kept.length > 0 && (
-              <p className="nd-private-note">{`Also in your search, kept as they are: ${kept.map((setting) => `${criterionDisplayLabel('location', setting.label)} (${LEVEL[setting.tier] || 'Important'})`).join(', ')}.`}</p>
-            )}
-          </div>
-          <div>
-            <ReviewHead title="Nearby amenities" level={3} onEdit={() => onEdit(2)} editLabel="Edit nearby amenities" />
-            {location.amenities.length
-              ? <ul>{location.amenities.map((entry) => <li key={entry.key}>{entry.label}</li>)}</ul>
-              : <p className="nd-review-empty">{location.amenitiesNoPreference ? 'No preference' : 'Not chosen'}</p>}
-          </div>
-          <div>
-            <ReviewHead title="Important destinations" level={3} onEdit={() => onEdit(2)} editLabel="Edit important destinations" />
-            {location.destinations.length
-              ? <ul>{location.destinations.map((entry, index) => <li key={`${entry.label}-${index}`}>{destinationSummary(entry)}</li>)}</ul>
-              : <p className="nd-review-empty">None added</p>}
-            <p className="nd-private-note">Private to you · Driving-time checks pending</p>
-          </div>
-        </div>
-      </section>
-
-      {collection}
-
-      <p className="nd-notice" data-tone="warm">
-        <strong>You don’t have to rank everything.</strong><br />
-        Any Fresh Picks you leave unsorted become Important when you reveal your Home Profile.
+      <p className="nd-notice nd-review-unknown" data-tone="warm">
+        If we don’t know whether a home has something, we’ll say so. Unknown never counts against it.
       </p>
     </>
   );
@@ -151,7 +185,7 @@ export function ConfirmedScreen({ titleRef, summary, onboardingError, onRetryOnb
       <h1 className="nd-title" ref={titleRef} tabIndex={-1}>Your choices are confirmed.</h1>
       <p className="nd-lead">These are now your preferences. Match compares them with what’s known about each home you save.</p>
       <p className="nd-helper nd-confirmed-note">
-        Choosing a feature doesn’t mean a home has it. Until you or the listing confirm a feature, it stays Unknown, and Unknown never counts against a home. Your neighborhood settings and nearby places help describe what you’re looking for but don’t change your Match, and your important destinations stay private to you.
+        Choosing a feature doesn’t mean a home has it. Until you or the listing confirm a feature, it stays Unknown, and Unknown never counts against a home. The places that matter to you stay private to you.
       </p>
       {summary && (
         <ul className="nd-confirmed-stats" aria-label="What you confirmed">

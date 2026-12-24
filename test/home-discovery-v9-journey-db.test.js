@@ -1,4 +1,4 @@
-// Home Discovery V9 — Work package B: the six-step journey against a real
+// Home Discovery V9 — Work package B: the three-step journey against a real
 // Postgres (docs/database-tests.md, docs/home-discovery-v9/work-package-b.md).
 // The draft built step by step is saved, reviewed and confirmed through the
 // same functions the screens use; neighborhood settings land as unscored
@@ -51,39 +51,39 @@ const storedStatus = (search, user) => db.admin(`select status from public.home_
 const tiersOf = (priorities, category) => normalizePriorities(priorities)[category].tiers;
 const run = async (client, search, user, ops) => { for (const op of ops) await updateHomeDiscoveryDraft(client, search, user, op); };
 
-// The six steps, as the screens apply them.
+// The steps, as the screens apply them.
 const JOURNEY = [
   (d) => setDiscoveryStep(d, 1),
   (d) => setSearchEssential(d, 'budget', { value: '650000', firm: true }),
   (d) => setSearchEssential(d, 'bedsMin', { value: '3' }),
   (d) => setSearchEssential(d, 'garageSpacesMin', { value: '2' }),
-  (d) => setDiscoveryStep(d, 2),
+  (d) => setDiscoveryStep(d, 1),
   (d) => setNeighborhoodSettings(d, ['small_town', 'rural']),
   (d) => setAmenitiesNoPreference(d, true),
   (d) => setNearbyAmenities(d, [{ key: 'parks_trails', label: 'Parks and walking trails' }, amenityForText('A good bakery').amenity]),
   (d) => setImportantDestinations(d, [{ label: 'Work', address: '100 Main Street, Springfield', maxDriveMinutes: 30 }]),
-  (d) => setDiscoveryStep(d, 3),
+  (d) => setDiscoveryStep(d, 2),
   (d) => selectPreset(d, 'kitchen.countertop-seating'),
   (d) => selectPreset(d, 'kitchen.walk-in-pantry'),
   (d) => moveCollectionItem(d, 'features:Walk-in Pantry', 'must'),
   (d) => addCustomFeature(d, 'Coffee bar'),
   (d) => addCustomFeature(d, 'coffee  BAR'),
   (d) => moveCollectionItem(d, 'features:Coffee bar', 'nice'),
-  (d) => setDiscoveryStep(d, 4),
+  (d) => setDiscoveryStep(d, 2),
   (d) => selectPreset(d, 'additional.attached-garage'),
   (d) => selectPreset(d, 'additional.detached-garage'),
   (d) => selectPreset(d, 'functionality.single-floor-living'),
-  (d) => setDiscoveryStep(d, 5),
+  (d) => setDiscoveryStep(d, 3, 'dealbreakers'),
   (d) => selectPreset(d, 'outdoor.patio-deck'),
   (d) => selectPreset(d, 'architectural.fireplace'),
   (d) => removeCollectionItem(d, 'features:Fireplace'),
   (d) => undoCollectionRemoval(d, 'features:Fireplace'),
   (d) => selectPreset(d, 'outdoor.swimming-pool'),
   (d) => removeCollectionItem(d, 'exterior:Pool'),
-  (d) => setDiscoveryStep(d, 6),
+  (d) => setDiscoveryStep(d, 3, 'review'),
 ];
 
-dbTest('new buyer: the six-step journey confirms once, exactly as reviewed', async () => {
+dbTest('new buyer: the three-step journey confirms once, exactly as reviewed', async () => {
   const p = await household();
   const client = as(p.owner);
   await openHomeDiscoveryDraft(client, p.search, p.owner);

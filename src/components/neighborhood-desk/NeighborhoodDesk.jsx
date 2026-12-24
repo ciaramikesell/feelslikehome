@@ -35,8 +35,46 @@ export function Masthead({ context = 'Home Discovery', children = null }) {
   );
 }
 
-// "Search essentials … Step 1 of 6" and one segment per step. `progress` is
-// discoveryProgress() (src/lib/homeDiscoveryFlow.js).
+// The onboarding shell. Desktop: a persistent rail with the FLH logo and the
+// named steps, and the content beside it. Phones and tablets: the masthead and
+// the compact progress line instead, so the content keeps the full width.
+// `progress` is discoveryProgress() (src/lib/homeDiscoveryFlow.js); a step the
+// buyer has been to is a button (onStep(screenKey)), one ahead is plain text.
+// `width`: 'narrow' for forms and questions, 'wide' for the photo gallery.
+export function StepShell({ progress, onStep = null, width = 'narrow', note = null, children }) {
+  return (
+    <div className="nd-shell">
+      <Masthead context={null} />
+      <aside className="nd-rail">
+        <Wordmark />
+        <nav aria-label="Home Discovery steps">
+          <ol className="nd-steps">
+            {progress.segments.map((segment) => {
+              const face = (
+                <>
+                  <span className="nd-step-marker" aria-hidden="true">{segment.state === 'done' ? '✓' : segment.number}</span>
+                  <span className="nd-step-name"><span className="nd-sr-only">{`Step ${segment.number}: `}</span>{segment.label}{segment.state === 'done' && <span className="nd-sr-only"> (completed)</span>}</span>
+                </>
+              );
+              return (
+                <li key={segment.number} className="nd-step" data-state={segment.state}>
+                  {segment.state === 'done' && onStep
+                    ? <button type="button" className="nd-step-face" onClick={() => onStep(segment.screen)}>{face}</button>
+                    : <span className="nd-step-face" aria-current={segment.state === 'current' ? 'step' : undefined}>{face}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+        {note && <p className="nd-rail-note">{note}</p>}
+      </aside>
+      <main className="nd-main nd-shell-main" data-width={width}>{children}</main>
+    </div>
+  );
+}
+
+// "What Matters … Step 2 of 3" and one segment per step, where there is no
+// rail (below the desktop width).
 export function DiscoveryProgress({ progress }) {
   if (!progress) return null;
   return (
@@ -48,7 +86,7 @@ export function DiscoveryProgress({ progress }) {
       <ol className="nd-progress-track" style={{ '--nd-steps': progress.total }} aria-label={`Home Discovery progress: ${progress.caption}, ${progress.label}`}>
         {progress.segments.map((segment) => (
           <li key={segment.number} className="nd-progress-segment" data-state={segment.state} aria-current={segment.state === 'current' ? 'step' : undefined}>
-            <span className="nd-sr-only">{`Step ${segment.number}: ${segment.label}${segment.state === 'done' ? ' (visited)' : ''}`}</span>
+            <span className="nd-sr-only">{`Step ${segment.number}: ${segment.label}${segment.state === 'done' ? ' (completed)' : ''}`}</span>
           </li>
         ))}
       </ol>
@@ -123,30 +161,40 @@ export function ChoiceGroup({ legend, legendClassName = 'nd-subheading', options
   );
 }
 
-const FIRMNESS_OPTIONS = [{ key: 'firm', label: 'Firm' }, { key: 'flexible', label: 'Flexible' }];
-
-// Firm or Flexible for one number. Shown only once the number is valid.
-export function FirmFlexibleControl({ fieldLabel, value, onChange, name }) {
+// Equal segments across the full width of their panel, divided by hairlines.
+// Native radios (one choice) or checkboxes (`multiple`: `value` is a list, and
+// `anyKey` is what shows as chosen while the list is empty). On a narrow phone
+// the segments fall into rows (`wrap`: how many to a row), never a sideways scroll. `name` on an
+// option is what a screen reader says when the label alone is too short.
+export function SegmentedControl({ legend, detail = null, name, options, value, onChange, multiple = false, anyKey = 'any', wrap = false, children = null }) {
+  const chosen = (key) => (multiple ? (value.length ? value.includes(key) : key === anyKey) : value === key);
   return (
-    <ChoiceGroup
-      className="nd-firmness"
-      legend={<span className="nd-sr-only">{`${fieldLabel}: firm or flexible`}</span>}
-      legendClassName="nd-legend"
-      name={name}
-      options={FIRMNESS_OPTIONS}
-      value={value}
-      onChange={onChange}
-    />
+    <fieldset className="nd-fieldset nd-segmented">
+      <legend className="nd-field-label">{legend}{detail && <span className="nd-segmented-detail"> {detail}</span>}</legend>
+      <div className="nd-segments" data-wrap={wrap || undefined} style={{ '--nd-segments': options.length }}>
+        {options.map((option) => (
+          <label key={option.key} className="nd-segment">
+            <input type={multiple ? 'checkbox' : 'radio'} name={name} value={option.key} checked={chosen(option.key)} aria-label={option.name || undefined} onChange={() => onChange(option.key)} />
+            <span className="nd-segment-face">{option.label}</span>
+          </label>
+        ))}
+      </div>
+      {children}
+    </fieldset>
   );
 }
 
-// A number with its unit inside the field ("beds", "sq ft", "$").
-export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', children }) {
+// A number with its unit inside the field ("sq ft"), a currency sign before
+// it, or minus and plus buttons around it (`stepper`); it can always be typed.
+export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', unitControl = null, prefix = null, hint = null, stepper = null, children }) {
   const errorId = error ? `${id}-error` : undefined;
+  const hintId = hint && !error ? `${id}-hint` : undefined;
   return (
     <div className="nd-field">
       <label className="nd-field-label" htmlFor={id}>{label}</label>
-      <div className="nd-input-wrap" data-invalid={error ? 'true' : undefined}>
+      <div className="nd-input-wrap" data-invalid={error ? 'true' : undefined} data-stepper={stepper ? 'true' : undefined}>
+        {stepper && <button type="button" className="nd-stepper-button" onClick={stepper.onDown} disabled={!stepper.canDown} aria-label={stepper.downLabel}><span aria-hidden="true">−</span></button>}
+        {prefix && <span className="nd-input-prefix" aria-hidden="true">{prefix}</span>}
         <input
           id={id}
           className="nd-input"
@@ -159,75 +207,52 @@ export function NumericField({ id, label, unit, unitLabel, placeholder, value, o
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
           aria-invalid={error ? 'true' : undefined}
-          aria-describedby={errorId}
+          aria-describedby={errorId || hintId}
         />
-        {unit && <span className="nd-input-unit" aria-hidden="true">{unit}</span>}
-        {unitLabel && <span className="nd-sr-only">{`in ${unitLabel}`}</span>}
+        {stepper && <button type="button" className="nd-stepper-button" onClick={stepper.onUp} disabled={!stepper.canUp} aria-label={stepper.upLabel}><span aria-hidden="true">+</span></button>}
+        {unitControl}
+        {unit && !unitControl && !stepper && !prefix && <span className="nd-input-unit" aria-hidden="true">{unit}</span>}
+        {unitLabel && !unitControl && <span className="nd-sr-only">{`in ${unitLabel}`}</span>}
       </div>
       {error && <p id={errorId} className="nd-field-error">{error}</p>}
+      {hintId && <p id={hintId} className="nd-field-hint">{hint}</p>}
       {children}
     </div>
   );
 }
 
-const BUCKET_EMPTY = {
-  fresh_picks: 'New picks land here.',
-  must: 'Nothing here yet.',
-  important: 'Nothing here yet.',
-  nice: 'Nothing here yet.',
-};
-
-// One collection chip, toned by its level. The grip shows it can be moved
-// (moving arrives with the feature screens).
-export function PriorityChip({ tone, children }) {
-  return <li className="nd-chip" data-tone={tone}><span className="nd-chip-grip" aria-hidden="true" />{children}</li>;
-}
-
-export function CollectionBucket({ bucket }) {
+// A section that opens where it is. Folded, it says what it holds; its content
+// stays mounted, so nothing typed in it is lost. `open` / `onToggle` let the
+// screen open it when something inside needs attention.
+export function Disclosure({ title, summary, open: openProp, onToggle, defaultOpen = false, children }) {
+  const [own, setOwn] = useState(defaultOpen);
+  const open = openProp ?? own;
+  const id = useId();
   return (
-    <section className="nd-bucket" data-bucket={bucket.key} aria-label={`${bucket.title}, ${bucket.items.length}`}>
-      <div className="nd-bucket-head">
-        <h3 className="nd-bucket-title">{bucket.title}</h3>
-        <span className="nd-bucket-count">{bucket.key === 'fresh_picks' && bucket.items.length ? `${bucket.items.length} new` : bucket.items.length}</span>
-      </div>
-      {bucket.items.length
-        ? <ul className="nd-chips">{bucket.items.map((item) => <PriorityChip key={item.key} tone={bucket.key}>{item.displayLabel}</PriorityChip>)}</ul>
-        : <p className="nd-bucket-empty">{BUCKET_EMPTY[bucket.key]}</p>}
+    <section className="nd-disclosure" data-open={open ? 'true' : undefined}>
+      <h2 className="nd-disclosure-heading">
+        <button type="button" className="nd-disclosure-toggle" aria-expanded={open} aria-controls={id} onClick={() => (onToggle ? onToggle(!open) : setOwn(!open))}>
+          <span className="nd-disclosure-title">{title}</span>
+          <span className="nd-disclosure-summary">{summary}</span>
+          <span className="nd-chevron" aria-hidden="true" />
+        </button>
+      </h2>
+      <div id={id} className="nd-disclosure-body" hidden={!open}>{children}</div>
     </section>
   );
 }
 
-// The compact Home Collection line beneath a question; it expands in place
-// (no navigation, so the page keeps its scroll position). `view` is
-// homeCollectionView(); `summary` is collectionSummary().
-export function CollectionDisclosure({ view, summary, compact = false }) {
-  const [open, setOpen] = useState(false);
-  const bodyId = useId();
+// Back on the left; Skip and the primary action on the right; then any note
+// and the save status. `sticky` keeps it in reach under a long list; `count`
+// is a quiet live count beside it ("12 selected").
+export function NavFooter({ onBack, onSkip, onContinue, continueLabel = 'Continue', busy = false, note, status, count = null, sticky = false }) {
   return (
-    <section className="nd-collection" aria-label="Home Collection">
-      <button type="button" className="nd-collection-toggle" data-compact={compact ? 'true' : undefined} aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((value) => !value)}>
-        <span>
-          <span className="nd-collection-title">Home Collection</span>
-          <span className="nd-collection-count">{summary.text}</span>
-        </span>
-        <span className="nd-chevron" aria-hidden="true" />
-      </button>
-      <div id={bodyId} className="nd-collection-body" hidden={!open}>
-        {view.map((bucket) => <CollectionBucket key={bucket.key} bucket={bucket} />)}
-      </div>
-    </section>
-  );
-}
-
-// Back on the left; Skip for now and the primary action on the right; then
-// the private-draft note and the save status.
-export function NavFooter({ onBack, onSkip, onContinue, continueLabel = 'Continue', busy = false, note, status }) {
-  return (
-    <footer className="nd-footer">
+    <footer className="nd-footer" data-sticky={sticky ? 'true' : undefined}>
       <div className="nd-footer-row">
         {onBack ? <TextButton onClick={onBack}><span aria-hidden="true">←</span> Back</TextButton> : <span />}
+        {count && <p className="nd-footer-count" aria-live="polite">{count}</p>}
         <div className="nd-footer-actions">
-          {onSkip && <TextButton onClick={onSkip} disabled={busy}>Skip for now</TextButton>}
+          {onSkip && <TextButton onClick={onSkip} disabled={busy}>Skip</TextButton>}
           {onContinue && <NdButton onClick={onContinue} busy={busy} arrow>{continueLabel}</NdButton>}
         </div>
       </div>

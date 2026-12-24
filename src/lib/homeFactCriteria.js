@@ -27,6 +27,8 @@
 // and the rental / investment / pre-unification label).
 export const HOME_FACT_CRITERIA = Object.freeze({
   garage: Object.freeze(['exterior:Garage']),
+  noGarage: Object.freeze(['exterior:No Garage']),
+  noBasement: Object.freeze(['features:No Basement']),
   finishedBasement: Object.freeze(['features:Finished basement', 'features:Finished Basement']),
   walkoutBasement: Object.freeze(['features:Walkout basement', 'features:Walkout Basement']),
   firstFloorLaundry: Object.freeze(['features:First-floor laundry', 'features:First-Floor Laundry']),
@@ -185,10 +187,23 @@ function readConcept(concept, home, context = {}) {
       const spaces = garageSpacesCount(home?.garageSpaces);
       return spaces === null ? undefined : spaces > 0 ? true : 'no';
     }
-    if (concept === 'centralAir') return undefined;
+    if (concept === 'centralAir' || concept === 'noGarage' || concept === 'noBasement') return undefined;
   }
   switch (concept) {
     case 'garage': return garageReading(home, context.garagePreference);
+    // An affirmative wish for a home without one: the exact opposite of what the
+    // facts confirm. A missing fact, or two that disagree, is Unknown: silence
+    // about a garage or a basement never confirms there isn't one. The database
+    // scorer reads both the same way (2026-12-24-no-garage-no-basement-match.sql).
+    case 'noGarage': {
+      const garage = garageReading(home);
+      return garage === undefined ? undefined : garage === 'no' ? true : 'no';
+    }
+    case 'noBasement': {
+      if (basementContradiction(home)) return undefined;
+      if (condition === 'none' || style === 'none') return true;
+      return BASEMENT_CONDITIONS.has(condition) || BASEMENT_STYLES.has(style) ? 'no' : undefined;
+    }
     // "None" in either basement field means there is no basement, unless the
     // other field describes one (a contradiction, which answers nothing).
     // Unfinished is not finished either way; partially finished is neither.
@@ -244,6 +259,8 @@ export function resolveCriterionAnswer(home, key, checks = {}, context = {}) {
 // Where each concept's fact lives on Home Facts: [field id, short label].
 export const HOME_FACT_LINKS = Object.freeze({
   garage: ['hf-garageType', 'Garage'],
+  noGarage: ['hf-garageType', 'Garage'],
+  noBasement: ['hf-basement', 'Basement'],
   finishedBasement: ['hf-basement', 'Basement'],
   walkoutBasement: ['hf-basement', 'Basement'],
   firstFloorLaundry: ['hf-laundryLocation', 'Laundry'],
