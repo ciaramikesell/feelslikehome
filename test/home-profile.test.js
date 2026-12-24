@@ -468,13 +468,19 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   // none of them touches the Home Profile's table.
   const migrations = readdirSync(new URL('supabase/migrations/', ROOT)).filter((name) => name > '2026-12-10-garage-capacity-match.sql');
   assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql', '2026-12-12-home-tour-reflections-guard-conflict-errcode.sql',
-    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql']);
+    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql',
+    '2026-12-24-personal-places-privacy.sql']);
   // The drafts conflict fix (both forms) restates confirm_home_discovery_draft,
   // whose body writes the participant's own row exactly as before; neither
   // changes a table, policy, trigger or grant
   // (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
   const CONFLICT_FIXES = ['2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql'];
-  for (const name of migrations.filter((n) => !CONFLICT_FIXES.includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
+  // Places privacy narrows who can READ the table to the row's own person. It
+  // changes no row, column, trigger or write policy (personal-places-privacy-db.test.js).
+  const PLACES_PRIVACY = '2026-12-24-personal-places-privacy.sql';
+  const privacy = read(`supabase/migrations/${PLACES_PRIVACY}`).replace(/--.*$/gm, '');
+  assert.ok(!/\b(alter|create|drop)\s+(table|trigger)\b|\bfor\s+(insert|update|delete|all)\b|\b(insert\s+into|delete\s+from)\b|\bupdate\s+public\./i.test(privacy), 'reads only');
+  for (const name of migrations.filter((n) => ![...CONFLICT_FIXES, PLACES_PRIVACY].includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
   for (const name of CONFLICT_FIXES) assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\bgrant\s+\w+\s+on\b|\brevoke\b/i.test(read(`supabase/migrations/${name}`)), `${name} changes no table, policy, trigger or grant`);
 });
 

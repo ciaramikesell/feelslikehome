@@ -60,6 +60,7 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   // fails (after committing) under clients that do not hold one transaction.
   // The single-statement 2026-12-14 form reaches the same definitions.
   { file: 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql' },
+  { file: 'supabase/migrations/2026-12-24-personal-places-privacy.sql' },
 ];
 
 const SUPABASE_SHIM = `
@@ -328,6 +329,12 @@ export function createTestDatabase({ schemaSql = null, steps = POST_SNAPSHOT_MIG
     // asserting ground truth independently of what RLS lets a caller see.
     admin(query) {
       const { stdout } = must(psql(name, `select coalesce(json_agg(t), '[]'::json) from (${query}) t;`), query);
+      return JSON.parse(stdout || '[]');
+    },
+    // The same, after `change`, which is rolled back: what a query reports about
+    // an altered database.
+    adminAfter(change, query) {
+      const { stdout } = must(psql(name, `begin;\n${change}\nselect coalesce(json_agg(t), '[]'::json) from (${query}) t;\nrollback;`), change);
       return JSON.parse(stdout || '[]');
     },
     exec(statement) { must(psql(name, statement), statement); },

@@ -129,11 +129,9 @@ function CollaboratorSummary({ context }) {
   ].filter((value) => value?.tier && value.tier !== 'dontcare' && (value.value || value.values?.length)).map((value) => ({ tier: value.tier }));
   const items = [...structured, ...boardItems];
   const countOf = (tier) => items.filter((item) => item.tier === tier).length;
-  const places = context.commuteDestinations || [];
   return items.length ? (
     <div className="hh-collaborator-summary">
       <div><strong>{name}&apos;s priorities</strong><span>{countOf('must')} Must {countOf('must') === 1 ? 'Have' : 'Haves'} · {countOf('important')} Important · {countOf('nice')} Nice to {countOf('nice') === 1 ? 'Have' : 'Haves'}</span></div>
-      <div><strong>{name}&apos;s places</strong><span>{places.length ? `${places.length} place${places.length === 1 ? '' : 's'} that matter` : 'No places added yet'}</span></div>
     </div>
   ) : <p className="hh-detail-context">{name} hasn&apos;t added priorities yet.</p>;
 }

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { CARD_WIDTHS, ONBOARDING_ILLUSTRATIONS, ONBOARDING_PHOTOS, PENDING_ONBOARDING_PHOTOS, RETIRED_ONBOARDING_PHOTOS, cardImage } from '../src/lib/onboardingImages.js';
+import { HELD_UPLOADS } from './support/onboardingUploads.mjs';
 import {
   CURRENT_ONBOARDING_VERSION, advanceOnboarding, beginOnboarding, isLegacyOnboardedProfile, normalizeOnboardingState,
   onboardingStepsFor, resumeOnboardingStep, retreatOnboarding, setOnboardingSearchType, skipOnboardingStep,
@@ -309,11 +310,11 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
       assert.doesNotMatch(svg, /<image|href=/);
     }
   }
-  // Every uploaded photo is either used by a card (an active manifest entry)
-  // or one of the explicitly reserved, not-yet-assigned uploads — never both,
-  // never neither. A new unassigned upload still fails here until it is mapped
-  // or reserved by name.
-  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => file.endsWith('.webp'));
+  // Every uploaded photo, in any format, is used by a card (an active manifest
+  // entry), reserved, retired or held (test/support/onboardingUploads.mjs) by
+  // exact name: never two of these, never none. A new upload fails here until
+  // it is mapped or listed.
+  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => !['README.md', 'cards'].includes(file));
   const active = Object.values(ONBOARDING_PHOTOS).map((photo) => photo.file);
   const pending = Object.keys(PENDING_ONBOARDING_PHOTOS);
   const retired = Object.keys(RETIRED_ONBOARDING_PHOTOS);
@@ -321,7 +322,16 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
   assert.deepEqual([...retired].sort(), ['walkable-to-schools.webp'], 'only this card was retired (PR #186)');
   assert.ok(active.includes('privacy-fence.webp'), 'Privacy Fence is now an active photo (PR #186)');
   assert.deepEqual([...pending, ...retired].filter((file) => active.includes(file)), [], 'a reserved or retired upload is not also an active mapping');
-  assert.deepEqual([...uploads].sort(), [...active, ...pending, ...retired].sort(), 'every upload is active, reserved or retired by name');
+  const held = Object.keys(HELD_UPLOADS);
+  assert.deepEqual([...uploads].sort(), [...active, ...pending, ...retired, ...held].sort(), 'every upload is active, reserved, retired or held by name');
+  // A held photo is on main but on no screen: not named in any source file, and
+  // without card derivatives.
+  const sources = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((file) => /\.(?:jsx?|css)$/.test(file)).map((file) => read(`src/${file}`)).join('\n');
+  const cards = new Set(readdirSync(new URL('../public/images/onboarding/cards/', import.meta.url)));
+  for (const file of held) {
+    assert.ok(!sources.includes(file), `${file} is held but used in src`);
+    for (const width of CARD_WIDTHS) assert.ok(!cards.has(`${file.replace(/\.\w+$/, '')}-${width}.webp`), `${file} is held but has a card derivative`);
+  }
   for (const file of retired) {
     assert.ok(RETIRED_ONBOARDING_PHOTOS[file].reason.length > 10);
     for (const width of CARD_WIDTHS) assert.equal(existsSync(new URL(`../public/images/onboarding/cards/${file.replace(/\.webp$/, '').replace('walkable-to-schools', 'walkable-schools')}-${width}.webp`, import.meta.url)), false, `${file}: no card derivative is served`);

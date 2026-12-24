@@ -808,11 +808,6 @@ table.hh-table tr:hover td { background: rgba(193,89,47,0.035); }
 .hh-map-destination-marker { width: 28px; height: 28px; border-radius: 50%; background: var(--gold); }
 .hh-map-destination-marker span { transform: none; font-size: 24px; line-height: 15px; }
 .hh-map-destination-marker.selected { width: 34px; height: 34px; background: var(--gold); box-shadow: 0 0 0 3px var(--moss), 0 5px 12px rgba(46,38,33,.3); }
-/* A collaborator's place uses the sage/positive collaboration language
-   instead of the current user's own gold, so it reads as "someone else's"
-   at a glance without looking like a home listing. */
-.hh-map-destination-marker.is-collaborator { background: var(--moss); }
-.hh-map-destination-marker.is-collaborator.selected { background: var(--moss); box-shadow: 0 0 0 3px var(--positive), 0 5px 12px rgba(46,38,33,.3); }
 .hh-map-preview { position: absolute; z-index: 2; left: 16px; bottom: 16px; width: min(390px, calc(100% - 32px)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid rgba(138,124,110,.2); border-radius: 15px; background: rgba(255,253,249,.97); box-shadow: 0 12px 30px rgba(46,38,33,.2); }
 .hh-map-preview-media, .hh-map-preview img, .hh-map-preview-photo-fallback { width: 92px; height: 82px; object-fit: cover; border-radius: 10px; }
 .hh-map-preview-photo-fallback { display: flex; align-items: center; justify-content: center; background: var(--line); color: var(--ink-soft); }
@@ -860,11 +855,9 @@ table.hh-table tr:hover td { background: rgba(193,89,47,0.035); }
 .hh-map-place-card:hover { border-color: var(--moss); }
 .hh-map-place-card.selected { border-color: var(--moss); box-shadow: inset 0 0 0 1px var(--moss); background: rgba(116,128,79,.08); }
 .hh-map-place-card > svg { flex-shrink: 0; margin-top: 2px; color: var(--moss); }
-.hh-map-place-card.is-collaborator > svg { color: var(--positive); }
 .hh-map-place-card strong { display: block; font-size: 13.5px; font-weight: 700; }
 .hh-map-place-card small { display: block; overflow: hidden; color: var(--ink-soft); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.hh-map-place-attribution { display: block; margin-top: 3px; color: var(--positive); font-size: 11px; font-weight: 600; }
-.hh-map-place-card:not(.is-collaborator) .hh-map-place-attribution { color: var(--ink-soft); }
+.hh-map-place-attribution { display: block; margin-top: 3px; color: var(--ink-soft); font-size: 11px; font-weight: 600; }
 .hh-map-places-empty { margin: 0 0 18px; color: var(--ink-soft); font-size: 13px; }
 .hh-map-edit-places { font-size: 12px; padding: 6px 12px; }
 

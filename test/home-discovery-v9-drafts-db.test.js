@@ -8,6 +8,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { register } from 'node:module';
+import { withoutPersonalPlaces } from '../src/lib/personalPlacesPrivacy.js';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
 import { computeMatch } from '../src/lib/matching.js';
 import { normalizePriorities } from '../src/lib/constants.js';
@@ -164,7 +165,8 @@ dbTest('Realtors and outsiders cannot create, edit, confirm or delete drafts, or
   assert.deepEqual(storedPriorities(p.search, p.owner), ownerPriorities);
   assert.equal(db.admin(`select count(*)::int as n from public.home_discovery_drafts where user_id in ('${p.realtor}', '${p.outsider}')`)[0].n, 0);
   // Realtors keep reading confirmed buyer criteria exactly as before.
-  assert.deepEqual((await as(p.realtor).from('search_member_priorities').select('priorities').eq('user_id', p.owner)).data, [{ priorities: ownerPriorities }]);
+  assert.deepEqual((await as(p.realtor).rpc('resolve_realtor_buyer_priorities', { p_search_ids: [p.search] })).data.find((row) => row.user_id === p.owner).priorities, withoutPersonalPlaces(ownerPriorities));
+  assert.deepEqual((await as(p.realtor).from('search_member_priorities').select('priorities').eq('user_id', p.owner)).data, []);
 });
 
 dbTest('a co-buyer who leaves the search loses access to their draft there', async () => {
