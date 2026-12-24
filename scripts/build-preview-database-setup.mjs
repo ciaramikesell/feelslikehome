@@ -20,6 +20,13 @@ do $guard$ begin
     raise exception 'STOP: this project already has FLH tables or accounts. Nothing was changed.';
   end if;
 end $guard$;
+-- Projects made since 30 May 2026 no longer let the API use new tables by
+-- default (supabase.com/changelog/45329). schema.sql was written for the earlier
+-- default, which Production's tables were made under, and revokes from there.
+grant usage on schema public to anon, authenticated, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 set check_function_bodies = off;
 `;
 // Production's bucket was made in the dashboard. These settings follow

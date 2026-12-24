@@ -325,6 +325,15 @@ dbTest('one confirmation saves priorities, places, answers and result together, 
   }
 });
 
+// With the draft version guard (2026-12-27) in place this is the only way to
+// confirm a version 4 draft; without it, this passes too.
+dbTest('the VNext confirmation confirms a version 4 draft', async () => {
+  const p = await household();
+  const client = db.clientFor(p.owner);
+  assert.equal((await client.rpc('save_home_discovery_draft', { p_search_id: p.search, p_expected_revision: 0, p_draft: { version: 4, path: 'full' } })).error, null);
+  assert.equal((await client.rpc('confirm_home_discovery_vnext', confirmArgs(p, { revision: 1, confirmed: BUY }))).data?.[0].outcome, 'confirmed');
+});
+
 dbTest('the live V9 confirmation still works and leaves VNext answers alone; Match never sees them', async () => {
   const p = await household();
   await savePriorities(db.clientFor(p.owner), { id: p.search }, p.owner, addCriterion(normalizePriorities({ searchType: 'purchase' }), { categoryKey: 'exterior', label: 'Garden Space', kind: 'check' }, 'must'));

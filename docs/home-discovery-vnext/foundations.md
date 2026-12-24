@@ -99,8 +99,9 @@ Migrations 2 and 3 have run only on local test databases. Each needs its own app
 | 1 | `2026-12-24-personal-places-privacy.sql` | `personal-places-privacy-check.sql` |
 | 2 | `2026-12-25-no-garage-no-basement-match.sql` | `no-garage-no-basement-match-check.sql` |
 | 3 | `2026-12-26-home-discovery-vision.sql` | `home-discovery-vision-check.sql` |
-| 4 | Commute removal in Compare, Home to Buy only (not written) | |
-| 5 | Starting suggestions for co-buyers (not written) | |
+| 4 | `2026-12-27-home-discovery-draft-version-guard.sql` (its own package; can go first) | `home-discovery-draft-version-guard-check.sql` |
+| 5 | Commute removal in Compare, Home to Buy only (not written) | |
+| 6 | Starting suggestions for co-buyers (not written) | |
 
 This code is safe before 2 and 3: no screen offers None or uses the storage. The one exception is a buyer who typed exactly "No Garage" or "No Basement" as their own priority. The None check counts them; if there are any, apply 2 first.
 
@@ -114,7 +115,7 @@ node scripts/build-preview-database-setup.mjs preview-setup.sql
 
 It connects to nothing. The file stops at once if the project already has FLH tables or accounts. Nothing has been created.
 
-Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage and home photos. Connecting Vercel Preview to it is a separate, approved step.
+Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage and home photos. Connecting Vercel Preview to it is a separate, approved step. The file also restores the table access that Supabase stopped giving new projects in May 2026; without it, the app could not read anything.
 
 ## Safeguard review
 
