@@ -24,7 +24,7 @@ expected(name, args, body, definer, callers) as (values
   ('lock_home_vision', 'p_search_id uuid, p_user_id uuid, p_expected_revision bigint', '19546963cde326616bed1ed1dab9e794', true, ''),
   ('apply_home_vision', 'p_search_id uuid, p_user_id uuid, p_changes jsonb', '8862152b8a02100b893254214395bdd2', true, ''),
   ('save_home_vision', 'p_search_id uuid, p_expected_revision bigint, p_changes jsonb', '745dae0b35df98d67fbeb53dc841ae96', true, 'authenticated'),
-  ('confirm_home_discovery_vnext', 'p_search_id uuid, p_draft_revision integer, p_confirmation_id uuid, p_expected_priorities jsonb, p_priorities jsonb, p_private_context jsonb, p_vision_revision bigint, p_vision jsonb', '8c909c1af633869445eced1e07ad3a72', true, 'authenticated')
+  ('confirm_home_discovery_vnext', 'p_search_id uuid, p_draft_revision integer, p_confirmation_id uuid, p_expected_priorities jsonb, p_priorities jsonb, p_private_context jsonb, p_vision_revision bigint, p_vision jsonb', '7901f56cb41a9a072755203bfeace72d', true, 'authenticated')
 ),
 columns(name, type, nullable) as (values
   ('lifestyle_answers', 'jsonb', 'YES'), ('discovery_path', 'text', 'YES'), ('home_personality', 'jsonb', 'YES'),

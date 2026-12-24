@@ -270,6 +270,9 @@ begin
       perform public.lock_home_vision(p_search_id, v_uid, p_vision_revision);
     end if;
   end if;
+  -- Tells the draft version guard (2026-12-27-home-discovery-draft-version-guard.sql)
+  -- that this writer understands VNext drafts, version 4. No effect without it.
+  perform set_config('flh.discovery_writer_version', '4', true);
   select * into strict v_result from public.confirm_home_discovery_draft(
     p_search_id, p_draft_revision, p_confirmation_id, p_expected_priorities, p_priorities, p_private_context);
   if v_result.outcome = 'confirmed' and p_vision is not null then
