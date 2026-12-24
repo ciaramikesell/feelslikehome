@@ -1,13 +1,14 @@
 # Branding consolidation
 
-Five founder choices for PR #232. Proposed: nothing here is built, and #232 waits for the founder's review of the comparisons.
+The founder's choices for PR #232. Nothing here is built yet, and #232 stays unmerged.
 
 "Now" is #232's code on local sample data. "Proposed" is the same page with the change previewed in the browser.
 
 | Choice | Rule | Change needed in #232 |
 | --- | --- | --- |
-| Logo | The house mark plus one wordmark, on every surface | App header and public pages switch to the shared wordmark |
-| Logo red | Used only by the logo; never replaced by the interface colour | One value everywhere, once confirmed below |
+| Logo | The house mark plus one wordmark, on every surface | App header and public pages switch to the sign-in wordmark |
+| Logo red `#B95332` | Used only by the logo; never replaced by the interface colour | None |
+| App icon | Kept exactly as it is | None |
 | Brick `#AD392C` | Hearts, favourites and emphasis in the interface; never the logo | None |
 | Addresses | Figtree everywhere | Three address typefaces become one |
 | App header | Keeps the compact house mark | None; #232 already has it |
@@ -17,10 +18,13 @@ Five founder choices for PR #232. Proposed: nothing here is built, and #232 wait
 ![Addresses: now and proposed](addresses.jpg)
 ![Logo red and interface brick](reds.jpg)
 
-## To confirm
+## Decided
 
-1. **The original artwork.** The repository has no original logo file, only versions drawn in code. The wordmark appears in Fraunces, Source Serif 4 and Cormorant Garamond. Fraunces is proposed because sign-in, onboarding, Discovery and iPhone already use it. The founder's original file settles it.
-2. **The original red.** Inside the app the logo is `#B95332`; the app icon and browser tab use `#C1592F`. The check badge also differs: `#68795F` and `#74804F`. Changing the iPhone icon needs an App Store release.
+- **Wordmark:** Fraunces, as sign-in already shows it, in `#B95332`. This is the one wordmark on every surface.
+- **App icon:** unchanged. It and the browser tab icon keep `#C1592F`, so they stay slightly different from the logo in the app.
+- **House mark, brick, Figtree and Bricolage Grotesque:** as in the table.
+
+Building this in #232 still needs a go-ahead.
 
 ## Notes
 

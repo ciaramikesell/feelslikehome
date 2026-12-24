@@ -122,13 +122,14 @@ New Yes / No labels need no scoring migration. Each one does need a display labe
 
 ### 3. Photos
 
-Inventory on main `157702f`, 24 December 2026: **32 new uploads. All 20 lifestyle choices and 11 property features now have a photo.** The founder is still adding photos, so recheck before stage 2 begins.
+Inventory on main `7d2e66b`, 24 December 2026: **33 new uploads. All 20 lifestyle choices and 12 new property features now have an image.** The founder is still adding photos, so recheck before stage 2 begins.
 
-- **Still without its own photo:** Energy-Efficient Home. Covered Front Porch has only the existing `front-porch.webp`; confirm that it shows a covered porch.
+- **For visual review:** `energy-efficient-home.jpg` is a computer-made picture of a house in a light bulb, while every other feature is a photograph.
+- **Still without its own photo:** Covered Front Porch has only the existing `front-porch.webp`; confirm that it shows a covered porch.
 - **Two files for one choice:** `lifestyle-multigenerational-living.jpg` shows a family; the `.avif` of the same name shows moving boxes. The founder chooses.
 - **Small originals:** `lifestyle-connected-community.png` (420 px wide), `generous-distance-between-homes.jpg` and `lifestyle-wildlife-nature.jpg` (547), `lifestyle-preparing-for-empty-nest.jpg` (640, with black bars), `lifestyle-crafting-making.jpg` (678), `lifestyle-working-from-home.jpg` (745), `lifestyle-home-improvement.jpg` (750).
 - **Meaning to confirm:** `guest-bedroom-private-bathroom.avif` does not clearly show a bathroom.
-- **A test on main now fails** because it requires every upload to be listed by name (`test/mobile-priority-onboarding-v3.test.js`, "photos: an explicit manifest…"). Stage 2 lists these files; the app is not affected.
+- **Held by name:** `test/support/onboardingUploads.mjs`, added in PR #234, lists every upload that no screen uses yet. A test fails on any upload that is unlisted or missing. Stage 2 moves each photo from that list to its card.
 
 - Expect the founder's exact file names in `public/images/onboarding/`; map each name in the manifest rather than renaming the file.
 - States: ready, awaiting, retired. An awaiting photo shows the approved fallback, never another feature's photo.
@@ -239,5 +240,5 @@ Each has a read-only check to run before and after, can be run twice safely, and
 | 1 | Release of the places privacy fix, step by step | Stage 0 |
 | 2 | Which Preview database option, and its cost | Stages 3 to 9 |
 | 3 | The wording that tells buyers about the Match change | Stage 3 |
-| 4 | PR #232 branding, after reviewing the visual comparisons | Stage 6 |
+| 4 | Go-ahead to build the [branding choices](../branding-consolidation/README.md) in PR #232 | Stage 6 |
 | 5 | Figma designs for Discovery and Profile | Stages 6 and 7 |

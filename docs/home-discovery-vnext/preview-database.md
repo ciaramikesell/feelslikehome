@@ -25,8 +25,8 @@ Vercel should cost nothing extra: this needs only separate Preview values for ex
 **Supabase**
 
 1. New project in Production's region, with a new database password. Copy no customer data.
-2. Apply `supabase/schema.sql`, then the later migrations in the order listed in `test/support/supabaseDb.mjs`.
-3. Create the storage buckets and their policies, then run the repository's check files.
+2. Run one prepared script: `supabase/schema.sql`, then the later migrations in the order listed in `test/support/supabaseDb.mjs`, then the `home-photos` bucket. The script stops at once if the project already has FLH tables or accounts, so it cannot run in Production by mistake. It was tested on an empty local database.
+3. Run `home-photos-storage-check.sql`, `home-floor-plans-verification.sql` and `personal-places-privacy-check.sql`. The last must say `APPLIED AND VERIFIED`.
 4. Authentication: site URL and redirect URLs for Preview addresses only, email confirmation as in Production, a separate email sender or none.
 5. Create invented accounts: organizer, co-buyer, Realtor and outsider.
 
@@ -34,15 +34,15 @@ Vercel should cost nothing extra: this needs only separate Preview values for ex
 
 | Variable | Preview value |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | The new project. Split the shared entry so Production keeps its own |
+| `NEXT_PUBLIC_SUPABASE_URL` | The new project. Remove Preview from the shared entry, which leaves Production's value alone, then add a Preview one |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The new project's publishable key |
 | `GOOGLE_ROUTES_API_KEY`, `GOOGLE_GEOCODING_API_KEY`, `RENTCAST_API_KEY`, Geocodio key | Leave out at first, so Preview cannot make paid requests; later, separate low-limit keys |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_GOOGLE_MAP_ID` | Separate key limited to Preview addresses, or none |
 | `FLH_*` flags | Set for Preview, starting equal to Production |
 
-Changing a variable affects new deployments only. Older Previews keep the Production database, so delete or protect them.
+Changing a variable affects new deployments only. The 89 Previews that existed on 24 December 2026 keep using the Production database. They open only for people signed in to the Vercel team; delete them once the new Preview works.
 
-**Until this exists:** set the project's Ignored Build Step to skip every build that is not Production. It stops new Previews on all branches without putting a file in the repository.
+**Until this exists:** the project's Ignored Build Step skips Previews of the PR #234 and #235 branches. Any other branch still builds a Preview on the Production database, so add new branches to that rule before pushing them. Return the setting to its default when Preview has its own database.
 
 ## Done when
 
