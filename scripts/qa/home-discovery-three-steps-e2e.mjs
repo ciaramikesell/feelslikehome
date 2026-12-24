@@ -66,6 +66,11 @@ await check('Step 1: numbers and a private place are saved to the private draft;
   await go(page, /Discover my preferences/, /step=1/);
   await page.getByLabel('Maximum budget').fill('650000');
   await page.getByLabel('Minimum bathrooms').fill('2.5');
+  // Confirmed before: a garage of either type and a finished basement.
+  await page.getByText('You also asked for a garage of either type.').waitFor();
+  assert.equal(await page.locator('input[name=basement][value=finished]').isChecked(), true);
+  await page.locator('.nd-segment:has(input[name=garage-capacity][value="2.5"])').click();
+  await page.locator('.nd-segment:has(input[name=yard][value=unfenced])').click();
   await page.locator('.nd-disclosure-toggle', { hasText: 'Places that matter to you' }).click();
   await page.getByRole('button', { name: /Work/ }).click();
   await page.getByLabel('Address').fill(ADDRESS);
@@ -76,9 +81,9 @@ await check('Step 1: numbers and a private place are saved to the private draft;
 await check('Step 2: selections survive a reload; still nothing confirmed', async () => {
   await box(page, 'Laundry room').check();
   await box(page, 'High ceilings').check();
-  for (const label of ['No HOA', 'Public transportation access', 'Privacy']) await box(page, label).check();
+  for (const label of ['No HOA', 'Public transportation access', 'Nearby Parks & Trails']) await box(page, label).check();
   await page.getByText('Saved to your private draft').waitFor();
-  await waitFor(() => /High Ceilings/.test(JSON.stringify(draft(owner))) && /location:Privacy/.test(JSON.stringify(draft(owner))), 'selection stored');
+  await waitFor(() => /High Ceilings/.test(JSON.stringify(draft(owner))) && /location:Parks nearby/.test(JSON.stringify(draft(owner))), 'selection stored');
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(await box(page, 'Laundry room').isChecked(), true);
   assert.equal(await box(page, 'High ceilings').isChecked(), true);
@@ -90,7 +95,7 @@ await check('Step 3: a dealbreaker, a bonus, Back, then confirm', async () => {
   await box(page, 'Laundry room').check();
   await go(page, /^Continue/, /part=bonuses/);
   await box(page, 'High ceilings').check();
-  await box(page, 'Privacy').check();
+  await box(page, 'Nearby Parks & Trails').check();
   await go(page, /^Back/, /step=3(?!.*bonuses)/);
   assert.equal(await box(page, 'Laundry room').isChecked(), true);
   await go(page, /^Continue/, /part=bonuses/);
@@ -101,9 +106,11 @@ await check('Step 3: a dealbreaker, a bonus, Back, then confirm', async () => {
   const after = confirmedDoc(owner);
   assert.equal(after.features.tiers['Laundry Room'], 'must');
   assert.equal(after.features.tiers['High Ceilings'], 'nice');
-  assert.deepEqual(['No HOA', 'Public Transportation Access', 'Privacy'].map((label) => after.location.tiers[label]), ['important', 'important', 'nice'], 'location features, ranked and stored');
+  assert.deepEqual(['No HOA', 'Public Transportation Access', 'Parks nearby'].map((label) => after.location.tiers[label]), ['important', 'important', 'nice'], 'location features, ranked and stored');
   assert.equal(after.budget.value, '650000');
   assert.equal(after.bathsMin.value, '2.5');
+  assert.deepEqual([after.garageSpacesMin, after.exterior.tiers['Unfenced Yard'], after.exterior.garagePreference ?? 'any'], [{ value: '2.5', tier: 'important' }, 'important', 'any']);
+  assert.deepEqual(after.homeCondition, ownerBefore.homeCondition, 'a condition saved earlier is kept, though no longer asked');
   // Everything confirmed before keeps its level.
   for (const group of ['features', 'exterior']) {
     for (const [label, tier] of Object.entries(ownerBefore[group]?.tiers || {})) assert.equal(after[group].tiers[label], tier, `${group}:${label}`);
@@ -118,6 +125,9 @@ await check('private: the place is in the owner’s private context only', async
 await check('the Home Profile shows what was confirmed', async () => {
   await page.getByRole('button', { name: /^Laundry room, in Must Have/ }).waitFor();
   await page.getByText(/\$650,000/).first().waitFor();
+  for (const label of ['Finished basement', 'Unfenced yard', 'Nearby Parks & Trails']) assert.equal(await page.getByRole('button', { name: new RegExp(`^${label}, in `) }).count(), 1, `${label}, once`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^Nearby Parks & Trails, in Nice to Have/ }).waitFor();
 });
 await check('co-buyer: their own confirmed preferences are untouched, and they see none of the owner’s places', async () => {
   assert.deepEqual(confirmedDoc(coBuyer), coBuyerBefore);

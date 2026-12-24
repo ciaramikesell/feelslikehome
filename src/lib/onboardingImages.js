@@ -74,6 +74,13 @@ export const ONBOARDING_PHOTOS = Object.freeze({
   // Home to Buy catalog refinement (PR #186): the founder's privacy-fence upload,
   // reserved in #185, now pictures Privacy Fence (exterior:Privacy Fencing).
   'privacy-fence': photo('privacy-fence.webp'),
+  // Home Discovery V9 (founder uploads, main cb875c9). single-floor-living.jpg
+  // holds AVIF data under a .jpg name; its card derivatives are ordinary WebP.
+  'single-floor-living': photo('single-floor-living.jpg'),
+  'accessibility-features': photo('accessibility-features.jpg'),
+  'walk-in-closet': photo('walk-in-closet.jpg'),
+  'no-hoa': photo('no-hoa.jpg'),
+  'public-transportation-access': photo('public-transportation-access.jpg', { targetKB: { 800: 110 } }),
   // Shown with the Rental Essentials pets question, never on a ranked card.
   'pet-friendly': photo('pet-friendly.webp'),
 });

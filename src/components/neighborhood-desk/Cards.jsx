@@ -31,9 +31,8 @@ function CardMark({ checked }) {
   );
 }
 
-// One selectable card: a picture (a photograph, an FLH illustration while the
-// photograph is awaited, or an icon tile) with its label below. `picture`:
-// { kind: 'photo' | 'illustration', src, srcSet? } | null; `icon`: an icon name.
+// One selectable card: a picture (a photograph, or an icon tile)
+// with its label below. `picture`: { kind, src, srcSet? } | null; `icon`: an icon name.
 export function SelectCard({ label, checked, onChange, picture = null, icon = null, sizes, name, value, disabled, describedBy }) {
   const Icon = ndIcon(icon);
   return (
@@ -88,7 +87,9 @@ export function ToggleChip({ label, shortLabel, checked, onChange, name, value }
 // "+ Add something that's missing": a text button that opens one field with
 // Add and Cancel. `onAdd(text)` returns { error } to keep the field open with
 // a message, or anything else to close it. The opener gets focus back.
-export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add', onAdd, maxLength = 80, className }) {
+// `suggest(text)` may return existing choices ([{ id, label, text }]) to offer
+// before the typed words are added as they are; picking one calls onAdd with it.
+export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add', onAdd, suggest = null, maxLength = 80, className }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
@@ -101,12 +102,13 @@ export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add',
     else if (reopen.current) { reopen.current = false; openerRef.current?.focus(); }
   }, [open]);
   const close = () => { reopen.current = true; setOpen(false); setText(''); setError(null); };
-  const submit = (event) => {
-    event.preventDefault();
-    const result = onAdd(text);
+  const suggestions = open && suggest ? suggest(text) : [];
+  const add = (value) => {
+    const result = onAdd(value);
     if (result?.error) { setError(result.error); return; }
     close();
   };
+  const submit = (event) => { event.preventDefault(); add(text); };
   if (!open) {
     return (
       <button type="button" ref={openerRef} className={cx('nd-add', className)} onClick={() => setOpen(true)}>
@@ -138,6 +140,13 @@ export function AddInline({ label, fieldLabel, placeholder, submitLabel = 'Add',
         <button type="button" className="nd-button nd-button-quiet" onClick={close}>Cancel</button>
       </div>
       {error && <p id={`${id}-error`} className="nd-field-error" role="alert">{error}</p>}
+      {suggest && <p className="nd-sr-only" role="status">{suggestions.length ? `${suggestions.length} existing ${suggestions.length === 1 ? 'preference matches' : 'preferences match'}.` : ''}</p>}
+      {suggestions.length > 0 && (
+        <div className="nd-suggestions" role="group" aria-label="Existing preferences">
+          <span className="nd-suggestions-title">Already here. Is it one of these?</span>
+          {suggestions.map((entry) => <button key={entry.id} type="button" className="nd-suggestion" onClick={() => add(entry.text)}><span aria-hidden="true">+</span> {entry.label}</button>)}
+        </div>
+      )}
     </form>
   );
 }

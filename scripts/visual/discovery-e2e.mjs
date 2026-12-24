@@ -79,13 +79,14 @@ await check('Discover opens Step 1 in the shell, by keyboard: its heading is foc
   assert.equal(await page.locator('.nd-rail .nd-wordmark, .nd-rail [class*=brand]').first().isVisible(), true);
 });
 await check('Step 1: every field starts blank, with no Firm / Flexible anywhere', async () => {
-  const labels = ['Maximum budget', 'Minimum bedrooms', 'Minimum bathrooms', 'Minimum home square footage', 'Minimum lot size', 'Minimum garage capacity'];
+  const labels = ['Maximum budget', 'Minimum bedrooms', 'Minimum bathrooms', 'Minimum home square footage', 'Minimum lot size'];
   for (const label of labels) assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), '', label);
   assert.equal(await page.getByText(/\b(Firm|Flexible)\b/).count(), 0);
   assert.equal(await page.locator('.nd-disclosure input[type=radio]:checked').count(), 0);
+  assert.deepEqual(await page.locator('.nd-segment input:checked').evaluateAll((nodes) => nodes.map((node) => `${node.name}:${node.value}`)), ['garage-capacity:any', 'basement:any', 'yard:any'], 'no preference anywhere');
+  assert.equal(await page.getByText(/home type|layout|condition|single-family/i).count(), 0, 'not asked, not assumed');
 });
 await check('Step 1: invalid numbers are explained and not saved; fractions work where they mean something', async () => {
-  await unfold(page, 'Size, land and garage');
   await page.getByLabel('Minimum bedrooms').fill('2.5');
   await page.getByLabel('Minimum bedrooms').blur();
   await page.getByText('Enter a whole number, like 3.').waitFor();
@@ -94,7 +95,7 @@ await check('Step 1: invalid numbers are explained and not saved; fractions work
   await page.getByLabel('Maximum budget').fill('650000');
   await page.getByLabel('Maximum budget').blur();
   assert.equal(await page.getByLabel('Maximum budget').inputValue(), '650,000');
-  for (const [label, value] of [['Minimum bathrooms', '2.5'], ['Minimum garage capacity', '1.5']]) {
+  for (const [label, value] of [['Minimum bathrooms', '2.5']]) {
     await page.getByLabel(label).fill(value);
     await page.getByLabel(label).blur();
     assert.equal(await page.getByLabel(label).inputValue(), value);
@@ -102,7 +103,7 @@ await check('Step 1: invalid numbers are explained and not saved; fractions work
   assert.equal(await page.locator('.nd-field-error').count(), 0);
   await saved(page);
 });
-await check('Step 1: plus and minus: bedrooms by one, baths and garage by a half; minus at the smallest clears', async () => {
+await check('Step 1: plus and minus: bedrooms by one, baths by a half; minus at the smallest clears', async () => {
   const beds = page.getByLabel('Minimum bedrooms');
   await page.getByRole('button', { name: 'More bedrooms' }).click();
   assert.equal(await beds.inputValue(), '4');
@@ -110,11 +111,47 @@ await check('Step 1: plus and minus: bedrooms by one, baths and garage by a half
   await page.getByRole('button', { name: 'More bathrooms' }).click();
   assert.equal(await page.getByLabel('Minimum bathrooms').inputValue(), '3');
   await page.getByRole('button', { name: 'Fewer bathrooms' }).click();
-  await page.getByRole('button', { name: /Fewer .*garage|Fewer cars|Fewer spaces/ }).click();
-  assert.equal(await page.getByLabel('Minimum garage capacity').inputValue(), '1');
+  await page.getByLabel('Minimum bathrooms').fill('1');
   await page.getByRole('button', { name: /Clear / }).click();
-  assert.equal(await page.getByLabel('Minimum garage capacity').inputValue(), '', 'cleared: no requirement');
+  assert.equal(await page.getByLabel('Minimum bathrooms').inputValue(), '', 'cleared: no requirement');
   await saved(page);
+});
+const pressed = (name) => page.locator(`input[name=${name}]:checked`).evaluateAll((nodes) => nodes.map((node) => node.value));
+const seg = (name, value) => page.locator(`.nd-segment:has(input[name=${name}][value="${value}"])`);
+await check('Step 1: garage capacity reveals the type; a type can be asked for on its own; keyboard works', async () => {
+  assert.deepEqual(await page.locator('.nd-segment:has(input[name=garage-capacity])').allInnerTexts(), ['Any', '1', '1.5', '2', '2.5', '3+']);
+  assert.equal(await page.locator('input[name=garage-type]').count(), 0);
+  // The type alone, with no capacity.
+  await page.getByRole('button', { name: 'Prefer attached or detached?' }).click();
+  await page.waitForFunction(() => document.activeElement?.name === 'garage-type');
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual([await pressed('garage-type'), await pressed('garage-capacity')], [['attached'], ['any']]);
+  await seg('garage-type', 'any').click();
+  await seg('garage-capacity', '1.5').click();
+  assert.deepEqual(await page.locator('.nd-segment:has(input[name=garage-type])').allInnerTexts(), ['Either', 'Attached', 'Detached']);
+  assert.deepEqual([await pressed('garage-capacity'), await pressed('garage-type')], [['1.5'], ['any']]);
+  await saved(page);
+});
+await check('Step 1: basement choices combine and Any clears them; Unfenced excludes the fences', async () => {
+  for (const value of ['full', 'finished', 'walkout']) await seg('basement', value).click();
+  assert.deepEqual(await pressed('basement'), ['full', 'finished', 'walkout']);
+  await seg('basement', 'any').click();
+  assert.deepEqual(await pressed('basement'), ['any']);
+  for (const value of ['fenced', 'privacy']) await seg('yard', value).click();
+  assert.deepEqual(await pressed('yard'), ['fenced', 'privacy']);
+  await seg('yard', 'unfenced').click();
+  assert.deepEqual(await pressed('yard'), ['unfenced']);
+  await seg('yard', 'any').click();
+  assert.deepEqual(await pressed('yard'), ['any']);
+  await saved(page);
+});
+await check('Step 1: each control fills its panel with equal segments of one height', async () => {
+  const rows = await page.locator('.nd-segments').evaluateAll((nodes) => nodes.map((node) => {
+    const boxes = [...node.children].map((child) => child.getBoundingClientRect());
+    return { full: Math.round(node.getBoundingClientRect().width - node.closest('.nd-basics-features').getBoundingClientRect().width), widths: Math.max(...boxes.map((b) => b.width)) - Math.min(...boxes.map((b) => b.width)), height: Math.round(boxes[0].height) };
+  }));
+  assert.ok(rows.length >= 4 && rows.every((row) => row.full === 0 && row.widths < 1.5 && row.height >= 44), JSON.stringify(rows));
+  assert.equal(new Set(rows.map((row) => row.height)).size, 1);
 });
 await check('Step 1: lot size in acres or square feet; changing the unit converts what is shown', async () => {
   const lot = page.getByLabel('Minimum lot size', { exact: true });
@@ -212,7 +249,7 @@ await check('navigation: Back and the browser’s Back / Forward; answers stay',
 });
 await check('resume: Discover returns to where the buyer left off, including inside Step 3', async () => {
   await page.goto(`${base}/dev/discovery?state=returning&step=3&part=bonuses`);
-  await page.getByRole('heading', { name: 'Which of the remaining features would simply be nice to have?' }).waitFor();
+  await page.getByRole('heading', { name: 'Which of the remaining preferences would simply be nice to have?' }).waitFor();
   await page.waitForTimeout(900);
   await page.evaluate(() => window.history.pushState(null, '', '/dev/discovery?state=returning'));
   await page.getByRole('heading', { name: /Home looks a little different/ }).waitFor();
@@ -221,7 +258,7 @@ await check('resume: Discover returns to where the buyer left off, including ins
 });
 await check('refresh: each screen opens on its own address; old six-step links still work', async () => {
   for (const [query, title] of [['step=1', BASICS], ['step=2', 'What feels like home to you?'], ['step=3', 'Which of these are dealbreakers?'],
-    ['step=3&part=bonuses', 'Which of the remaining features would simply be nice to have?'], ['step=3&part=review', 'Here’s what home looks like to you.'], ['step=6', 'Which of these are dealbreakers?']]) {
+    ['step=3&part=bonuses', 'Which of the remaining preferences would simply be nice to have?'], ['step=3&part=review', 'Here’s what home looks like to you.'], ['step=6', 'Which of these are dealbreakers?']]) {
     await page.goto(`${base}/dev/discovery?state=returning&${query}`);
     await page.getByRole('heading', { name: title }).waitFor();
   }
@@ -316,15 +353,16 @@ for (const [width, height] of [[320, 720], [390, 844]]) {
     await headingFocused(phone, BASICS);
     assert.equal(await phone.locator('.nd-rail').isVisible(), false);
     assert.match(await phone.locator('.nd-progress-row').innerText(), /The Basics\s+Step 1 of 3/);
-    for (const title of ['Size, land and garage', 'Places that matter to you', 'Your search team']) await unfold(phone, title);
+    await phone.locator('.nd-segment:has(input[name=garage-capacity][value="2.5"])').tap();
+    for (const title of ['Places that matter to you', 'Your search team']) await unfold(phone, title);
     await phone.getByLabel('Minimum home square footage').tap();
     await phone.keyboard.type('1500');
     await phone.getByRole('button', { name: /Work/ }).tap();
     await phone.getByLabel('Address').fill('100 Main Street');
     const audit = await phone.evaluate(() => ({
       overflow: Math.max(document.documentElement.scrollWidth, window.innerWidth) - window.screen.width,
-      small: [...document.querySelectorAll('.nd-basics button, .nd-basics select, .nd-basics input')].filter((node) => { const box = node.getBoundingClientRect(); return box.width && box.height < 43.5; }).map((node) => node.outerHTML.slice(0, 80)),
-      zoom: [...document.querySelectorAll('.nd-basics input:not([type=radio]), .nd-basics select')].filter((node) => parseFloat(getComputedStyle(node).fontSize) < 16).length,
+      small: [...document.querySelectorAll('.nd-basics button, .nd-basics select, .nd-basics input')].filter((node) => { const box = (node.closest('.nd-segment') || node).getBoundingClientRect(); return box.width && box.height < 43.5; }).map((node) => node.outerHTML.slice(0, 80)),
+      zoom: [...document.querySelectorAll('.nd-basics input:not([type=radio]):not([type=checkbox]), .nd-basics select')].filter((node) => parseFloat(getComputedStyle(node).fontSize) < 16).length,
     }));
     assert.deepEqual(audit, { overflow: 0, small: [], zoom: 0 }, 'no overflow, 44px targets, 16px fields');
   });

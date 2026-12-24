@@ -354,6 +354,9 @@ async function seed() {
     owner: { email: 'ciara.qa@example.com', firstName: 'Ciara', lastName: 'M' },
     coBuyer: { email: 'andrew.qa@example.com', firstName: 'Andrew', lastName: 'M' },
     realtor: { email: 'rita.qa@example.com', firstName: 'Rita', lastName: 'R' },
+    // Brand-new accounts, exactly as signup leaves them: onboarding unfinished.
+    newBuyer: { email: 'nora.qa@example.com', firstName: 'Nora', lastName: 'N' },
+    newRenter: { email: 'remy.qa@example.com', firstName: 'Remy', lastName: 'R' },
   };
   for (const user of Object.values(users)) user.id = db.createUser(user);
   const search = db.admin(`select id from public.searches where user_id = '${users.owner.id}'`)[0].id;

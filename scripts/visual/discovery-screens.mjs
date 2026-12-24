@@ -32,7 +32,7 @@ const SHOTS = [
   ['3-bonuses', 'state=returning&step=3&part=bonuses'],
   ['3-review', `state=returning&${review}`],
   ['3-review-move', `state=returning&${review}`, async (page) => {
-    await page.getByRole('button', { name: /^Pool, in Important/ }).click();
+    await page.getByRole('button', { name: /^Swimming pool, in Important/ }).click();
     await page.locator('.nd-chip-menu').waitFor();
   }],
   ['3-review-conflict', `state=conflict&${review}`, async (page) => { await reveal(page); await page.locator('.nd-conflict').waitFor(); }],

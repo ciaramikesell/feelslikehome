@@ -161,6 +161,29 @@ export function ChoiceGroup({ legend, legendClassName = 'nd-subheading', options
   );
 }
 
+// Equal segments across the full width of their panel, divided by hairlines.
+// Native radios (one choice) or checkboxes (`multiple`: `value` is a list, and
+// `anyKey` is what shows as chosen while the list is empty). On a narrow phone
+// long labels fall into two rows (`wrap`), never a sideways scroll. `name` on an
+// option is what a screen reader says when the label alone is too short.
+export function SegmentedControl({ legend, detail = null, name, options, value, onChange, multiple = false, anyKey = 'any', wrap = false, children = null }) {
+  const chosen = (key) => (multiple ? (value.length ? value.includes(key) : key === anyKey) : value === key);
+  return (
+    <fieldset className="nd-fieldset nd-segmented">
+      <legend className="nd-field-label">{legend}{detail && <span className="nd-segmented-detail"> {detail}</span>}</legend>
+      <div className="nd-segments" data-wrap={wrap ? 'true' : undefined} style={{ '--nd-segments': options.length }}>
+        {options.map((option) => (
+          <label key={option.key} className="nd-segment">
+            <input type={multiple ? 'checkbox' : 'radio'} name={name} value={option.key} checked={chosen(option.key)} aria-label={option.name || undefined} onChange={() => onChange(option.key)} />
+            <span className="nd-segment-face">{option.label}</span>
+          </label>
+        ))}
+      </div>
+      {children}
+    </fieldset>
+  );
+}
+
 // A number with its unit inside the field ("sq ft"), a currency sign before
 // it, or minus and plus buttons around it (`stepper`); it can always be typed.
 export function NumericField({ id, label, unit, unitLabel, placeholder, value, onChange, onBlur, error, inputMode = 'numeric', unitControl = null, prefix = null, hint = null, stepper = null, children }) {

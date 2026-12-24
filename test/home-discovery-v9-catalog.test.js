@@ -23,7 +23,7 @@ const catalog = await import('../src/lib/homeDiscoveryCatalog.js');
 const {
   HOME_COLLECTION_BUCKETS, HOME_COLLECTION_POLICY, HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SECTIONS, HOME_DISCOVERY_STEPS,
   HOME_DISCOVERY_SPEC_VERSION, HOME_PROFILE_DESTINATION, IDENTITY_STATUS, RELATIONSHIP_TYPES, gatedPresets, homeDiscoveryAppliesTo,
-  homeDiscoveryPreset, HOME_DISCOVERY_GALLERY, OUTSTANDING_PHOTOGRAPHY, isGalleryPreset, presetIdentityKey, presetsNeedingNewIdentity,
+  BASICS_FEATURE_IDS, homeDiscoveryPreset, HOME_DISCOVERY_GALLERY, OUTSTANDING_PHOTOGRAPHY, isGalleryPreset, presetIdentityKey, presetsNeedingNewIdentity,
 } = catalog;
 
 const ROOT = new URL('../', import.meta.url);
@@ -33,13 +33,14 @@ const keyOf = presetIdentityKey;
 // The standard gallery (Step 2), pinned verbatim: exactly 24, in this order.
 const GALLERY = {
   Functionality: ['Single-floor living', 'Main-floor bedroom', 'Accessibility features'],
-  Basement: ['Full basement', 'Finished basement', 'Walkout basement'],
-  'Living Spaces': ['Home office', 'Guest bedroom', 'Private primary bathroom', 'Walk-in closet', 'Laundry room', 'Dedicated dining room'],
   Kitchen: ['Walk-in pantry', 'Island/Peninsula', 'Eat-in kitchen'],
-  Details: ['High ceilings', 'Fireplace', 'Architectural character'],
-  Outdoor: ['Fenced yard', 'Patio/Deck', 'Pool', 'Front porch', 'Attached garage', 'Detached garage'],
-  'Location & Neighborhood': ['Cul-de-sac', 'Walkable neighborhood', 'Low-traffic street', 'No HOA', 'Public transportation access', 'Privacy'],
+  'Living Spaces': ['Home office', 'Guest bedroom', 'Private primary bathroom', 'Walk-in closet', 'Laundry room', 'Dedicated dining room'],
+  'Outdoor Living': ['Patio/Deck', 'Swimming pool', 'Front porch'],
+  'Architectural Details': ['High ceilings', 'Fireplace', 'Architectural character'],
+  'Location & Neighborhood': ['Cul-de-sac', 'Walkable neighborhood', 'Low-traffic street', 'No HOA', 'Public transportation access', 'Nearby Parks & Trails'],
 };
+// Garage, basement and yard are asked in Step 1 instead.
+const BASICS = ['Attached garage', 'Detached garage', 'Full basement', 'Finished basement', 'Walkout basement', 'Unfenced yard', 'Fenced yard', 'Privacy fence'];
 // Every preset the catalog knows: the gallery, plus the earlier presets kept
 // so what a buyer already chose keeps its name and meaning.
 const APPROVED = {
@@ -47,22 +48,24 @@ const APPROVED = {
   lifestyle: ['Guest bedroom', 'Home office', 'Playroom', 'Mudroom', 'Private primary bathroom', 'Walk-in closet', 'Laundry room'],
   additional: ['Full basement', 'Finished basement', 'Walkout basement', 'Attached garage', 'Detached garage', 'Workshop'],
   functionality: ['Single-floor living', 'Main-floor bedroom', 'Accessibility features'],
-  outdoor: ['A spacious open lawn', 'Fenced yard', 'A waterfront setting', 'Space for gardening', 'Patio/Deck', 'Pool', 'Front porch'],
+  outdoor: ['A spacious open lawn', 'Fenced yard', 'A waterfront setting', 'Space for gardening', 'Patio/Deck', 'Swimming pool', 'Front porch', 'Privacy fence', 'Unfenced yard'],
   architectural: ['Architectural character', 'Original architectural details', 'High ceilings', 'Large windows', 'Hardwood floors', 'Fireplace', 'Exposed brick or beams'],
-  location: ['Cul-de-sac', 'Walkable neighborhood', 'Low-traffic street', 'No HOA', 'Public transportation access', 'Privacy'],
+  location: ['Cul-de-sac', 'Walkable neighborhood', 'Low-traffic street', 'No HOA', 'Public transportation access', 'Privacy', 'Nearby Parks & Trails'],
 };
 
 /* ------------------------------- completeness ------------------------------ */
 
-test('catalog: exactly the 30 standard features, and every earlier preset kept', () => {
+test('catalog: exactly the 24 standard features, and every earlier preset kept', () => {
   assert.equal(HOME_DISCOVERY_SPEC_VERSION, '9.0');
   assert.deepEqual(Object.fromEntries(HOME_DISCOVERY_GALLERY.map((group) => [group.title, group.presets.map((id) => homeDiscoveryPreset(id).label)])), GALLERY);
-  assert.equal(HOME_DISCOVERY_PRESETS.filter((entry) => isGalleryPreset(entry.id)).length, 30);
+  assert.equal(HOME_DISCOVERY_PRESETS.filter((entry) => isGalleryPreset(entry.id)).length, 24);
+  assert.deepEqual(BASICS_FEATURE_IDS.map((id) => homeDiscoveryPreset(id).label), BASICS);
+  assert.ok(BASICS_FEATURE_IDS.every((id) => !isGalleryPreset(id)), 'asked once, not twice');
   assert.deepEqual([...HOME_DISCOVERY_SECTIONS], Object.keys(APPROVED));
   for (const [section, labels] of Object.entries(APPROVED)) {
     assert.deepEqual(HOME_DISCOVERY_PRESETS.filter((entry) => entry.id.startsWith(`${section}.`)).map((entry) => entry.label).sort(), [...labels].sort(), section);
   }
-  assert.equal(HOME_DISCOVERY_PRESETS.length, 42);
+  assert.equal(HOME_DISCOVERY_PRESETS.length, 45);
 });
 
 test('catalog: three steps, then the Home Profile', () => {
@@ -122,7 +125,7 @@ test('uniqueness: ids, labels and scoring identities', () => {
       assert.deepEqual(entry.relationships.filter((r) => r.type === 'alternative').map((r) => r.target), others);
     }
   }
-  assert.equal(byKey.size, 41);
+  assert.equal(byKey.size, 44);
   // No two identities collapse to the same normalized key either.
   const normalized = [...byKey.keys()].map(normalizeFeatureKey);
   assert.equal(new Set(normalized).size, normalized.length);
@@ -230,7 +233,7 @@ test('evidence: Home Fact and listing-text claims match what the app can actuall
 const FEATURE_VISUAL_ICONS = new Set(read('src/components/onboarding/priority/FeatureVisual.jsx')
   .match(/const ICONS = \{([\s\S]*?)\};/)[1].split(',').map((name) => name.trim()).filter(Boolean));
 
-test('images: every preset has a founder photo with card derivatives, an FLH illustration, or (never in the gallery) only an icon', () => {
+test('images: every preset has a founder photo with card derivatives, or (never in the gallery) only an icon', () => {
   for (const entry of HOME_DISCOVERY_PRESETS) {
     const { status, art, icon } = entry.image;
     if (status === 'photo') {
@@ -238,9 +241,6 @@ test('images: every preset has a founder photo with card derivatives, an FLH ill
       assert.ok(existsSync(new URL(`public/images/onboarding/${ONBOARDING_PHOTOS[art].file}`, ROOT)), `${entry.id}: original missing`);
       for (const width of CARD_WIDTHS) assert.ok(existsSync(new URL(`public/images/onboarding/cards/${art}-${width}.webp`, ROOT)), `${entry.id}: ${width}w missing`);
       assert.equal(icon, null);
-    } else if (status === 'illustration') {
-      assert.ok(existsSync(new URL(`public/images/discovery/${art}.svg`, ROOT)), `${entry.id}: illustration missing`);
-      assert.ok(FEATURE_VISUAL_ICONS.has(icon), entry.id);
     } else {
       assert.equal(status, 'needed', entry.id);
       assert.ok(!isGalleryPreset(entry.id), `${entry.id}: every gallery card shows a picture`);
@@ -248,15 +248,10 @@ test('images: every preset has a founder photo with card derivatives, an FLH ill
       assert.ok(FEATURE_VISUAL_ICONS.has(icon), `${entry.id}: ${icon} is not a FeatureVisual icon`);
     }
   }
-  // The seven still waiting for a founder photograph. Their stand-ins are
-  // marked unapproved, in the catalog and in the files themselves.
-  const waiting = ['Accessibility features', 'Full basement', 'No HOA', 'Privacy', 'Public transportation access', 'Single-floor living', 'Walk-in closet'];
-  assert.deepEqual(HOME_DISCOVERY_PRESETS.filter((entry) => entry.image.status === 'illustration').map((entry) => entry.label).sort(), waiting);
-  assert.deepEqual(OUTSTANDING_PHOTOGRAPHY.map((entry) => entry.label).sort(), waiting);
-  for (const entry of HOME_DISCOVERY_PRESETS.filter((preset) => preset.image.status === 'illustration')) {
-    assert.equal(entry.image.approved, false, entry.id);
-    assert.match(read(`public/images/discovery/${entry.image.art}.svg`), /NOT an approved release asset/, entry.id);
-  }
+  // One photograph is still to be uploaded. Until then its card shows the
+  // founder's earlier photograph for the same feature, marked as a stand-in.
+  assert.deepEqual(OUTSTANDING_PHOTOGRAPHY.map((entry) => ({ ...entry })), [{ id: 'location.parks-trails', label: 'Nearby Parks & Trails', standIn: 'parks-nearby', awaiting: 'nearby-parks-and-trails.jpg' }]);
+  assert.deepEqual(HOME_DISCOVERY_PRESETS.filter((entry) => entry.image.awaiting).map((entry) => entry.id), ['location.parks-trails']);
 });
 
 /* ------------------------------ relationships ------------------------------ */

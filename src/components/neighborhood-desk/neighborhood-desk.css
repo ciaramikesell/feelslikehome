@@ -558,6 +558,28 @@
 .nd-input-prefix + .nd-input { padding-left: 6px; }
 .nd-input-wrap[data-stepper] .nd-input { text-align: center; padding: 0 2px; height: 48px; font-size: 17px; font-weight: 600; }
 .nd-stepper-button { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 48px; border: 0; border-radius: var(--nd-radius); background: transparent; color: var(--nd-forest); font: 500 22px/1 var(--nd-font-body); cursor: pointer; }
+/* Segmented controls: equal segments across the panel, hairline dividers (the
+   1px gap over the line colour, so a wrapped control keeps them too). */
+.nd-basics-features { display: grid; gap: 20px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--nd-line); }
+.nd-segmented > legend { padding: 0; }
+.nd-segmented-detail { font-weight: 400; color: var(--nd-ink-muted); }
+.nd-segments { display: grid; grid-template-columns: repeat(var(--nd-segments), minmax(0, 1fr)); gap: 1px; border: 1px solid var(--nd-line-strong); border-radius: var(--nd-radius); background: var(--nd-line-strong); overflow: hidden; }
+.nd-segment { position: relative; display: block; min-width: 0; background: var(--nd-paper); }
+.nd-segment input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.nd-segment-face { display: flex; align-items: center; justify-content: center; height: 100%; min-height: 48px; padding: 6px 4px; font-size: 14px; font-weight: 500; line-height: 1.2; text-align: center; color: var(--nd-ink); transition: background-color .15s ease; }
+.nd-segment input:hover + .nd-segment-face { background: var(--nd-surface); }
+.nd-segment input:checked + .nd-segment-face { background: var(--nd-powder); color: var(--nd-forest); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--nd-forest-soft); }
+.nd-segment input:focus-visible + .nd-segment-face { outline: 2px solid var(--nd-focus); outline-offset: -4px; }
+@media (max-width: 439px) {
+  .nd-segments[data-wrap] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nd-segment-face { font-size: 13.5px; }
+}
+.nd-garage-type { margin-top: 14px; }
+.nd-garage-ask { padding-inline: 0; }
+.nd-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.nd-suggestions-title { flex-basis: 100%; font-size: 12.5px; color: var(--nd-ink-soft); }
+.nd-suggestion { min-height: var(--nd-target); padding: 8px 14px; border: 1px solid var(--nd-powder-line); border-radius: var(--nd-radius); background: var(--nd-paper); color: var(--nd-forest); font: 600 13.5px/1.2 var(--nd-font-body); cursor: pointer; }
+.nd-suggestion:hover { background: var(--nd-powder); }
 .nd-stepper-button:hover:not(:disabled) { background: var(--nd-powder); }
 .nd-stepper-button:disabled { color: var(--nd-ink-muted); opacity: .45; cursor: default; }
 .nd-disclosures { border-radius: var(--nd-radius-lg); background: var(--nd-paper); box-shadow: 0 0 0 1px var(--nd-line); }

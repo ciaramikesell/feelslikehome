@@ -225,7 +225,7 @@ test('collection: garage alternatives stay one criterion; gated presets are not 
   assert.equal(saved(null, draft).exterior.garagePreference, 'attached');
   const catalog = profileCatalogView(draft).flatMap((section) => section.presets);
   assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom'), undefined);
-  assert.equal(catalog.length, 30, 'the same standard features as Discovery');
+  assert.equal(catalog.length, 32, 'the same 24 standard features as Discovery, and its garage, basement and yard choices');
   assert.throws(() => addProfilePreset(draft, 'lifestyle.mudroom'), /./);
   assert.equal(catalog.find((preset) => preset.id === 'additional.attached-garage').selected, true);
   assert.equal(catalog.find((preset) => preset.id === 'additional.detached-garage').selected, false);
@@ -233,7 +233,7 @@ test('collection: garage alternatives stay one criterion; gated presets are not 
 
 test('collection: 30+ features and long names survive a round trip', () => {
   let draft = startProfileEdit(null);
-  for (const preset of HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'available')) draft = addProfilePreset(draft, preset.id);
+  for (const preset of HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'available' && entry.id !== 'outdoor.unfenced-yard')) draft = addProfilePreset(draft, preset.id);
   for (let i = 0; i < 6; i += 1) draft = addProfileCustomFeature(draft, `A very long feature description number ${i} that keeps going for a while`);
   const doc = saved(null, draft);
   const view = homeProfileView(doc, null);

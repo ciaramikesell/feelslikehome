@@ -1,6 +1,6 @@
 # Home Discovery — three steps
 
-**Status:** draft, in founder visual acceptance testing, second round (30 features, step shell). Founder decisions are in §3. Not approved to merge or deploy. Behind `FLH_HOME_DISCOVERY_V9` (unchanged). Stacked on the visual identity pass (PR #232).
+**Status:** draft, in founder visual acceptance testing, third round (garage, basement and yard in The Basics; 24 features). Founder decisions are in §3. Not approved to merge or deploy. Behind `FLH_HOME_DISCOVERY_V9` (unchanged). Stacked on the visual identity pass (PR #232).
 
 It replaces the six-step onboarding ([spec](./spec-v9.0.md), revision 3). No migration, flag, scoring rule, permission or native code changes.
 
@@ -9,17 +9,30 @@ It replaces the six-step onboarding ([spec](./spec-v9.0.md), revision 3). No mig
 | Screen | URL | What it asks |
 |---|---|---|
 | Introduction | `/discovery` | Buy or rent; Discover my preferences, or Save a home first |
-| Step 1, The Basics | `?step=1` | Buy or rent, budget, bedrooms and bathrooms. Folded sections: size, land and garage; places that matter; the search team |
-| Step 2, What Matters | `?step=2` | One gallery of 30 standard features in seven categories, and "Add your own" |
+| Step 1, The Basics | `?step=1` | Buy or rent; one panel with budget, bedrooms, bathrooms, square footage, lot size, garage, basement and yard. Folded sections: places that matter; the search team |
+| Step 2, What Matters | `?step=2` | One gallery of 24 standard features in six categories, and "Add your own" |
 | Step 3, Rank Priorities | `?step=3` | Which of these are dealbreakers? |
-| | `?step=3&part=bonuses` | Which of the remaining features would simply be nice to have? |
+| | `?step=3&part=bonuses` | Which of the remaining preferences would simply be nice to have? |
 | | `?step=3&part=review` | All three levels, to adjust and confirm |
 
 **Shell.** From 960px, a rail with the FLH logo and the three named steps stays in place while the page scrolls. A step already reached is a button; going back saves first and changes nothing. Below 960px the rail is replaced by one compact progress line. Step 1 is narrow; the gallery uses up to 1240px.
 
-**Step 1.** Beds, baths and garage have minus and plus buttons around a field that can still be typed in. Baths and garage step by a half; a typed quarter bath is kept. Minus at the smallest amount clears the answer. Nothing is required: Continue works with everything blank, so there is no Skip. Choosing to rent offers the existing rental setup and keeps the draft. A place that is only half filled in opens its section again instead of being lost.
+**Step 1.** Beds and baths have minus and plus buttons around a field that can still be typed in. Baths step by a half; a typed quarter bath is kept. Minus at the smallest amount clears the answer. Nothing is required: Continue works with everything blank, so there is no Skip. Choosing to rent offers the existing rental setup and keeps the draft. A place that is only half filled in opens its section again instead of being lost.
 
-**Step 2.** Six cards to a row from 1120px, in five rows; three on tablets and small desktops; two on phones. A live count sits beside Continue.
+**Garage, basement and yard** are controls across the full width of the panel, with equal segments. *Any* and *Either* mean no preference: nothing is stored, ranked or scored.
+
+| Control | Choices | Stored as |
+|---|---|---|
+| Garage, minimum cars | Any, 1, 1.5, 2, 2.5, 3+ | `garageSpacesMin` (3+ is at least 3) |
+| Garage type (shown once a capacity is chosen, or by "Prefer attached or detached?") | Either, Attached, Detached | `exterior:Garage` with `garagePreference` |
+| Basement (several allowed) | Any, Full, Finished, Walkout | `features:Full Basement`, `features:Finished basement`, `features:Walkout basement` |
+| Yard | Any, Unfenced, Fenced, Privacy fence | `exterior:Unfenced Yard`, `exterior:Fenced yard`, `exterior:Privacy Fencing` |
+
+Unfenced excludes the other two. Fenced and Privacy fence may both be wanted, as before. A capacity the segments don't hold (0.5, or 4 entered in the Home Profile) is kept exactly and shown as a note. An either-type garage confirmed earlier is shown with a way to remove it. **None is not offered yet** (§5).
+
+Home type, layout and condition are not asked and nothing is assumed about them; ones saved earlier are untouched and still editable in My Search.
+
+**Step 2.** Six cards to a row from 1120px, in four rows (Functionality with Kitchen; Living Spaces; Outdoor Living with Architectural Details; Location & Neighborhood); three on tablets and small desktops; two on phones. A live count sits beside Continue. Typing in "Add your own" suggests existing preferences first, including those no longer shown as cards (Privacy, Workshop and others).
 
 **Location & Neighborhood** features are ordinary preferences, selected, ranked, saved and confirmed like the rest. No new evidence rule, provider or API was added: they stay Unknown until the buyer answers for a home. The one exception already existed. A shared Home Fact confirming there is, or is not, an HOA answers *No HOA*; missing HOA information and a $0 fee stay Unknown.
 
@@ -57,26 +70,18 @@ Old links to steps 4 to 6 open the step that now holds those questions. A draft 
 | 2 | Renters | **Keep the current rental flow.** A dedicated renter Discovery is deferred. |
 | 3 | Private places | **Keep them at Important for now.** No wider commute scoring and no change to Package 6 behavior. |
 | 4 | Architectural character | **Keep it separate** from the earlier *Original architectural details*. Past selections are not reinterpreted. |
-| 5 | Photography | **Illustrations are acceptable for draft review only.** The photographs are outstanding (below). |
-| 6 | Catalogue | **30 features in seven categories**, Location & Neighborhood included. No separate neighborhood or amenity questions. |
+| 5 | Photography | **Photographs only.** The illustrations are no longer used. One photograph is outstanding (below). |
+| 6 | Catalogue | **24 features in six categories.** Basement, garage and yard moved to The Basics; Nearby Parks & Trails takes Privacy's place. No separate neighborhood or amenity questions. |
 
 This PR and #232 both stay in draft and unmerged during visual acceptance testing.
 
-### Outstanding founder photography
+### Founder photography
 
-Seven photographs are still required. The illustrations are temporary, marked `approved: false` in the catalog and noted as unapproved in each file.
+Five of the six photographs were uploaded to `main` and are used unchanged: `single-floor-living.jpg`, `accessibility-features.jpg`, `walk-in-closet.jpg`, `no-hoa.jpg` and `public-transportation-access.jpg`.
 
-| Standard feature | Temporary illustration (`public/images/discovery/`) | Note |
-|---|---|---|
-| Single-floor living | `single-floor-living.svg` | |
-| Accessibility features | `accessibility-features.svg` | |
-| Full basement | `full-basement.svg` | |
-| Walk-in closet | `walk-in-closet.svg` | |
-| No HOA | `no-hoa.svg` | |
-| Public transportation access | `public-transportation.svg` | |
-| Privacy | `privacy.svg` | `privacy-fence` was not used: it would suggest fencing means privacy |
+**Outstanding: `nearby-parks-and-trails.jpg`** is not in the repository. Its card shows the founder's earlier `parks-nearby.webp`, recorded as a stand-in in the catalog (`awaiting`), until it arrives.
 
-Cul-de-sac and Low-traffic street already have approved photographs. Walkable neighborhood uses the approved `sidewalks` photograph (founder decision).
+The earlier illustrations stay in `public/images/discovery/` but nothing uses them.
 
 ### Identities for the six location features
 
@@ -84,9 +89,11 @@ Cul-de-sac and Low-traffic street already have approved photographs. Walkable ne
 |---|---|---|
 | Cul-de-sac, Walkable neighborhood, Low-traffic street, No HOA | `location:Cul-de-Sac`, `location:Walkable Neighborhood`, `location:Low-Traffic Street`, `location:No HOA` | Reused as they are |
 | Public transportation access | `location:Public Transportation Access` | New. Separate from the unscored amenity `public_transit`, which is kept and not reinterpreted |
-| Privacy | `location:Privacy` | New. Separate from the retired tour rating `homeFeel:Privacy`, the yard rating `exterior:Privacy` and `exterior:Privacy Fencing` |
+| Nearby Parks & Trails | `location:Parks nearby` | Reused: the existing preference with the same meaning, which both scorers already read. My Search and rentals still label it "Parks Nearby". Separate from the unscored amenity `parks_trails` |
 
-Both new ones are plain Yes / No preferences, which both scorers already read. There is no schema, permission or scoring change.
+Privacy (`location:Privacy`) is no longer a card. Anyone who chose it keeps it at its level, and it can still be added by name. It is never swapped for Nearby Parks & Trails or read from a privacy fence.
+
+These are plain Yes / No preferences: Unknown until the buyer answers. Nothing looks up parks, transit or fencing. There is no schema, permission or scoring change.
 
 **Earlier drafts and profiles.** An unfinished draft that answered one of these four as a neighborhood setting shows it as a selected card at the same level. Confirmed ones simply appear as selected. Other settings and amenities a buyer saved before stay in the Home Profile, still editable there. If a buyer had already typed a feature in the same words as a new card, their own entry is what the card shows, so nothing is counted twice.
 
@@ -110,6 +117,8 @@ So a dealbreaker on a new number becomes Important or Nice to Have. The loss is 
 
 **Also lost: newly chosen Location & Neighborhood features.** Neither earlier version, the first three-step one included, keeps them in an unfinished draft. Checked by reading this draft with both: new choices are dropped, and a new level on one confirmed earlier goes back to the confirmed level. Once the older code saves the draft, returning to this version does not bring them back. Everything else in the draft is kept, and **confirmed preferences keep all of them**, unchanged.
 
+**This round's changes.** Checked by reading this draft with the previous three-step code (30 features): garage, basement, yard and Privacy choices and their levels are all kept, since their identities did not change. Unfenced yard and Privacy fence are kept but listed as extra features. A newly chosen Nearby Parks & Trails is dropped from the unfinished draft, like the location features above. **Confirmed preferences keep everything**, unchanged, in all three earlier versions. In the other direction, a draft with all 30 earlier cards chosen confirms identically in this version.
+
 **The resume point also shifts.** Step 2 reopens on Neighborhood, and Step 3 (its review included) reopens on the first feature screen. Nothing is lost by this.
 
 **Mitigations that need no migration**
@@ -122,13 +131,17 @@ So a dealbreaker on a new number becomes Important or Nice to Have. The loss is 
 
 ## 5. Known limitations
 
-- The seven photographs in §3 are outstanding.
+- **"None" for garage and basement needs a scoring change, so it is not offered.** Home Facts can record that a home has no garage or no basement, but neither scorer has a preference that means wanting that: a minimum of 0 is ignored, and the garage and basement preferences only mean wanting one. Saving None as a custom feature would never be answered by those facts. Proposed: two new criteria (*No garage*, *No basement*), each answered by the existing Home Fact and Unknown when the fact is missing, added to `homeFactCriteria.js` and, in one migration, to the SQL scorer `resolve_cobuyer_compare_perspectives`, with parity tests. It needs founder approval because it adds a migration.
+- One photograph is outstanding (§3).
+- Typing a few older neighborhood settings (such as *Sidewalks*) in "Add your own" still makes a custom feature rather than the existing setting.
 - A code rollback loses number levels and newly chosen location features in unfinished drafts (§4).
 - `/dev/discovery` and `/dev/profile` exist in development only. On a Preview, use `/discovery`, signed in.
+- Until something is confirmed, the introduction asks buy or rent again when a buyer comes back; the draft and step are kept.
 - The two people questions record an answer only. Inviting someone still happens in the Home Profile.
 
 ## 6. Checks
 
-- `test/home-discovery-three-steps.test.js`, plus the existing Discovery and Home Profile tests, with PostgreSQL for persistence and permissions.
+- `test/home-discovery-basics.test.js` and `home-discovery-basics-db.test.js` (both scorers, Yes, No and Unknown), `test/home-discovery-three-steps.test.js`, plus the existing Discovery and Home Profile tests, with PostgreSQL for persistence and permissions.
 - `scripts/qa/home-discovery-three-steps-e2e.mjs`: the real `/discovery` and `/profile` routes, signed in as owner, co-buyer and Realtor, against a throwaway PostgreSQL.
+- `scripts/qa/home-discovery-routing-e2e.mjs`: where new, returning, unfinished and rental accounts land, with the flag on and off, on a production build.
 - `scripts/visual/discovery-e2e.mjs`, `discovery-journey-e2e.mjs` and `profile-e2e.mjs` in a browser. `discovery-review-screens.mjs` takes the review set in `screenshots/refinement/` (before and after, at 1440, 390 and 320).

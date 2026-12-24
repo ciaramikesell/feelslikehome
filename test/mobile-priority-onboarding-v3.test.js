@@ -313,7 +313,7 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
   // or one of the explicitly reserved, not-yet-assigned uploads — never both,
   // never neither. A new unassigned upload still fails here until it is mapped
   // or reserved by name.
-  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => file.endsWith('.webp'));
+  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => /\.(?:webp|jpg)$/.test(file));
   const active = Object.values(ONBOARDING_PHOTOS).map((photo) => photo.file);
   const pending = Object.keys(PENDING_ONBOARDING_PHOTOS);
   const retired = Object.keys(RETIRED_ONBOARDING_PHOTOS);
@@ -333,7 +333,9 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
     for (const width of CARD_WIDTHS) assert.equal(existsSync(new URL(`../public/images/onboarding/cards/${key}-${width}.webp`, import.meta.url)), false, `${file} has no derivative yet`);
     assert.ok(PENDING_ONBOARDING_PHOTOS[file].intended.length > 10, `${file} says where it will be used`);
   }
-  assert.deepEqual([...Object.keys(ONBOARDING_PHOTOS)].filter((key) => !arts.has(key)), []);
+  // Five photographs belong to Home Discovery's gallery only.
+  const discoveryOnly = ['accessibility-features', 'no-hoa', 'public-transportation-access', 'single-floor-living', 'walk-in-closet'];
+  assert.deepEqual([...Object.keys(ONBOARDING_PHOTOS)].filter((key) => !arts.has(key)).sort(), discoveryOnly);
   // Names that differ between upload and card are mapped explicitly.
   assert.equal(ONBOARDING_PHOTOS['garage-attached'].file, 'attached-garage.webp');
   assert.equal(ONBOARDING_PHOTOS['garage-yard-door'].file, 'garage-backyard-door.webp');

@@ -258,11 +258,33 @@ export function stepEssential(field, value, direction) {
   return direction > 0 ? stepUp(value, rule) : stepDown(value, rule);
 }
 
-// What a folded section of Step 1 already holds, in a few words.
-export function essentialsSummary(view, fields, { lotUnit = null } = {}) {
-  return fields.map((field) => view.find((entry) => entry.field === field)).filter((entry) => entry && entry.value !== '')
-    .map((entry) => (entry.field === 'garageSpacesMin' ? `${entry.value}-car garage` : essentialReview(entry, { lotUnit }).display
-      + (entry.field === 'lotSizeTarget' ? ' lot' : ''))).join(' · ');
+// The Basics' garage, basement and yard choices, in order. "Any" (and Either)
+// is no preference and is stored as nothing at all. Garage capacity is the same
+// minimum number Match already reads (garageSpacesMin); 3+ is a minimum of 3.
+export const ANY_CHOICE = Object.freeze({ key: 'any', label: 'Any', name: 'Any, no preference' });
+export const GARAGE_CAPACITY_CHOICES = Object.freeze([
+  ANY_CHOICE,
+  ...[['1', '1 car'], ['1.5', '1.5 cars'], ['2', '2 cars'], ['2.5', '2.5 cars']].map(([key, name]) => Object.freeze({ key, label: key, name: `At least ${name}` })),
+  Object.freeze({ key: '3', label: '3+', name: '3 or more cars' }),
+]);
+export const GARAGE_TYPE_CHOICES = Object.freeze([
+  Object.freeze({ key: 'any', label: 'Either', name: 'Either, no preference' }),
+  Object.freeze({ key: 'attached', label: 'Attached' }),
+  Object.freeze({ key: 'detached', label: 'Detached' }),
+]);
+export const BASEMENT_CHOICES = Object.freeze([
+  ANY_CHOICE, Object.freeze({ key: 'full', label: 'Full' }), Object.freeze({ key: 'finished', label: 'Finished' }), Object.freeze({ key: 'walkout', label: 'Walkout' }),
+]);
+export const YARD_CHOICES = Object.freeze([
+  ANY_CHOICE, Object.freeze({ key: 'unfenced', label: 'Unfenced' }), Object.freeze({ key: 'fenced', label: 'Fenced' }), Object.freeze({ key: 'privacy', label: 'Privacy fence' }),
+]);
+// Which capacity segment a saved minimum shows as. A number the segments don't
+// hold (0.5, or 4 entered in the Home Profile) keeps its exact value and says
+// so: more than 3 also reads as 3+, anything else as no segment.
+export function garageCapacityChoice(value) {
+  if (value === '' || value == null) return { key: 'any', exact: null };
+  if (GARAGE_CAPACITY_CHOICES.some((choice) => choice.key === value)) return { key: value, exact: null };
+  return { key: Number(value) > 3 ? '3' : null, exact: value };
 }
 
 /* ------------------------------- places and context ------------------------------- */

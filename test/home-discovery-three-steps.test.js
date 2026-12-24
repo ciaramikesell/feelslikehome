@@ -113,12 +113,12 @@ test('places: private, unranked, and never looked up from onboarding', () => {
 
 /* ------------------------------ features and priorities ------------------------------ */
 
-test('gallery: 30 cards; choices and the buyer’s own survive the steps; earlier features are listed, never dropped', () => {
+test('gallery: 24 cards; choices and the buyer’s own survive the steps; earlier features are listed, never dropped', () => {
   let draft = apply(createHomeDiscoveryDraft(returning()), (d) => selectPreset(d, 'lifestyle.laundry-room'), (d) => addCustomFeature(d, 'Coffee bar'));
   for (const [step, part] of [[2, null], [3, 'dealbreakers'], [3, 'review'], [1, null]]) draft = roundTrip(setDiscoveryStep(draft, step, part));
   const view = discoveryGalleryView(draft);
-  assert.equal(view.groups.flatMap((group) => group.cards).length, 30);
-  assert.equal(new Set(HOME_DISCOVERY_GALLERY_IDS).size, 30);
+  assert.equal(view.groups.flatMap((group) => group.cards).length, 24);
+  assert.equal(new Set(HOME_DISCOVERY_GALLERY_IDS).size, 24);
   assert.deepEqual(view.groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.label).sort(), ['Cul-de-sac', 'Fireplace', 'Laundry room']);
   assert.deepEqual(view.others.map((entry) => entry.label).sort(), ['Coffee bar', 'Original architectural details', 'Playroom', 'Reading nook', 'Space for gardening']);
 });
@@ -244,7 +244,7 @@ test('Match: the scorers know nothing of the steps; Step 3 shows exactly the lev
 
 /* ------------------------------ Location & Neighborhood ------------------------------ */
 
-const LOCATION_IDS = ['location.cul-de-sac', 'location.walkable-neighborhood', 'location.low-traffic-street', 'location.no-hoa', 'location.public-transportation', 'location.privacy'];
+const LOCATION_IDS = ['location.cul-de-sac', 'location.walkable-neighborhood', 'location.low-traffic-street', 'location.no-hoa', 'location.public-transportation', 'location.parks-trails'];
 const card = (draft, id) => discoveryGalleryView(draft).groups.flatMap((group) => group.cards).find((entry) => entry.id === id);
 
 test('location features: selected, ranked, stored and read back like any other feature', () => {
@@ -252,22 +252,22 @@ test('location features: selected, ranked, stored and read back like any other f
   assert.equal(discoveryGalleryView(draft).selected, 6);
   const listed = discoveryPrioritiesView(draft, null);
   assert.deepEqual([...new Set(listed.map((entry) => `${entry.kind}:${entry.level}`))], ['location:important']);
-  draft = roundTrip(apply(draft, (d) => setDiscoveryPriority(d, 'location:No HOA', 'must'), (d) => setDiscoveryPriority(d, 'location:Privacy', 'nice')));
+  draft = roundTrip(apply(draft, (d) => setDiscoveryPriority(d, 'location:No HOA', 'must'), (d) => setDiscoveryPriority(d, 'location:Parks nearby', 'nice')));
   const { priorities } = plan(draft);
   assert.deepEqual(priorities.location.tiers, {
-    'Cul-de-Sac': 'important', 'Walkable Neighborhood': 'important', 'Low-Traffic Street': 'important', 'No HOA': 'must', 'Public Transportation Access': 'important', Privacy: 'nice',
+    'Cul-de-Sac': 'important', 'Walkable Neighborhood': 'important', 'Low-Traffic Street': 'important', 'No HOA': 'must', 'Public Transportation Access': 'important', 'Parks nearby': 'nice',
   });
   assert.deepEqual(plan(createHomeDiscoveryDraft(priorities), priorities).changes, [], 'and confirming again changes nothing');
   // Back, a deselection and a new choice leave every other level alone.
   const later = apply(roundTrip(setDiscoveryStep(draft, 2)), (d) => deselectPreset(d, 'location.cul-de-sac'), (d) => selectPreset(d, 'architectural.fireplace'));
-  assert.deepEqual(levels(later), { 'location:Walkable Neighborhood': 'important', 'location:Low-Traffic Street': 'important', 'location:No HOA': 'must', 'location:Public Transportation Access': 'important', 'location:Privacy': 'nice', 'features:Fireplace': 'important' });
+  assert.deepEqual(levels(later), { 'location:Walkable Neighborhood': 'important', 'location:Low-Traffic Street': 'important', 'location:No HOA': 'must', 'location:Public Transportation Access': 'important', 'location:Parks nearby': 'nice', 'features:Fireplace': 'important' });
 });
 
 test('location features: Unknown until answered; an address, a listing or missing HOA information never decides one', () => {
   const { priorities } = plan(apply(createHomeDiscoveryDraft(null), ...LOCATION_IDS.map((id) => (d) => selectPreset(d, id)), (d) => setDiscoveryPriority(d, 'location:No HOA', 'must')));
   const suggestive = {
     address: '12 Quiet Cul-de-Sac Court, Ann Arbor, MI', city: 'Ann Arbor', lotSize: '5', price: 400000,
-    notes: 'Private wooded lot on a quiet low-traffic street, walkable to downtown, close to the bus and train. Low HOA.',
+    notes: 'Private wooded lot on a quiet low-traffic street, walkable to downtown, next to a park and a trail, close to the bus and train. Low HOA.',
   };
   for (const home of [suggestive, { price: 400000 }, { ...suggestive, hasHoa: null }, { ...suggestive, hoaFee: '' }, { ...suggestive, hoaFee: '0' }]) {
     const match = computeMatch(home, priorities);
@@ -313,7 +313,7 @@ test('install prompt: silent during onboarding only', () => {
   assert.ok(prompt.indexOf('beforeinstallprompt') < prompt.indexOf('if (installPromptSuppressed(pathname)) return null;'), 'the browser’s offer is still captured');
 });
 
-test('homepage: every example feature is one of the 30, with an approved photograph', () => {
+test('homepage: every example feature is a standard one, with an approved photograph', () => {
   const landing = ['PublicLanding', 'PublicFeatureArtwork', 'PublicHomeFeatures'].map((name) => read(`src/components/${name}.jsx`)).join('\n');
   assert.doesNotMatch(landing, /Mature trees|Soaking tub/i);
   assert.match(landing, /Home office/);

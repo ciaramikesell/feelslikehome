@@ -2,7 +2,7 @@
 // development preview (/dev/discovery, in-memory draft and confirmation with
 // the same pure rules as the database path). Usage, with `next dev` running:
 //   node scripts/visual/discovery-journey-e2e.mjs [baseUrl]
-// Covers: exactly 30 standard features and the buyer's own; garage types;
+// Covers: exactly 24 standard features and the buyer's own; garage, basement and yard from Step 1;
 // nothing inferred; dealbreakers, nice bonuses and Important by default; the
 // final review by keyboard, drag and tap, with removal and undo; confirmation
 // (once only, failure, retry, a lost response, conflicts); a returning
@@ -46,36 +46,39 @@ await check('Step 1 → Step 2', async () => {
   await go(page, /Discover my preferences/, /step=1/);
   await page.getByLabel('Maximum budget').fill('650000');
   await page.getByLabel('Minimum bathrooms').fill('2.5');
-  await unfold(page, 'Size, land and garage');
-  await page.getByLabel('Minimum garage capacity').fill('2');
+  for (const [name, value] of [['garage-capacity', '2'], ['garage-type', 'attached'], ['basement', 'finished'], ['yard', 'privacy']]) await page.locator(`.nd-segment:has(input[name=${name}][value="${value}"])`).click();
   await unfold(page, 'Places that matter to you');
   await page.getByRole('button', { name: /Work/ }).click();
   await page.getByLabel('Address').fill('100 Main Street, Springfield');
   await page.getByLabel('Maximum drive').selectOption('45');
   await go(page, /^Continue/, /step=2/);
 });
-await check('Step 2: exactly 30 standard features with real pictures, six to a row, and no levels or collection', async () => {
+await check('Step 2: exactly 24 standard features with real pictures, six to a row, and no levels or collection', async () => {
   const cards = page.locator('.nd-gallery .nd-card');
   await cards.first().waitFor();
-  assert.equal(await cards.count(), 30);
+  assert.equal(await cards.count(), 24);
   const groups = await page.locator('.nd-gallery .nd-group').evaluateAll((nodes) => nodes.map((node) => {
     const boxes = [...node.querySelectorAll('.nd-card')].map((card) => card.getBoundingClientRect());
-    return [node.querySelector('legend').innerText, boxes.length, new Set(boxes.map((b) => Math.round(b.top))).size, Math.round(boxes[0].width)];
+    return [node.querySelector('legend').innerText, boxes.length, new Set(boxes.map((b) => Math.round(b.top))).size, Math.round(boxes[0].width), Math.round(boxes[0].top)];
   }));
   assert.deepEqual(groups.map(([title, count, rows]) => [title, count, rows]), [
-    ['Functionality', 3, 1], ['Basement', 3, 1], ['Living Spaces', 6, 1], ['Kitchen', 3, 1], ['Details', 3, 1], ['Outdoor', 6, 1], ['Location & Neighborhood', 6, 1]]);
+    ['Functionality', 3, 1], ['Kitchen', 3, 1], ['Living Spaces', 6, 1], ['Outdoor Living', 3, 1], ['Architectural Details', 3, 1], ['Location & Neighborhood', 6, 1]]);
+  const tops = groups.map((group) => group[4]);
+  assert.ok(tops[0] === tops[1] && tops[1] < tops[2] && tops[2] < tops[3] && tops[3] === tops[4] && tops[4] < tops[5], `four rows: ${tops}`);
   const widths = groups.map(([, , , width]) => width);
   assert.ok(Math.max(...widths) - Math.min(...widths) <= 2, `every card is the same size: ${widths}`);
   await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } });
-  await page.waitForFunction(() => [...document.querySelectorAll('.nd-gallery .nd-card img')].filter((img) => img.complete && img.naturalWidth > 0).length === 30);
+  await page.waitForFunction(() => [...document.querySelectorAll('.nd-gallery .nd-card img')].filter((img) => img.complete && img.naturalWidth > 0).length === 24);
+  assert.equal(await page.locator('.nd-gallery img[src*=".svg"], .nd-gallery .nd-card svg.nd-card-icon').count(), 0, 'photographs only');
+  assert.equal(await page.getByText('4 selected', { exact: true }).count(), 0, 'Step 1 choices are not counted here');
   assert.equal(await page.getByText(/Must Have|Nice to Have|Fresh Pick|Home Collection/).count(), 0);
 });
 await check('Step 2: choosing by keyboard and mouse; a typed duplicate selects the card; the buyer’s own wording is kept', async () => {
   await box(page, 'Walk-in pantry').focus();
   await page.keyboard.press('Space');
-  for (const label of ['Home office', 'Fireplace', 'Architectural character', 'Single-floor living', 'Attached garage', 'Detached garage', 'Pool', 'No HOA', 'Privacy']) await box(page, label).check();
+  for (const label of ['Home office', 'Fireplace', 'Architectural character', 'Single-floor living', 'Swimming pool', 'No HOA', 'Nearby Parks & Trails']) await box(page, label).check();
   await page.getByText(/^\d+ selected$/).waitFor();
-  await box(page, 'Pool').uncheck();
+  await box(page, 'Swimming pool').uncheck();
   assert.equal(await box(page, 'Accessibility features').isChecked(), false, 'accessibility is never inferred');
   const add = async (text) => {
     await page.getByRole('button', { name: /Add your own/ }).click();
@@ -94,6 +97,15 @@ await check('Step 2: choosing by keyboard and mouse; a typed duplicate selects t
   await box(page, 'Quiet street').click();
   await add('patio / deck');
   assert.equal(await box(page, 'Patio/Deck').isChecked(), true);
+  // A preference that is no longer a card is suggested before a custom one is made.
+  await page.getByRole('button', { name: /Add your own/ }).click();
+  await page.getByLabel('Describe a feature you’d love').fill('priva');
+  const suggestions = page.getByRole('group', { name: 'Existing preferences' });
+  await suggestions.getByRole('button', { name: /Privacy$/ }).click();
+  assert.equal(await box(page, 'Privacy').isChecked(), true);
+  await add('fenced yard');
+  await page.locator('.nd-outcome').getByText(/The Basics/).waitFor();
+  assert.equal(await box(page, 'Fenced yard').count(), 0, 'kept in The Basics, not repeated here');
   await box(page, 'Coffee bar').click();
   await page.locator('.nd-outcome').getByRole('button', { name: 'Undo' }).click();
   assert.equal(await box(page, 'Coffee bar').isChecked(), true);
@@ -103,8 +115,10 @@ await check('Step 3, dealbreakers: numbers, features and the buyer’s own; noth
   await go(page, /^Continue/, /step=3/);
   await page.getByRole('heading', { name: 'Which of these are dealbreakers?' }).waitFor();
   const names = await page.locator('.nd-pick-label').allInnerTexts();
-  for (const name of ['Budget up to $650,000', 'At least 2.5 baths', 'Garage for at least 2 cars', 'Walk-in pantry', 'Home office', 'Fireplace', 'Architectural character', 'Single-floor living', 'Patio/Deck', 'Coffee bar']) assert.ok(names.includes(name), `${name} in ${names}`);
-  assert.equal(names.filter((name) => /garage/i.test(name)).length, 2, 'the garage types are one entry; capacity is another');
+  for (const name of ['Budget up to $650,000', 'At least 2.5 baths', 'Garage for at least 2 cars', 'Attached garage', 'Finished basement', 'Privacy fence', 'Nearby Parks & Trails', 'Walk-in pantry', 'Home office', 'Fireplace', 'Architectural character', 'Single-floor living', 'Patio/Deck', 'Coffee bar']) assert.ok(names.includes(name), `${name} in ${names}`);
+  assert.equal(names.filter((name) => /garage/i.test(name)).length, 2, 'the type is one entry; capacity is another');
+  assert.ok(!names.some((name) => /^(Any|Either)/.test(name)), 'no preference is never ranked');
+  assert.equal(new Set(names).size, names.length, 'nothing twice');
   assert.ok(!names.some((name) => /Work|Main Street/.test(name)));
   assert.equal(await page.locator('.nd-pick-input:checked').count(), 0);
   await box(page, 'Budget up to $650,000').check();
@@ -116,12 +130,13 @@ await check('Step 3, dealbreakers: numbers, features and the buyer’s own; noth
 });
 await check('Step 3, bonuses: only what isn’t a dealbreaker; the rest is Important', async () => {
   await go(page, /^Continue/, /part=bonuses/);
-  await page.getByRole('heading', { name: 'Which of the remaining features would simply be nice to have?' }).waitFor();
+  await page.getByRole('heading', { name: 'Which of the remaining preferences would simply be nice to have?' }).waitFor();
   assert.equal(await box(page, 'Walk-in pantry').count(), 0);
   assert.equal(await box(page, 'Budget up to $650,000').count(), 0);
   await box(page, 'Coffee bar').check();
-  await box(page, 'Privacy').check();
-  await page.getByText('2 nice to have', { exact: true }).waitFor();
+  await box(page, 'Nearby Parks & Trails').check();
+  await box(page, 'Privacy fence').check();
+  await page.getByText('3 nice to have', { exact: true }).waitFor();
 });
 await check('Step 3, review: grouped; the place is shown privately; no Skip', async () => {
   await go(page, /^Continue/, /part=review/);
@@ -174,11 +189,11 @@ await check('confirm once, exactly as reviewed; the place stays out of the share
   const doc = await confirmed(page);
   const { features, exterior } = doc.priorities;
   assert.deepEqual(features.tiers, {
-    'Walk-in Pantry': 'must', 'Home office': 'nice', Fireplace: 'must', 'Architectural Character': 'important', 'Single-Floor Living': 'important', 'Coffee bar': 'nice', 'High Ceilings': 'important',
+    'Finished basement': 'important', 'Walk-in Pantry': 'must', 'Home office': 'nice', Fireplace: 'must', 'Architectural Character': 'important', 'Single-Floor Living': 'important', 'Coffee bar': 'nice', 'High Ceilings': 'important',
   });
-  assert.deepEqual(exterior.tiers, { Garage: 'important', 'Patio / deck': 'important' });
-  assert.deepEqual(doc.priorities.location.tiers, { 'No HOA': 'important', Privacy: 'nice' }, 'location features are ranked and stored like any other');
-  assert.equal(exterior.garagePreference, 'any');
+  assert.deepEqual(exterior.tiers, { Garage: 'important', 'Privacy Fencing': 'nice', 'Fenced yard': 'important', 'Patio / deck': 'important' });
+  assert.deepEqual(doc.priorities.location.tiers, { 'No HOA': 'important', 'Parks nearby': 'nice', Privacy: 'important' }, 'location features are ranked and stored like any other');
+  assert.equal(exterior.garagePreference, 'attached');
   assert.deepEqual([doc.priorities.budget, doc.priorities.bathsMin, doc.priorities.garageSpacesMin], [{ value: '650000', tier: 'must' }, { value: '2.5', tier: 'important' }, { value: '2', tier: 'important' }]);
   assert.ok(!JSON.stringify(doc.priorities).includes('Main Street'));
   assert.equal(doc.privateContext.importantDestinations[0].label, 'Work');
@@ -232,7 +247,7 @@ await check('failed save before confirming: held on the review with a retry', as
   await page.goto(`${base}/dev/discovery?state=returning&${REVIEW}`);
   await reveal(page).waitFor();
   await page.evaluate(() => document.documentElement.setAttribute('data-nd-preview-save-fails', ''));
-  await chip(page, 'Pool', 'Important').click();
+  await chip(page, 'Swimming pool', 'Important').click();
   await page.getByRole('button', { name: 'Move to Nice to Have' }).click();
   await reveal(page).click();
   await page.locator('.nd-save-blocked').waitFor();

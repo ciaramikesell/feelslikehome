@@ -28,7 +28,7 @@ const SCREEN_COPY = {
   basics: { title: 'Let’s start with the basics.', lead: 'Fill in what you know. Everything else can wait.' },
   features: { title: 'What feels like home to you?', lead: 'Pick everything you’d love. You’ll rank it next.' },
   dealbreakers: { title: 'Which of these are dealbreakers?', lead: 'Only what you couldn’t live without. None is fine too.' },
-  bonuses: { title: 'Which of the remaining features would simply be nice to have?', lead: 'Everything you leave unmarked is Important.' },
+  bonuses: { title: 'Which of the remaining preferences would simply be nice to have?', lead: 'Everything you leave unmarked is Important.' },
   review: { title: 'Here’s what home looks like to you.', lead: 'Change anything you like, or keep it just as it is.' },
 };
 

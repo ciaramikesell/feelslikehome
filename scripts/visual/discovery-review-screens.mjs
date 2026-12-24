@@ -1,4 +1,4 @@
-// The founder-review set for the three-step Home Discovery: six screens at
+// The founder-review set for the three-step Home Discovery: seven screens at
 // 1440, 390 and 320, from the development previews (/dev/discovery and
 // /dev/profile). Usage, with `next dev` running:
 //   node scripts/visual/discovery-review-screens.mjs [baseUrl] [outDir] [width]
@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs';
 const [base = 'http://localhost:3000', out = 'docs/home-discovery-v9/screenshots/refinement/after', only] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const SHOTS = [
+  ['0-introduction', '/dev/discovery?state=returning'],
   ['1-the-basics', '/dev/discovery?state=returning&step=1'],
   ['2-what-matters', '/dev/discovery?state=returning&step=2'],
   ['3a-dealbreakers', '/dev/discovery?state=returning&step=3'],

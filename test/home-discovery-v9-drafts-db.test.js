@@ -97,7 +97,7 @@ dbTest('an existing buyer resumes with their confirmed priorities already sorted
   await savePriorities(as(p.owner), { id: p.search }, p.owner, existingPriorities());
   const before = storedPriorities(p.search, p.owner);
   const opened = await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
-  assert.deepEqual(labels(opened.draft), { fresh_picks: [], must: ['Fireplace'], important: ['Garage'], nice: ['Home office'] });
+  assert.deepEqual(labels(opened.draft), { fresh_picks: [], must: ['Fireplace'], important: ['Attached garage'], nice: ['Home office'] });
   await updateHomeDiscoveryDraft(as(p.owner), p.search, p.owner, (d) => removeCollectionItem(d, 'features:Fireplace'));
   // Reopening is idempotent: no extra write when nothing changed elsewhere.
   const again = await openHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
@@ -125,7 +125,7 @@ dbTest('drafts are private to their participant and their search: co-buyers, Rea
   const { data: realtorView } = await as(p.realtor).from('home_discovery_drafts').select('user_id').eq('search_id', p.search);
   assert.deepEqual(realtorView, []);
   // Each buyer reads only their own, and their drafts are independent.
-  assert.deepEqual(labels((await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner)).draft).fresh_picks, ['Pool']);
+  assert.deepEqual(labels((await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner)).draft).fresh_picks, ['Swimming pool']);
   assert.deepEqual(labels((await loadHomeDiscoveryDraft(as(p.coBuyer), p.search, p.coBuyer)).draft).fresh_picks, ['Fenced yard']);
   assert.equal(await loadHomeDiscoveryDraft(as(p.coBuyer), p.search, p.owner), null);
 
@@ -288,7 +288,7 @@ dbTest('concurrent edits from two devices both persist; a stale raw save is refu
   await rejectsWith(saveHomeDiscoveryDraft(as(fresh.owner), fresh.search, {}, 0), 'home_discovery_draft_conflict');
 
   const stored = await loadHomeDiscoveryDraft(as(p.owner), p.search, p.owner);
-  assert.deepEqual(labels(stored.draft).fresh_picks, ['Pool', 'Fenced yard']);
+  assert.deepEqual(labels(stored.draft).fresh_picks, ['Swimming pool', 'Fenced yard']);
   assert.equal(stored.revision, 3);
 });
 

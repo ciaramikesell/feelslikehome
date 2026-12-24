@@ -22,10 +22,11 @@
 // in-memory draft.
 
 import { criterionDisplayLabel } from './constants.js';
+import { BASICS_FEATURE_IDS, homeDiscoveryPreset } from './homeDiscoveryCatalog.js';
 import {
   FRESH_PICKS, MAX_IMPORTANT_DESTINATIONS, addCustomFeature, createHomeDiscoveryDraft, deselectPreset, discoveryLocationView,
   homeCollectionView, isProfileEditDraft, markProfileEditDraft, moveCollectionItem, neighborhoodView, normalizeHomeDiscoveryDraft,
-  discoveryGalleryView, planHomeDiscoveryConfirmation, searchEssentialsView, selectPreset, setImportantDestinations,
+  discoveryGalleryView, planHomeDiscoveryConfirmation, presetSelected, searchEssentialsView, selectPreset, setImportantDestinations,
 } from './homeDiscoveryDraft.js';
 import { essentialReview, neighborhoodSettingLabels } from './homeDiscoveryFlow.js';
 
@@ -59,7 +60,7 @@ export const PROFILE_THEMES = Object.freeze([
 // the name, which says nothing about where a home is.
 export const PROFILE_UNTHEMED = Object.freeze([
   'location:Cul-de-Sac', 'location:Walkable Neighborhood', 'location:Low-Traffic Street', 'location:No HOA',
-  'location:Public Transportation Access', 'location:Privacy',
+  'location:Public Transportation Access', 'location:Parks nearby', 'location:Privacy',
 ]);
 
 // Catalog identity → theme. Every other preset identity is listed exactly once
@@ -86,6 +87,8 @@ export const PROFILE_THEME_OF = Object.freeze({
   'features:Windows Overlooking the Yard': 'outdoors',
   'exterior:Open Lawn': 'outdoors',
   'exterior:Fenced yard': 'outdoors',
+  'exterior:Privacy Fencing': 'outdoors',
+  'exterior:Unfenced Yard': 'outdoors',
   'exterior:Garden Space': 'outdoors',
   'exterior:Patio / deck': 'outdoors',
   'features:Original Architectural Details': 'character',
@@ -195,15 +198,22 @@ export const addProfilePreset = (rawDraft, presetId) => settleFreshPicks(selectP
 export const removeProfilePreset = (rawDraft, presetId) => deselectPreset(rawDraft, presetId);
 export const addProfileCustomFeature = (rawDraft, text) => settleFreshPicks(addCustomFeature(rawDraft, text));
 
-// The approved 30 features, by gallery group, for "Add features": each with
-// whether it is in the collection. A feature the gallery no longer offers stays
-// in the buyer's collection and can still be added in their own words.
+// For "Add features": garage type, basement and yard, then the approved 24
+// features by gallery group, each with whether it is in the collection. A
+// feature the gallery no longer offers stays in the buyer's collection, and
+// "Add your own" still finds it.
 export function profileCatalogView(rawDraft) {
-  return discoveryGalleryView(rawDraft).groups.map((group) => ({
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const basics = {
+    key: 'basics',
+    title: 'Garage, basement and yard',
+    presets: BASICS_FEATURE_IDS.map(homeDiscoveryPreset).map((preset) => ({ id: preset.id, label: preset.label, selected: presetSelected(draft, preset) })),
+  };
+  return [basics, ...discoveryGalleryView(draft).groups.map((group) => ({
     key: group.key,
     title: group.title,
     presets: group.cards.map(({ id, label, selected }) => ({ id, label, selected })),
-  }));
+  }))];
 }
 
 const cleanDestination = (entry) => ({ label: String(entry?.label || ''), address: String(entry?.address || ''), maxDriveMinutes: entry?.maxDriveMinutes ?? null });

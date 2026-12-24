@@ -26,7 +26,7 @@ import { draftErrorMessage, customFeatureOutcome, featurePicture } from '@/compo
 import { useMediaQuery, DESKTOP_QUERY } from '@/components/discovery/useMediaQuery';
 import YourPeople from '@/components/YourPeople';
 import {
-  FRESH_PICKS, homeCollectionView, moveCollectionItem, removeCollectionItem, resolveConfirmationConflict, setImportantDestinations,
+  FRESH_PICKS, featureSuggestions, homeCollectionView, moveCollectionItem, removeCollectionItem, resolveConfirmationConflict, setImportantDestinations,
   undoCollectionRemoval,
 } from '@/lib/homeDiscoveryDraft';
 import { PLACES_PRIVACY_NOTE, collectionSummary, destinationSummary, discoveryHref, resumeScreen } from '@/lib/homeDiscoveryFlow';
@@ -165,7 +165,7 @@ function AddFeatures({ draft, apply, onClose, onOutcome }) {
         </fieldset>
       ))}
       <div className="nd-toggles nd-profile-add-own">
-        <AddInline label="Add your own" fieldLabel="Describe a feature you’d love" placeholder="A sunny reading corner, …" onAdd={addOwn} />
+        <AddInline label="Add your own" fieldLabel="Describe a feature you’d love" placeholder="A sunny reading corner, …" suggest={(text) => featureSuggestions(draft, text)} onAdd={addOwn} />
       </div>
     </section>
   );

@@ -13,9 +13,9 @@ import {
   selectPreset, setDiscoveryAnswers, setDiscoveryStep, setImportantDestinations, setNearbyAmenities, setNeighborhoodPreference,
   discoveryGalleryView, setSearchAreas, setSearchEssential, undoCollectionRemoval, relaxFirmRequirement,
   SEARCH_ESSENTIALS, UNSUPPORTED_ESSENTIALS, setNeighborhoodNoPreference, setAmenitiesNoPreference, resolveConfirmationConflict,
-  retiredSelectionsView, adoptCanonicalEquivalent, RETIRED_CANONICAL_EQUIVALENTS, HOME_DISCOVERY_DRAFT_VERSION,
+  presetSelected, retiredSelectionsView, adoptCanonicalEquivalent, RETIRED_CANONICAL_EQUIVALENTS, HOME_DISCOVERY_DRAFT_VERSION,
 } from '../src/lib/homeDiscoveryDraft.js';
-import { HOME_DISCOVERY_PRESETS, homeDiscoveryPreset, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
+import { BASICS_FEATURE_IDS, HOME_DISCOVERY_PRESETS, homeDiscoveryPreset, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
 import { computeMatch } from '../src/lib/matching.js';
 import { normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion, setGaragePreference } from '../src/lib/searchProfile.js';
@@ -29,8 +29,11 @@ const apply = (draft, ...ops) => ops.reduce((next, op) => op(next), draft);
 const buckets = (draft) => Object.fromEntries(homeCollectionView(draft).map((bucket) => [bucket.key, bucket.items.map((item) => item.displayLabel)]));
 const tiersOf = (priorities, category) => normalizePriorities(priorities)[category].tiers;
 const roundTrip = (draft) => normalizeHomeDiscoveryDraft(JSON.parse(JSON.stringify(draft)));
-// The gallery cards shown as chosen.
-const chosen = (draft) => discoveryGalleryView(draft).groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.id);
+// The gallery cards, and Step 1's garage, basement and yard, shown as chosen.
+const chosen = (draft) => [
+  ...discoveryGalleryView(draft).groups.flatMap((group) => group.cards).filter((card) => card.selected).map((card) => card.id),
+  ...BASICS_FEATURE_IDS.filter((id) => presetSelected(draft, homeDiscoveryPreset(id))),
+];
 const throwsCode = (fn, code) => assert.throws(fn, (error) => error.code === code);
 
 // An existing Home to Buy buyer: hand-sorted priorities across levels, a
@@ -62,7 +65,7 @@ test('draft: a new buyer starts with an empty collection on Screen 1', () => {
 
 test('draft: an existing buyer’s confirmed priorities appear already sorted (property features only)', () => {
   const draft = createHomeDiscoveryDraft(existingBuyer());
-  assert.deepEqual(buckets(draft), { fresh_picks: [], must: ['Fireplace'], important: ['Large Windows', 'Garage'], nice: ['Home office'] });
+  assert.deepEqual(buckets(draft), { fresh_picks: [], must: ['Fireplace'], important: ['Large Windows', 'Attached garage'], nice: ['Home office'] });
   assert.ok(Object.values(draft.collection).every((item) => item.origin === 'confirmed' && !isCollectionItemChanged(item)));
   assert.equal(draft.collection['features:Pantry'], undefined, 'retired built-ins are not offered back');
   assert.equal(draft.collection['location:Wooded Setting'], undefined, 'neighborhood settings live apart from the collection');
@@ -196,7 +199,7 @@ test('dedupe: a typed duplicate of something already in the collection (or just 
   let draft = apply(createHomeDiscoveryDraft(existingBuyer()), (d) => addCustomFeature(d, 'large windows'), (d) => addCustomFeature(d, 'FIREPLACE'));
   assert.equal(Object.keys(draft.collection).length, 4);
   draft = apply(draft, (d) => removeCollectionItem(d, 'features:Large Windows'), (d) => addCustomFeature(d, 'Large Windows'));
-  assert.deepEqual(buckets(draft).important, ['Large Windows', 'Garage'], 'restored at its level, still the buyer’s own');
+  assert.deepEqual(buckets(draft).important, ['Large Windows', 'Attached garage'], 'restored at its level, still the buyer’s own');
   assert.equal(draft.collection['features:Large Windows'].source, 'custom');
 });
 
@@ -385,7 +388,7 @@ test('confirm: a stale draft never undoes an edit made elsewhere, and reports wh
   // Resuming the draft shows the My Search edit for untouched items.
   const resumed = rebaseHomeDiscoveryDraft(draft, meanwhile);
   assert.deepEqual(buckets(resumed).nice, ['Fireplace']);
-  assert.deepEqual(buckets(resumed).important, ['Large Windows', 'Garage', 'Home office']);
+  assert.deepEqual(buckets(resumed).important, ['Large Windows', 'Attached garage', 'Home office']);
 });
 
 test('confirm: resuming picks up priorities confirmed elsewhere and drops ones removed elsewhere', () => {
@@ -395,7 +398,7 @@ test('confirm: resuming picks up priorities confirmed elsewhere and drops ones r
   meanwhile = addCriterion(meanwhile, { categoryKey: 'features', label: 'Soaking Tub', kind: 'check' }, 'must');
   meanwhile = addCriterion(meanwhile, { categoryKey: 'features', label: 'Home office', kind: 'check' }, 'dontcare');
   const resumed = rebaseHomeDiscoveryDraft(draft, meanwhile);
-  assert.deepEqual(buckets(resumed), { fresh_picks: [], must: ['Fireplace', 'Soaking Tub'], important: ['Large Windows', 'Garage'], nice: ['Pool'] });
+  assert.deepEqual(buckets(resumed), { fresh_picks: [], must: ['Fireplace', 'Soaking Tub'], important: ['Large Windows', 'Attached garage'], nice: ['Swimming pool'] });
   assert.deepEqual(rebaseHomeDiscoveryDraft(resumed, meanwhile), resumed, 'rebasing is stable');
   assert.deepEqual(planHomeDiscoveryConfirmation(resumed, meanwhile).priorities, normalizePriorities(meanwhile));
 });
@@ -502,7 +505,7 @@ test('resume: a pick removed in Discovery but confirmed elsewhere since then sho
   const draft = apply(createHomeDiscoveryDraft(started), (d) => selectPreset(d, 'outdoor.swimming-pool'), (d) => removeCollectionItem(d, 'exterior:Pool'));
   const meanwhile = addCriterion(started, { categoryKey: 'exterior', label: 'Pool', kind: 'check' }, 'nice');
   const resumed = rebaseHomeDiscoveryDraft(draft, meanwhile);
-  assert.deepEqual(buckets(resumed).nice, ['Home office', 'Pool']);
+  assert.deepEqual(buckets(resumed).nice, ['Home office', 'Swimming pool']);
   assert.equal(resumed.removed['exterior:Pool'], undefined);
   assert.deepEqual(planHomeDiscoveryConfirmation(resumed, meanwhile).changes, []);
   // A removed confirmed priority stays removed when the draft is resumed.

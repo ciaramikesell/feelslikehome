@@ -1,6 +1,6 @@
 // Home Discovery V9.0 — the founder-approved preset catalog (Home to Buy).
 //
-// Source of truth for the buyer-facing presets, and for the 30 of them that
+// Source of truth for the buyer-facing presets, and for the 24 of them that
 // Step 2's gallery offers (HOME_DISCOVERY_GALLERY; docs/home-discovery-v9/
 // three-step-onboarding.md). Presets that are no longer offered stay here, so
 // a buyer who chose one keeps it, with its wording and its identity. Pure data
@@ -36,9 +36,8 @@
 //                   Unknown until the buyer answers — never inferred.
 //   • `needs`       follow-up support that would let FLH verify it (documented
 //                   in docs/home-discovery-v9/catalog.md; none is built here).
-//   • `image`       a founder photo key in ONBOARDING_PHOTOS; or, while a
-//                   photograph is still needed, an FLH-authored illustration;
-//                   or `needed` with an icon (presets no longer offered).
+//   • `image`       a founder photo key in ONBOARDING_PHOTOS (`awaiting` names
+//                   the file still expected for the card, if any); or `needed` with an icon (presets the gallery doesn't show).
 //   • `availability` `available`, or `gated` with the reason (Mudroom stays
 //                   gated until its Production scoring migration is verified).
 //   • `relationships` overlap semantics, all presentation / documentation only:
@@ -107,11 +106,9 @@ export const HOME_COLLECTION_POLICY = Object.freeze({
 const identity = (categoryKey, label) => Object.freeze({ categoryKey, label });
 const photo = (art) => Object.freeze({ status: 'photo', art, icon: null });
 const needed = (icon) => Object.freeze({ status: 'needed', art: null, icon });
-// In the gallery, waiting for its photograph: an FLH-authored illustration
-// (public/images/discovery/<art>.svg) stands in, never a blank icon tile. It is
-// a stand-in for review, NOT an approved release asset (approved: false):
-// every one of them is listed in OUTSTANDING_PHOTOGRAPHY below.
-const illustration = (art, icon) => Object.freeze({ status: 'illustration', art, icon, approved: false });
+// In the gallery with an earlier founder photograph of the same thing, until
+// the file made for this card arrives (listed in OUTSTANDING_PHOTOGRAPHY).
+const interim = (art, awaiting) => Object.freeze({ status: 'photo', art, icon: null, awaiting });
 const rel = (type, target, note) => Object.freeze({ type, target, note });
 
 function preset(section, slug, label, id, options = {}) {
@@ -145,9 +142,12 @@ export const FORMER_PRESET_LABELS = Object.freeze({
   'functionality.main-floor-bedroom': Object.freeze(['Main floor bedroom']),
   'functionality.ada-accessibility': Object.freeze(['ADA accessibility']),
   'outdoor.patio-deck': Object.freeze(['Patio or deck', 'Patio / deck', 'Deck / patio']),
-  'outdoor.swimming-pool': Object.freeze(['Swimming pool']),
+  'outdoor.swimming-pool': Object.freeze(['Pool']),
+  'outdoor.privacy-fence': Object.freeze(['Privacy fencing']),
+  'outdoor.unfenced-yard': Object.freeze(['Unfenced']),
   // The wording of the unscored nearby amenity Discovery used to ask about.
   'location.public-transportation': Object.freeze(['Public transportation', 'Public transit']),
+  'location.parks-trails': Object.freeze(['Parks nearby', 'Nearby parks', 'Parks and trails', 'Parks & trails', 'Parks and walking trails']),
 });
 
 export const HOME_DISCOVERY_PRESETS = Object.freeze([
@@ -196,7 +196,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     listingText: 'primaryEnsuite', image: photo('primary-ensuite'),
   }),
   preset('lifestyle', 'walk-in-closet', 'Walk-in closet', identity('features', 'Walk-in Closets'), {
-    status: NEW, image: illustration('walk-in-closet', 'Shirt'),
+    status: NEW, image: photo('walk-in-closet'),
     needs: ['A listing-text concept for this identity (the existing walkInCloset reading maps only the retired label).'],
     relationships: [rel('distinct_from', 'features:Walk-In Closet', 'Retired purchase identity (Match ignores it); a new identity is used instead.')],
   }),
@@ -212,7 +212,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
 
   // Additional features
   preset('additional', 'full-basement', 'Full basement', identity('features', 'Full Basement'), {
-    status: NEW, image: illustration('full-basement', 'Layers'),
+    status: NEW, image: needed('Layers'),
     needs: ['A Home Facts basement extent (full / partial / none) before a fact can answer it.'],
     relationships: [
       rel('distinct_from', 'features:Basement', 'Retired purchase identity (Match ignores it); not reused.'),
@@ -251,7 +251,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
 
   // Functionality
   preset('functionality', 'single-floor-living', 'Single-floor living', identity('features', 'Single-Floor Living'), {
-    status: NEW, image: illustration('single-floor-living', 'Footprints'),
+    status: NEW, image: photo('single-floor-living'),
     needs: ['A Home Facts reading (stories / Ranch layout) before a fact can answer it. The removed Home Layout question is not reintroduced.'],
     relationships: [
       rel('overlaps', 'functionality.main-floor-bedroom', 'Single-floor living implies a main-floor bedroom only in the buyer’s own answers; nothing is inferred.'),
@@ -263,7 +263,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     relationships: [rel('distinct_from', 'features:First-Floor Primary', 'A primary bedroom on the main floor is a separate, existing identity; neither is inferred.')],
   }),
   preset('functionality', 'ada-accessibility', 'Accessibility features', identity('features', 'ADA Accessibility'), {
-    status: NEW, image: illustration('accessibility-features', 'DoorOpen'),
+    status: NEW, image: photo('accessibility-features'),
     needs: ['No listing or Home Facts source; buyer-answered only. Never inferred from a ramp, a wide door or single-floor living.'],
   }),
 
@@ -280,6 +280,19 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     listingText: 'fencedYard', image: photo('fenced-yard'),
     relationships: [rel('distinct_from', 'exterior:Privacy Fencing', 'Privacy Fence is a separate existing priority; neither is inferred.')],
   }),
+  preset('outdoor', 'privacy-fence', 'Privacy fence', identity('exterior', 'Privacy Fencing'), {
+    listingText: 'privacyFence', image: photo('privacy-fence'),
+    relationships: [
+      rel('overlaps', 'outdoor.fenced-yard', 'A buyer may want both; neither answers the other.'),
+      rel('distinct_from', 'location:Privacy', 'A fence is a fact about the yard, never evidence of privacy.'),
+    ],
+  }),
+  // The affirmative opposite of a fenced yard. "Yes" is the buyer's own answer
+  // that the yard is unfenced; a home with no fencing information is Unknown.
+  preset('outdoor', 'unfenced-yard', 'Unfenced yard', identity('exterior', 'Unfenced Yard'), {
+    listingText: 'fencedYard', image: needed('TreeDeciduous'),
+    relationships: [rel('distinct_from', 'exterior:Fenced yard', 'Never chosen together, and never read from a missing or negative Fenced yard answer.')],
+  }),
   preset('outdoor', 'waterfront', 'A waterfront setting', identity('location', 'Waterfront'), {
     status: NEW, image: needed('Waves'),
     relationships: [rel('distinct_from', 'location:Near waterfront', 'Existing "Near Water" means near, not on, the water; buyers who chose it keep it.')],
@@ -290,7 +303,7 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
   preset('outdoor', 'patio-deck', 'Patio/Deck', identity('exterior', 'Patio / deck'), {
     listingText: 'patioDeck', image: photo('deck-patio'),
   }),
-  preset('outdoor', 'swimming-pool', 'Pool', identity('exterior', 'Pool'), {
+  preset('outdoor', 'swimming-pool', 'Swimming pool', identity('exterior', 'Pool'), {
     listingText: 'pool', image: photo('pool'),
   }),
 
@@ -355,16 +368,26 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
     relationships: [rel('distinct_from', 'location:Quiet street', 'An earlier choice about noise; buyers who chose it keep it.')],
   }),
   preset('location', 'no-hoa', 'No HOA', identity('location', 'No HOA'), {
-    homeFact: 'noHoa', image: illustration('no-hoa', 'Ban'),
+    homeFact: 'noHoa', image: photo('no-hoa'),
     needs: ['Yes only from a confirmed "no HOA" (the existing Home Fact) or the buyer. Missing HOA information, or a $0 fee, is Unknown.'],
   }),
   preset('location', 'public-transportation', 'Public transportation access', identity('location', 'Public Transportation Access'), {
-    status: NEW, image: illustration('public-transportation', 'Route'),
+    status: NEW, image: photo('public-transportation-access'),
     needs: ['Buyer-answered only. Never assumed from a city or region.'],
     relationships: [rel('distinct_from', 'discoveryContext.nearbyAmenities:public_transit', 'An unscored answer some buyers saved earlier. It is kept as it is and never turned into a priority.')],
   }),
+  // The existing "Parks Nearby" criterion, reused exactly as stored: still scored
+  // by both Match scorers, no longer offered in My Search's catalog.
+  preset('location', 'parks-trails', 'Nearby Parks & Trails', identity('location', 'Parks nearby'), {
+    status: ACTIVE_UNOFFERED, image: interim('parks-nearby', 'nearby-parks-and-trails.jpg'),
+    needs: ['Buyer-answered only. Never worked out from an address, a municipality, a photo or a distance; no places or routing request is made for it.'],
+    relationships: [
+      rel('distinct_from', 'discoveryContext.nearbyAmenities:parks_trails', 'An unscored answer some buyers saved earlier. It is kept as it is and never turned into a priority.'),
+      rel('distinct_from', 'location:Dog Parks Nearby', 'Retired purchase identity (Match ignores it); not reused.'),
+    ],
+  }),
   preset('location', 'privacy', 'Privacy', identity('location', 'Privacy'), {
-    status: NEW, image: illustration('privacy', 'Trees'),
+    status: NEW, image: needed('Trees'),
     needs: ['Buyer-answered only. Never inferred from lot size, fencing, a rural location or listing photos.'],
     relationships: [
       rel('distinct_from', 'homeFeel:Privacy', 'Retired tour rating (Match ignores it); not reused.'),
@@ -384,37 +407,48 @@ export function homeDiscoveryPreset(id) {
 
 /* ---------------------------- the Step 2 gallery ---------------------------- */
 
-// Exactly the 30 standard features Step 2 offers, in seven categories
-// (founder-approved). How a room feels (natural light, layout) still belongs to
-// the after-tour reflection and is never here. Six-card groups fill a row on
-// desktop; three-card groups sit two to a row, so the order pairs them: five
-// balanced rows.
+// Exactly the 24 standard features Step 2 offers, in six categories
+// (founder-approved). Garage, basement and yard are asked in The Basics
+// (BASICS_FEATURES, below), never twice. How a room feels (natural light,
+// layout) still belongs to the after-tour reflection and is never here.
+// Six-card groups fill a row on desktop; three-card groups sit two to a row,
+// so the order pairs them: four balanced rows.
 const group = (key, title, presets) => Object.freeze({ key, title, presets: Object.freeze(presets) });
 export const HOME_DISCOVERY_GALLERY = Object.freeze([
   group('functionality', 'Functionality', ['functionality.single-floor-living', 'functionality.main-floor-bedroom', 'functionality.ada-accessibility']),
-  group('basement', 'Basement', ['additional.full-basement', 'additional.finished-basement', 'additional.walkout-basement']),
+  group('kitchen', 'Kitchen', ['kitchen.walk-in-pantry', 'kitchen.peninsula-island', 'kitchen.eat-in-kitchen']),
   group('living', 'Living Spaces', [
     'lifestyle.home-office', 'lifestyle.guest-bedroom', 'lifestyle.private-primary-bathroom',
     'lifestyle.walk-in-closet', 'lifestyle.laundry-room', 'kitchen.designated-dining-room',
   ]),
-  group('kitchen', 'Kitchen', ['kitchen.walk-in-pantry', 'kitchen.peninsula-island', 'kitchen.eat-in-kitchen']),
-  group('details', 'Details', ['architectural.high-ceilings', 'architectural.fireplace', 'architectural.architectural-character']),
-  group('outdoor', 'Outdoor', [
-    'outdoor.fenced-yard', 'outdoor.patio-deck', 'outdoor.swimming-pool',
-    'outdoor.front-porch', 'additional.attached-garage', 'additional.detached-garage',
-  ]),
+  group('outdoor', 'Outdoor Living', ['outdoor.patio-deck', 'outdoor.swimming-pool', 'outdoor.front-porch']),
+  group('details', 'Architectural Details', ['architectural.high-ceilings', 'architectural.fireplace', 'architectural.architectural-character']),
   group('location', 'Location & Neighborhood', [
     'location.cul-de-sac', 'location.walkable-neighborhood', 'location.low-traffic-street',
-    'location.no-hoa', 'location.public-transportation', 'location.privacy',
+    'location.no-hoa', 'location.public-transportation', 'location.parks-trails',
   ]),
 ]);
+
+// The garage, basement and yard preferences The Basics asks for, as the same
+// ordinary priorities they always were (docs/home-discovery-v9/
+// three-step-onboarding.md). There is no "None" for a garage or a basement:
+// neither Match scorer has a criterion that means "wants no garage" or "wants
+// no basement", so offering one would store a preference that scores wrongly.
+export const BASICS_FEATURES = Object.freeze({
+  garageTypes: Object.freeze({ attached: 'additional.attached-garage', detached: 'additional.detached-garage' }),
+  basement: Object.freeze({ full: 'additional.full-basement', finished: 'additional.finished-basement', walkout: 'additional.walkout-basement' }),
+  yard: Object.freeze({ unfenced: 'outdoor.unfenced-yard', fenced: 'outdoor.fenced-yard', privacy: 'outdoor.privacy-fence' }),
+});
+export const BASICS_FEATURE_IDS = Object.freeze(Object.values(BASICS_FEATURES).flatMap((entries) => Object.values(entries)));
+export const isBasicsPreset = (id) => BASICS_FEATURE_IDS.includes(id);
+
 export const HOME_DISCOVERY_GALLERY_IDS = Object.freeze(HOME_DISCOVERY_GALLERY.flatMap((entry) => entry.presets));
 export const isGalleryPreset = (id) => HOME_DISCOVERY_GALLERY_IDS.includes(id);
-// Gallery features still waiting for a founder photograph. Their illustrations
-// are acceptable for draft review only; each must be replaced (or approved)
-// before release.
+// Gallery features whose own photograph has not been delivered: `standIn` is
+// the picture shown until it is, `awaiting` the file expected.
 export const OUTSTANDING_PHOTOGRAPHY = Object.freeze(HOME_DISCOVERY_GALLERY_IDS.map((id) => HOME_DISCOVERY_PRESETS.find((entry) => entry.id === id))
-  .filter((entry) => entry.image.status !== 'photo').map((entry) => Object.freeze({ id: entry.id, label: entry.label, standIn: entry.image.art })));
+  .filter((entry) => entry.image.status !== 'photo' || entry.image.awaiting)
+  .map((entry) => Object.freeze({ id: entry.id, label: entry.label, standIn: entry.image.art, awaiting: entry.image.awaiting || null })));
 
 // Presets that need a new canonical identity, or follow-up Home Facts /
 // listing support (docs/home-discovery-v9/catalog.md §3).

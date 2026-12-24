@@ -2,8 +2,8 @@
 
 // Step 3's two passes over one list, everything the buyer chose so far:
 //   dealbreakers  "Which of these are dealbreakers?"      → Must Have
-//   bonuses       "Which of the remaining features would simply be nice to
-//                 have?"                                 → Nice to Have
+//   bonuses       "Which of the remaining preferences would simply be
+//                 nice to have?"                         → Nice to Have
 // Neither has to be answered: what is left unmarked is Important, and a level
 // the buyer confirmed before shows as already marked and stays as it is until
 // they change it. The second pass shows only what isn't a dealbreaker.
@@ -14,10 +14,10 @@ import { priorityText } from '@/lib/homeDiscoveryFlow';
 import { featurePicture } from '@/components/discovery/FeatureGallery';
 
 const GROUPS = [
-  { kind: 'essential', title: 'The basics' },
-  { kind: 'feature', title: 'Home features' },
-  { kind: 'location', title: 'Location & Neighborhood' },
-  { kind: 'custom', title: 'Added by you' },
+  { kinds: ['essential', 'basics'], title: 'The basics' },
+  { kinds: ['feature'], title: 'Home features' },
+  { kinds: ['location'], title: 'Location & Neighborhood' },
+  { kinds: ['custom'], title: 'Added by you' },
 ];
 export const PASS_MARK = { dealbreakers: 'must', bonuses: 'nice' };
 
@@ -55,10 +55,10 @@ export default function PriorityPass({ part, draft, confirmed, apply, onEdit }) 
   return (
     <>
       {GROUPS.map((group) => {
-        const list = entries.filter((entry) => entry.kind === group.kind);
+        const list = entries.filter((entry) => group.kinds.includes(entry.kind));
         if (!list.length) return null;
         return (
-          <fieldset key={group.kind} className="nd-group nd-pick-group">
+          <fieldset key={group.kinds[0]} className="nd-group nd-pick-group">
             <legend className="nd-subheading">{group.title}</legend>
             <div className="nd-picks">
               {list.map((entry) => (

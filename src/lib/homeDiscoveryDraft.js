@@ -37,9 +37,9 @@
 //   • The draft never reaches Match before confirmation: Match reads only the
 //     confirmed document, which this module never mutates in place.
 
-import { FORMER_PRESET_LABELS,
-  HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SPEC_VERSION, HOME_DISCOVERY_STEPS, HOME_COLLECTION_BUCKETS,
-  HOME_COLLECTION_POLICY, HOME_DISCOVERY_GALLERY, NEIGHBORHOOD_SETTINGS, homeDiscoveryPreset, isGalleryPreset, presetIdentityKey,
+import {
+  BASICS_FEATURES, BASICS_FEATURE_IDS, FORMER_PRESET_LABELS, HOME_DISCOVERY_PRESETS, HOME_DISCOVERY_SPEC_VERSION, HOME_DISCOVERY_STEPS, HOME_COLLECTION_BUCKETS,
+  HOME_COLLECTION_POLICY, HOME_DISCOVERY_GALLERY, NEIGHBORHOOD_SETTINGS, homeDiscoveryPreset, isBasicsPreset, isGalleryPreset, presetIdentityKey,
 } from './homeDiscoveryCatalog.js';
 import {
   BUY_WHAT_MATTERS_GROUPS, HOME_PREFERENCE_CRITERIA, LOCATION_SUGGESTED, RETIRED_PURCHASE_BUILT_IN_KEYS,
@@ -577,12 +577,38 @@ export function addCustomFeature(rawDraft, typedText, { categoryKey = 'features'
   }
   const canonical = CANONICAL_LOOKUP.get(norm);
   if (canonical?.preset) {
-    // "Garage"-style text names the criterion, not one type: both types.
-    if (canonical.preset.qualifier) return addIdentity(draft, { ...canonical.preset.identity, kind: 'check' });
     return selectPreset(draft, canonical.preset.id);
   }
   if (canonical?.identity) return addIdentity(draft, canonical.identity);
   return addIdentity(draft, { categoryKey, label, kind: 'check' }, { source: 'custom' });
+}
+
+// Existing preferences that fit what the buyer is typing in "Add your own", so
+// they can pick one instead of writing a second version of it. Every typed
+// word must start a word of the feature's name (or of a name it had before);
+// nothing is matched by meaning. Ones already chosen are left out. `label`,
+// given to addCustomFeature, selects that existing preference.
+const SUGGESTIONS = (() => {
+  const byKey = new Map();
+  CANONICAL_LOOKUP.forEach((entry, name) => {
+    if (entry.preset && entry.preset.availability.status !== 'available') return;
+    const id = entry.preset ? entry.preset.id : keyOf(entry.identity.categoryKey, entry.identity.label);
+    const label = entry.preset ? entry.preset.label : criterionDisplayLabel(entry.identity.categoryKey, entry.identity.label);
+    const known = byKey.get(id) || { id, label, preset: entry.preset || null, key: entry.preset ? presetIdentityKey(entry.preset) : id, add: entry.preset ? label : entry.identity.label, words: [] };
+    known.words.push(...name.split(/[^a-z0-9]+/));
+    byKey.set(id, known);
+  });
+  return [...byKey.values()];
+})();
+export function featureSuggestions(rawDraft, text, limit = 5) {
+  const words = normalizeLabel(text).split(/[^a-z0-9]+/).filter(Boolean);
+  if (words.join('').length < 2) return [];
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  return SUGGESTIONS
+    .filter((entry) => words.every((word) => entry.words.some((candidate) => candidate.startsWith(word))))
+    .filter((entry) => (entry.preset ? !presetSelected(draft, entry.preset) : !draft.collection[entry.key]))
+    .slice(0, limit)
+    .map(({ id, label, add }) => ({ id, label, text: add }));
 }
 
 export function moveCollectionItem(rawDraft, key, bucket) {
@@ -670,7 +696,7 @@ export function homeCollectionView(rawDraft) {
   return HOME_COLLECTION_BUCKETS.map((bucket) => ({
     ...bucket,
     items: items.filter((item) => item.bucket === bucket.key).map((item) => ({
-      key: item.key, label: item.label, displayLabel: collectionDisplayLabel(item), categoryKey: item.categoryKey, source: item.source, presetIds: item.presetIds,
+      key: item.key, label: item.label, displayLabel: item.key === GARAGE_KEY ? garageLabel(item.garageTypes || []) : collectionDisplayLabel(item), categoryKey: item.categoryKey, source: item.source, presetIds: item.presetIds,
       origin: item.origin, garagePreference: item.key === GARAGE_KEY ? garagePreferenceFromTypes(item.garageTypes) : null,
     })),
   }));
@@ -681,10 +707,11 @@ export function lastRemovedItem(rawDraft) {
   return entry ? { key: entry.item.key, label: entry.item.label } : null;
 }
 
-// Step 2's gallery: the 30 standard features by group, each with whether it is
+// Step 2's gallery: the 24 standard features by group, each with whether it is
 // chosen, then the buyer's other features (their own, and ones they chose
 // before that the gallery no longer offers), so nothing they hold is hidden.
-// Levels are not part of this view.
+// Garage, basement and yard are Step 1's (basicsFeaturesView), so they are not
+// repeated or counted here. Levels are not part of this view.
 export function discoveryGalleryView(rawDraft) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const groups = HOME_DISCOVERY_GALLERY.map((group) => ({
@@ -695,10 +722,10 @@ export function discoveryGalleryView(rawDraft) {
       return { id, label: preset.label, image: preset.image, selected: presetSelected(draft, preset) };
     }),
   }));
-  const shownAsCards = new Set(HOME_DISCOVERY_GALLERY.flatMap((group) => group.presets).map((id) => customTwinOf(draft, homeDiscoveryPreset(id))?.key).filter(Boolean));
+  const shownAsCards = new Set([...HOME_DISCOVERY_GALLERY.flatMap((group) => group.presets), ...Object.values(BASICS_FEATURES.basement), ...Object.values(BASICS_FEATURES.yard)].map((id) => customTwinOf(draft, homeDiscoveryPreset(id))?.key).filter(Boolean));
   const others = Object.values(draft.collection).sort((a, b) => a.seq - b.seq)
     .filter((item) => !shownAsCards.has(item.key))
-    .filter((item) => !(PRESETS_BY_KEY.get(item.key) || []).some((preset) => isGalleryPreset(preset.id)))
+    .filter((item) => !(PRESETS_BY_KEY.get(item.key) || []).some((preset) => isGalleryPreset(preset.id) || isBasicsPreset(preset.id)))
     .map((item) => ({ key: item.key, label: collectionDisplayLabel(item), custom: item.source === 'custom' }));
   const selected = groups.reduce((sum, group) => sum + group.cards.filter((card) => card.selected).length, others.length);
   return { groups, others, selected };
@@ -708,6 +735,69 @@ export function presetSelected(draft, preset) {
   const item = draft.collection[presetIdentityKey(preset)];
   if (!item) return Boolean(customTwinOf(draft, preset));
   return !preset.qualifier || (item.garageTypes || []).includes(preset.qualifier.value);
+}
+
+/* -------------------- garage, basement and yard (Step 1) -------------------- */
+
+const BASICS_KEYS = BASICS_FEATURE_IDS.map((id) => presetIdentityKey(homeDiscoveryPreset(id)));
+const presetIsChosen = (draft, id) => presetSelected(draft, homeDiscoveryPreset(id));
+const chosenKeys = (draft, options) => Object.keys(options).filter((key) => presetIsChosen(draft, options[key]));
+
+// What The Basics' garage, basement and yard controls show. Nothing chosen is
+// "Any": no preference, nothing stored, nothing scored.
+//   garageType    'attached' | 'detached' | null (Either)
+//   garageAny     the buyer asked for a garage of either type earlier (one
+//                 Garage priority, qualifier Any): kept, and shown beside the
+//                 control so it is never hidden behind "Either"
+export function basicsFeaturesView(rawDraft) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const types = draft.collection[GARAGE_KEY] ? draft.collection[GARAGE_KEY].garageTypes || [] : null;
+  return {
+    garageType: types?.length === 1 ? types[0] : null,
+    garageAny: Boolean(types) && types.length !== 1,
+    basement: chosenKeys(draft, BASICS_FEATURES.basement),
+    yard: chosenKeys(draft, BASICS_FEATURES.yard),
+  };
+}
+
+// The buyer's garage type: Attached or Detached, on the one Garage priority
+// (its level is kept), or null for Either. Either means the type doesn't
+// matter: a Garage priority confirmed for either type goes back to exactly
+// that; any other leaves the collection, undoably. Capacity is separate and
+// is never touched.
+export function setGarageType(rawDraft, type) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const item = draft.collection[GARAGE_KEY];
+  if (type === null) {
+    if (!item) return draft;
+    if (item.origin === 'confirmed' && item.baseGarageTypes.length === GARAGE_TYPES.length) return withItem(draft, { ...item, garageTypes: [...item.baseGarageTypes] });
+    return item.garageTypes?.length === 1 ? removeCollectionItem(draft, GARAGE_KEY) : draft;
+  }
+  if (!GARAGE_TYPES.includes(type)) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown garage type ${type}`);
+  const next = selectPreset(draft, BASICS_FEATURES.garageTypes[type]);
+  return withItem(next, { ...next.collection[GARAGE_KEY], garageTypes: [type], presetIds: [BASICS_FEATURES.garageTypes[type]] });
+}
+
+// Basement: Full, Finished and Walkout are separate priorities, so choosing
+// several means wanting each of them. null is Any: all of them are taken back.
+export function toggleBasement(rawDraft, key) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const options = BASICS_FEATURES.basement;
+  if (key === null) return Object.values(options).reduce(deselectPreset, draft);
+  if (!options[key]) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown basement choice ${key}`);
+  return presetIsChosen(draft, options[key]) ? deselectPreset(draft, options[key]) : selectPreset(draft, options[key]);
+}
+
+// Yard: a fence and a privacy fence may both be wanted; Unfenced replaces
+// them, and either one replaces Unfenced (no home can be both). null is Any.
+export function toggleYard(rawDraft, key) {
+  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const options = BASICS_FEATURES.yard;
+  if (key === null) return Object.values(options).reduce(deselectPreset, draft);
+  if (!options[key]) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown yard choice ${key}`);
+  if (presetIsChosen(draft, options[key])) return deselectPreset(draft, options[key]);
+  const opposite = key === 'unfenced' ? [options.fenced, options.privacy] : [options.unfenced];
+  return selectPreset(opposite.reduce(deselectPreset, draft), options[key]);
 }
 
 /* ------------------------------ progress / answers ----------------------------- */
@@ -824,10 +914,12 @@ export function searchEssentialsView(rawDraft, confirmedRaw) {
 /* ----------------------------- priorities (Step 3) ----------------------------- */
 
 const ESSENTIAL_ID = 'essential:';
-const garageLabel = (types) => ({ attached: 'Attached garage', detached: 'Detached garage', any: 'Attached or detached garage' }[garagePreferenceFromTypes(types)]);
+const LEVEL_RANK = Object.freeze({ dontcare: 0, nice: 1, important: 2, must: 3 });
+const garageLabel = (types) => ({ attached: 'Attached garage', detached: 'Detached garage', any: 'Garage' }[garagePreferenceFromTypes(types)]);
 
 // Everything Step 3 classifies, in one list: the numbers that have a value,
-// then every feature (standard, earlier and the buyer's own). `level` is what
+// then every feature (`basics` is Step 1's garage, basement and yard; the rest
+// are standard, earlier and the buyer's own). `level` is what
 // confirmation would give it now; an unclassified pick reads Important, the
 // default. `baseLevel` is its confirmed level, if it has one.
 //
@@ -843,13 +935,21 @@ export function discoveryPrioritiesView(rawDraft, confirmedRaw) {
       level: entry.tier, baseLevel: before.value === '' ? null : levelOf(before.tier),
     };
   });
-  const features = Object.values(draft.collection).sort((a, b) => a.seq - b.seq).map((item) => ({
-    id: item.key, kind: item.source === 'custom' ? 'custom' : item.categoryKey === 'location' ? 'location' : 'feature', presetIds: item.presetIds,
+  // A garage of either type is already said by a minimum capacity at least as
+  // important: Match counts it once (garageCriterionSubsumed), so it is one entry.
+  const capacity = essentials.find((entry) => entry.field === 'garageSpacesMin');
+  const saidByCapacity = (item) => item.key === GARAGE_KEY && capacity && item.garageTypes?.length !== 1
+    && LEVEL_RANK[capacity.level] >= LEVEL_RANK[item.bucket === FRESH_PICKS ? HOME_COLLECTION_POLICY.unsortedAtConfirmation : item.bucket];
+  const features = Object.values(draft.collection).filter((item) => !saidByCapacity(item)).sort((a, b) => a.seq - b.seq).map((item) => ({
+    id: item.key, kind: item.source === 'custom' ? 'custom' : (PRESETS_BY_KEY.get(item.key) || []).some((preset) => isBasicsPreset(preset.id)) ? 'basics' : item.categoryKey === 'location' ? 'location' : 'feature', presetIds: item.presetIds,
     label: item.key === GARAGE_KEY && item.garageTypes?.length ? garageLabel(item.garageTypes) : collectionDisplayLabel(item),
     level: item.bucket === FRESH_PICKS ? HOME_COLLECTION_POLICY.unsortedAtConfirmation : item.bucket,
     baseLevel: item.origin === 'confirmed' ? item.baseTier : null,
   }));
-  return [...essentials, ...features];
+  // Garage, basement and yard follow the numbers, in The Basics' own order.
+  const place = (entry) => BASICS_KEYS.indexOf(entry.id);
+  const basics = features.filter((entry) => entry.kind === 'basics').sort((a, b) => place(a) - place(b));
+  return [...essentials, ...basics, ...features.filter((entry) => entry.kind !== 'basics')];
 }
 
 // The buyer gives one entry a level.

@@ -1,14 +1,15 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
-import { ChoiceGroup, Disclosure, NumericField } from '@/components/neighborhood-desk/NeighborhoodDesk';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ChoiceGroup, Disclosure, NumericField, SegmentedControl } from '@/components/neighborhood-desk/NeighborhoodDesk';
 import Places from '@/components/discovery/Places';
 import {
-  ESSENTIAL_FIELDS, ESSENTIAL_STEPS, LEVEL_LABELS, LOT_UNITS, PARTICIPATION_CHOICES, REALTOR_CHOICES, WELCOME_SEARCH_CHOICES, essentialField,
-  essentialsSummary, formatEssentialValue, isLotUnit, lotSizeEquivalent, lotUnitFor, parseEssentialInput, stepEssential,
+  BASEMENT_CHOICES, ESSENTIAL_FIELDS, ESSENTIAL_STEPS, GARAGE_CAPACITY_CHOICES, GARAGE_TYPE_CHOICES, LEVEL_LABELS, LOT_UNITS, PARTICIPATION_CHOICES,
+  REALTOR_CHOICES, WELCOME_SEARCH_CHOICES, YARD_CHOICES, essentialField, formatEssentialValue, garageCapacityChoice, isLotUnit, lotSizeEquivalent, lotUnitFor, parseEssentialInput, stepEssential,
 } from '@/lib/homeDiscoveryFlow';
 import {
-  discoveryLocationView, searchEssentialsView, setDiscoveryAnswers, setEssentialTier, setImportantDestinations, setSearchEssential,
+  basicsFeaturesView, discoveryLocationView, removeCollectionItem, searchEssentialsView, setDiscoveryAnswers, setEssentialTier, setGarageType,
+  setImportantDestinations, setSearchEssential, toggleBasement, toggleYard,
 } from '@/lib/homeDiscoveryDraft';
 
 const LEVELS = ['must', 'important', 'nice'];
@@ -124,7 +125,49 @@ export function SearchEssentialsFields({ draft, confirmed, apply, withLevels = f
   );
 }
 
-const SIZE_FIELDS = ['sqftTarget', 'lotSizeTarget', 'garageSpacesMin'];
+const PANEL_FIELDS = ['budget', 'bedsMin', 'bathsMin', 'sqftTarget', 'lotSizeTarget'];
+const keyOrAny = (key) => (key === 'any' ? null : key);
+
+// Garage, basement and yard, across the panel. Any and Either are "no
+// preference": nothing is stored and nothing is scored. Choosing something adds
+// the same ordinary priority the gallery used to, unclassified until Step 3.
+function BasicsFeatures({ draft, confirmed, apply }) {
+  const view = useMemo(() => basicsFeaturesView(draft), [draft]);
+  const capacity = useMemo(() => searchEssentialsView(draft, confirmed).find((entry) => entry.field === 'garageSpacesMin').value, [draft, confirmed]);
+  const { key: capacityKey, exact } = garageCapacityChoice(capacity);
+  // The type can matter on its own, with no capacity in mind.
+  const [typeAsked, setTypeAsked] = useState(false);
+  const typeRef = useRef(null);
+  const showType = Boolean(capacity || view.garageType || view.garageAny || typeAsked);
+  const askType = () => {
+    setTypeAsked(true);
+    requestAnimationFrame(() => typeRef.current?.querySelector('input:checked')?.focus());
+  };
+  const setCapacity = (key) => {
+    const value = keyOrAny(key) || '';
+    if (value !== capacity) apply((current) => setSearchEssential(current, 'garageSpacesMin', { value }));
+  };
+  return (
+    <div className="nd-basics-features">
+      <SegmentedControl legend="Garage" detail="minimum cars" name="garage-capacity" options={GARAGE_CAPACITY_CHOICES} value={capacityKey} onChange={setCapacity}>
+        {exact && <p className="nd-field-hint">{`You asked for at least ${exact} cars. That’s kept unless you choose something else.`}</p>}
+        {showType ? (
+          <div ref={typeRef} className="nd-garage-type">
+            <SegmentedControl legend="Garage type" name="garage-type" options={GARAGE_TYPE_CHOICES} value={view.garageType || 'any'} onChange={(key) => apply((current) => setGarageType(current, keyOrAny(key)))} />
+            {view.garageAny && (
+              <p className="nd-field-hint">
+                You also asked for a garage of either type.{' '}
+                <button type="button" className="nd-edit" onClick={() => apply((current) => removeCollectionItem(current, 'exterior:Garage'))}>Remove<span className="nd-sr-only"> garage</span></button>
+              </p>
+            )}
+          </div>
+        ) : <button type="button" className="nd-edit nd-garage-ask" onClick={askType}>Prefer attached or detached?</button>}
+      </SegmentedControl>
+      <SegmentedControl legend="Basement" detail="choose any you’d want" name="basement" options={BASEMENT_CHOICES} value={view.basement} onChange={(key) => apply((current) => toggleBasement(current, keyOrAny(key)))} multiple />
+      <SegmentedControl legend="Yard" name="yard" options={YARD_CHOICES} value={view.yard} onChange={(key) => apply((current) => toggleYard(current, keyOrAny(key)))} multiple wrap />
+    </div>
+  );
+}
 
 function teamSummary(answers, isCoBuyer) {
   const known = [
@@ -134,9 +177,10 @@ function teamSummary(answers, isCoBuyer) {
   return known ? `${known.charAt(0).toUpperCase()}${known.slice(1)}` : 'Optional';
 }
 
-// Step 1, The Basics: what the buyer is looking for, budget, beds and baths;
-// then three folded sections (size, land and garage; private places; who is
-// searching) that say what they hold. Everything is optional; a blank creates
+// Step 1, The Basics: what the buyer is looking for; one panel with the
+// numbers, garage, basement and yard; then two folded sections (private
+// places, who is searching) that say what they hold. No home type, layout or
+// condition is asked, or assumed; ones saved earlier are left as they are. Everything is optional; a blank creates
 // no requirement. The two questions about people are answers only: neither
 // one invites anybody or changes a relationship that already exists.
 export default function SearchEssentialsScreen({
@@ -144,7 +188,6 @@ export default function SearchEssentialsScreen({
 }) {
   const answer = (key) => (value) => apply((current) => setDiscoveryAnswers(current, { [key]: value }));
   const { destinations } = useMemo(() => discoveryLocationView(draft, confirmed, privateContext), [draft, confirmed, privateContext]);
-  const essentials = useMemo(() => searchEssentialsView(draft, confirmed), [draft, confirmed]);
   const [placesOpen, setPlacesOpen] = useState(false);
   const openPlaces = useCallback(() => setPlacesOpen(true), []);
 
@@ -168,12 +211,10 @@ export default function SearchEssentialsScreen({
       ) : (
         <>
           <div className="nd-basics-main">
-            <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} fields={['budget', 'bedsMin', 'bathsMin']} />
+            <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} fields={PANEL_FIELDS} />
+            <BasicsFeatures draft={draft} confirmed={confirmed} apply={apply} />
           </div>
           <div className="nd-disclosures">
-            <Disclosure title="Size, land and garage" summary={essentialsSummary(essentials, SIZE_FIELDS, { lotUnit: draft.answers.lotSizeUnit || null }) || 'Optional'}>
-              <SearchEssentialsFields draft={draft} confirmed={confirmed} apply={apply} fields={SIZE_FIELDS} />
-            </Disclosure>
             <Disclosure title="Places that matter to you" summary={destinations.map((entry) => entry.label).join(' · ') || 'Optional and private'} open={placesOpen} onToggle={setPlacesOpen}>
               <Places ref={placesRef} heading={false} onAttention={openPlaces} destinations={destinations} onChange={(next) => apply((current) => setImportantDestinations(current, next))} />
             </Disclosure>

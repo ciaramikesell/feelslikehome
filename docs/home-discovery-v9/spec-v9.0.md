@@ -24,8 +24,8 @@ Home Discovery is the single Home to Buy onboarding. When it is released it repl
 
 **Welcome** (outside the numbered progress). What the buyer is looking for — *Buy a home*, *Rent a home* or *Rent an apartment* — then *Discover my preferences* or *Save a home first*. Renters continue in the existing renter onboarding, unchanged. *Save a home first* lets a buyer save a property before Discovery (§5.8) and come back to Discovery at any time. An invited co-buyer joins the owner's Home to Buy search, so the kind of search is not asked again.
 
-1. **The Basics.** Buy or rent; maximum budget; minimum bedrooms, bathrooms, home square footage, lot size and garage capacity, all optional; whether the buyer is searching with someone or working with a Realtor; the places that matter to them.
-2. **What Matters.** One gallery of 30 standard features, Location & Neighborhood included, and the buyer's own.
+1. **The Basics.** Buy or rent; maximum budget; minimum bedrooms, bathrooms, home square footage and lot size; garage, basement and yard; all optional; whether the buyer is searching with someone or working with a Realtor; the places that matter to them.
+2. **What Matters.** One gallery of 24 standard features, Location & Neighborhood included, and the buyer's own.
 3. **Rank Priorities.** Which are dealbreakers (**Must Have**), which would simply be nice to have (**Nice to Have**), then the final review. Everything unmarked is **Important**. Nothing has to be ranked again.
 
 After confirmation the buyer arrives at the **Home Profile**: personalized and permanently editable. It is the destination, not a seventh question screen.
@@ -43,7 +43,7 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - **Existing priorities are preserved.** Priorities a buyer already assigned by hand appear already sorted. Discovery never lowers, raises or removes them on its own.
 - **Private draft.** The Home Collection is a private draft. It is visible only to the buyer, not to a co-buyer or Realtor. It **never affects Match before confirmation**: Match reads only confirmed priorities.
 
-## 4. Approved standard features (30)
+## 4. Approved standard features (24)
 
 ### Functionality
 
@@ -51,11 +51,11 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Main-floor bedroom
 - Accessibility features
 
-### Basement
+### Kitchen
 
-- Full basement
-- Finished basement
-- Walkout basement
+- Walk-in pantry
+- Island/Peninsula
+- Eat-in kitchen
 
 ### Living Spaces
 
@@ -66,26 +66,17 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Laundry room
 - Dedicated dining room
 
-### Kitchen
+### Outdoor Living
 
-- Walk-in pantry
-- Island/Peninsula
-- Eat-in kitchen
+- Patio/Deck
+- Swimming pool
+- Front porch
 
-### Details
+### Architectural Details
 
 - High ceilings
 - Fireplace
 - Architectural character
-
-### Outdoor
-
-- Fenced yard
-- Patio/Deck
-- Pool
-- Front porch
-- Attached garage
-- Detached garage
 
 ### Location & Neighborhood
 
@@ -94,14 +85,26 @@ After confirmation the buyer arrives at the **Home Profile**: personalized and p
 - Low-traffic street
 - No HOA
 - Public transportation access
-- Privacy
+- Nearby Parks & Trails
 
 Ordinary buyer preferences: selected, ranked and stored like every other feature. FLH never works them out from an address; they stay Unknown until confirmed.
+
+### Asked in The Basics
+
+- Attached garage
+- Detached garage
+- Full basement
+- Finished basement
+- Walkout basement
+- Unfenced yard
+- Fenced yard
+- Privacy fence
 
 ### Kept from earlier revisions, no longer standard
 
 Still recognised (typed text, existing choices, the Home Profile) with the same identity:
 
+- Privacy
 - Countertop seating
 - Windows overlooking the yard
 - Playroom

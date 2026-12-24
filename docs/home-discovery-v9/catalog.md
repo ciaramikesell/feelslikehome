@@ -1,6 +1,6 @@
 # Home Discovery V9.0 — canonical catalog
 
-The 42 presets the catalog knows and the scoring identity each one maps to: the 30 standard features of Step 2's gallery (spec revision 3) and 12 from earlier revisions, kept so existing choices and typed text keep their name and meaning. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` pins it.
+The 45 presets the catalog knows and the scoring identity each one maps to: the 24 standard features of Step 2's gallery, the 8 garage, basement and yard choices of Step 1, and 13 from earlier revisions, kept so existing choices and typed text keep their name and meaning. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` pins it.
 
 This PR is a catalog and a dormant flag only:
 
@@ -38,36 +38,39 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 
 | Group | Preset | Identity | Status | Evidence | Image | Relationships |
 |---|---|---|---|---|---|---|
-| Functionality | Single-floor living | `features:Single-Floor Living` | new | Buyer | illustration `single-floor-living` (photo needed) | overlaps Main-floor bedroom; never written to Home Layout |
+| Functionality | Single-floor living | `features:Single-Floor Living` | new | Buyer | photo `single-floor-living` | overlaps Main-floor bedroom; never written to Home Layout |
 | Functionality | Main-floor bedroom | `features:First-Floor Bedroom` | catalog | Buyer · Listing text | photo `first-floor-bedroom` | not `features:First-Floor Primary` |
-| Functionality | Accessibility features | `features:ADA Accessibility` | new | Buyer | illustration `accessibility-features` (photo needed) | — |
-| Basement | Full basement | `features:Full Basement` | new | Buyer | illustration `full-basement` (photo needed) | not retired `features:Basement`; overlaps Finished / Walkout |
-| Basement | Finished basement | `features:Finished basement` | catalog | Buyer · Home Fact · Listing text | photo `finished-basement` | overlaps Walkout basement |
-| Basement | Walkout basement | `features:Walkout basement` | catalog | Buyer · Home Fact · Listing text | photo `walkout-basement` | overlaps Finished basement |
+| Functionality | Accessibility features | `features:ADA Accessibility` | new | Buyer | photo `accessibility-features` | — |
+| The Basics | Full basement | `features:Full Basement` | new | Buyer | none (not a card) | not retired `features:Basement`; overlaps Finished / Walkout |
+| The Basics | Finished basement | `features:Finished basement` | catalog | Buyer · Home Fact · Listing text | photo `finished-basement` | overlaps Walkout basement |
+| The Basics | Walkout basement | `features:Walkout basement` | catalog | Buyer · Home Fact · Listing text | photo `walkout-basement` | overlaps Finished basement |
 | Living Spaces | Home office | `features:Home office` | catalog | Buyer · Listing text | photo `home-office` | — |
 | Living Spaces | Guest bedroom | `features:Guest Bedroom` | active_unoffered | Buyer · Listing text | photo `extra-bedroom` | not `features:Guest / In-Law Suite` |
 | Living Spaces | Private primary bathroom | `features:Primary ensuite` | catalog | Buyer · Listing text | photo `primary-ensuite` | — |
-| Living Spaces | Walk-in closet | `features:Walk-in Closets` | new | Buyer | illustration `walk-in-closet` (photo needed) | not retired `features:Walk-In Closet` |
+| Living Spaces | Walk-in closet | `features:Walk-in Closets` | new | Buyer | photo `walk-in-closet` | not retired `features:Walk-In Closet` |
 | Living Spaces | Laundry room | `features:Laundry Room` | new | Buyer | photo `first-floor-laundry` | not `features:Main Floor Laundry` |
 | Living Spaces | Dedicated dining room | `features:Formal Dining Room` | catalog | Buyer | photo `formal-dining` | overlaps Eat-in kitchen |
 | Kitchen | Walk-in pantry | `features:Walk-in Pantry` | catalog | Buyer · Listing text | photo `walk-in-pantry` | not retired `features:Pantry` |
 | Kitchen | Island/Peninsula | `features:Kitchen Island` | catalog | Buyer | photo `kitchen-island` | overlaps Countertop seating |
 | Kitchen | Eat-in kitchen | `features:Eat-in Kitchen` | catalog | Buyer | photo `eat-in-kitchen` | overlaps Dedicated dining room |
-| Details | High ceilings | `features:High Ceilings` | catalog | Buyer | photo `high-ceilings` | not retired `homeFeel:Openness / Ceiling Height` |
-| Details | Fireplace | `features:Fireplace` | catalog | Buyer · Listing text | photo `fireplace` | — |
-| Details | Architectural character | `features:Architectural Character` | new | Buyer | photo `built-in-shelving` | not `features:Original Architectural Details`, not retired `homeFeel:Character / Charm` |
-| Outdoor | Fenced yard | `exterior:Fenced yard` | catalog | Buyer · Listing text | photo `fenced-yard` | not `exterior:Privacy Fencing` |
-| Outdoor | Patio/Deck | `exterior:Patio / deck` | catalog | Buyer · Listing text | photo `deck-patio` | — |
-| Outdoor | Pool | `exterior:Pool` | catalog | Buyer · Listing text | photo `pool` | — |
-| Outdoor | Front porch | `exterior:Front porch` | catalog | Buyer | photo `front-porch` | — |
-| Outdoor | Attached garage | `exterior:Garage` + qualifier `attached` | catalog | Buyer · Home Fact | photo `garage-attached` | alternative Detached garage; not `exterior:Attached garage` |
-| Outdoor | Detached garage | `exterior:Garage` + qualifier `detached` | catalog | Buyer · Home Fact | photo `garage-detached` | alternative Attached garage; not `exterior:Detached garage` |
+| Architectural Details | High ceilings | `features:High Ceilings` | catalog | Buyer | photo `high-ceilings` | not retired `homeFeel:Openness / Ceiling Height` |
+| Architectural Details | Fireplace | `features:Fireplace` | catalog | Buyer · Listing text | photo `fireplace` | — |
+| Architectural Details | Architectural character | `features:Architectural Character` | new | Buyer | photo `built-in-shelving` | not `features:Original Architectural Details`, not retired `homeFeel:Character / Charm` |
+| The Basics | Fenced yard | `exterior:Fenced yard` | catalog | Buyer · Listing text | photo `fenced-yard` | not `exterior:Privacy Fencing` |
+| The Basics | Privacy fence | `exterior:Privacy Fencing` | catalog | Buyer · Listing text | none (not a card) | not `location:Privacy`; may be wanted with Fenced yard |
+| The Basics | Unfenced yard | `exterior:Unfenced Yard` | catalog | Buyer · Listing text | none (not a card) | excludes Fenced yard and Privacy fence |
+| Outdoor Living | Patio/Deck | `exterior:Patio / deck` | catalog | Buyer · Listing text | photo `deck-patio` | — |
+| Outdoor Living | Swimming pool | `exterior:Pool` | catalog | Buyer · Listing text | photo `pool` | — |
+| Outdoor Living | Front porch | `exterior:Front porch` | catalog | Buyer | photo `front-porch` | — |
+| The Basics | Attached garage | `exterior:Garage` + qualifier `attached` | catalog | Buyer · Home Fact | photo `garage-attached` | alternative Detached garage; not `exterior:Attached garage` |
+| The Basics | Detached garage | `exterior:Garage` + qualifier `detached` | catalog | Buyer · Home Fact | photo `garage-detached` | alternative Attached garage; not `exterior:Detached garage` |
 | Location & Neighborhood | Cul-de-sac | `location:Cul-de-Sac` | catalog | Buyer | photo `cul-de-sac` | — |
 | Location & Neighborhood | Walkable neighborhood | `location:Walkable Neighborhood` | catalog | Buyer | photo `sidewalks` | never inferred from an address |
 | Location & Neighborhood | Low-traffic street | `location:Low-Traffic Street` | catalog | Buyer | photo `low-traffic-street` | — |
-| Location & Neighborhood | No HOA | `location:No HOA` | catalog | Buyer · Home Fact | illustration `no-hoa` (photo needed) | missing HOA information stays Unknown |
-| Location & Neighborhood | Public transportation access | `location:Public Transportation Access` | new | Buyer | illustration `public-transportation` (photo needed) | not the unscored amenity `public_transit` |
-| Location & Neighborhood | Privacy | `location:Privacy` | new | Buyer | illustration `privacy` (photo needed) | not retired `homeFeel:Privacy`, not `exterior:Privacy`, not `exterior:Privacy Fencing` |
+| Location & Neighborhood | No HOA | `location:No HOA` | catalog | Buyer · Home Fact | photo `no-hoa` | missing HOA information stays Unknown |
+| Location & Neighborhood | Public transportation access | `location:Public Transportation Access` | new | Buyer | photo `public-transportation-access` | not the unscored amenity `public_transit` |
+| Location & Neighborhood | Nearby Parks & Trails | `location:Parks nearby` | active_unoffered | Buyer | photo `parks-nearby` (stand-in; `nearby-parks-and-trails.jpg` awaited) | not the unscored amenity `parks_trails` |
+| Kept, not standard | Privacy | `location:Privacy` | new | Buyer | none (not a card) | not retired `homeFeel:Privacy`, not `exterior:Privacy`, not `exterior:Privacy Fencing` |
 | Kept, not standard | Countertop seating | `features:Countertop Seating` | existing_custom | Buyer | photo `countertop-seating` | overlaps Island/Peninsula |
 | Kept, not standard | Windows overlooking the yard | `features:Windows Overlooking the Yard` | new | Buyer | none (icon AppWindow) | overlaps Large windows |
 | Kept, not standard | Playroom | `features:Playroom` | new | Buyer | none (icon Sofa) | — |
@@ -83,9 +86,9 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 
 **Totals:**
 
-- Status: 23 catalog, 2 active_unoffered, 2 existing_custom, 15 new.
-- Evidence: 5 presets can be answered by a Home Fact today (Finished basement, Walkout basement, Attached garage, Detached garage, No HOA). 12 can get a listing-text suggestion. Every preset can be answered by the buyer.
-- Images: 27 have photographs, 7 (all standard) show an FLH illustration until theirs is delivered, and 8 no longer appear as cards.
+- Status: 25 catalog, 3 active_unoffered, 2 existing_custom, 15 new.
+- Evidence: 5 presets can be answered by a Home Fact today (Finished basement, Walkout basement, Attached garage, Detached garage, No HOA). 14 can get a listing-text suggestion. Every preset can be answered by the buyer.
+- Images: 34 have photographs, including all 24 cards. 11 have none and are not cards.
 
 ## 3. Follow-up work this catalog documents (none is built here)
 
@@ -121,7 +124,7 @@ A Home Fact that answers Match is a scoring change. It needs a preflight and a J
 
 ### 3.5 Images
 
-Four standard features need a photograph: Walk-in closet, Full basement, Single-floor living and Accessibility features. Until then each shows an illustration drawn for FLH (`public/images/discovery`), never an icon.
+Every standard card shows a founder photograph. One is a stand-in: Nearby Parks & Trails, until `nearby-parks-and-trails.jpg` is uploaded.
 
 - Add each through `ONBOARDING_PHOTOS` and `scripts/visual/onboarding-card-images.mjs`.
 - **Guest bedroom** uses the existing `extra-bedroom` photo and **Workshop** uses the `workbench` photo. A dedicated photo can replace either later.
