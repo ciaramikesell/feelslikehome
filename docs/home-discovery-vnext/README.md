@@ -8,4 +8,4 @@
 
 Where they differ, the approved decisions in the technical plan come first.
 
-Direction is approved; building the onboarding interface is not, until the Figma designs are. PR #233 stays unmerged as a reference. Package 7 is paused. [Home Discovery V9](../home-discovery-v9/spec-v9.0.md) still describes what is live.
+The direction and the Figma design direction are approved, and work proceeds in stages. PR #233 stays unmerged as a reference. Package 7 is paused. [Home Discovery V9](../home-discovery-v9/spec-v9.0.md) still describes what is live.

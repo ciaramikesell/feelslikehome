@@ -2,7 +2,22 @@
 
 24 December 2026. Companion to the [specification](specification.md). Where the two differ, the decisions in Part 1 apply. Based on main `7c68faf`, [PR #232](https://github.com/ciaramikesell/feelslikehome/pull/232) at `5c92f98` and [PR #233](https://github.com/ciaramikesell/feelslikehome/pull/233) at `a06bde3`.
 
-The technical direction is approved. Nothing in this plan has been built, and each stage still needs its own approval to start, merge or release. Onboarding screens wait for approved Figma designs. Package 7 stays paused.
+**Status, later on 24 December 2026**
+
+- The founder approved the Figma design direction, with seven refinements (below). Staged implementation may proceed.
+- Stage 0: the places privacy code is live ([PR #234](https://github.com/ciaramikesell/feelslikehome/pull/234)). Its migration is **not applied** and awaits approval.
+- Stages 2 and 4, and the None scoring: in draft [PR #236](https://github.com/ciaramikesell/feelslikehome/pull/236), not merged.
+- Each stage still needs its own approval to merge or release. Package 7 stays paused.
+
+**Approved design refinements**
+
+1. Show the three-column board with realistic preferences and accessible tap-to-move on phones.
+2. Make the first Full Discovery personality reveal more prominent and rewarding.
+3. Make selected and unselected photo cards unmistakable.
+4. Hide unset essentials from the default Home Profile summary where appropriate, with full edit access.
+5. Use one set of ranking colors and the name "Places Important to Me" throughout.
+6. Preserve navigation and features outside Discovery.
+7. Show all five stages in Full Discovery progress.
 
 ---
 
@@ -61,14 +76,14 @@ Stages 2 to 5 need no Figma designs and can begin once approved. PR #232 is need
 New branches start from main and copy named pieces across, so PR #233 is never merged.
 
 - **Reuse:** the draft engine, catalog format, search essentials screen, Places, step shell, select card, inline add, card image pipeline, atomic confirmation with its conflict screen, and the three-column board (drag, tap, keyboard, undo).
-- **Reuse separately:** "None" for garage and basement (approved). It brings its own migration (`2026-12-24-no-garage-no-basement-match.sql`), which must be applied before its code.
+- **Reuse separately:** "None" for garage and basement (approved). It brings its own migration (now `2026-12-25-no-garage-no-basement-match.sql`, Home to Buy only), which must be applied before its code.
 - **Do not carry over:** the Welcome page, yard choices in Basics, the 24-feature gallery, the priority pass, the final review flow, the organizer's "Save a home first", and endings that go to `/profile?reveal=1`.
 - **From PR #232:** the brand system only, after its open choices are settled.
 - **Likely conflict:** both the privacy PR and PR #233 regenerate `production-function-fingerprints.sql`. Regenerate it; do not merge it by hand.
 
 ### 2. Criteria, aliases and evidence
 
-**Featured 36.** 25 reuse existing identities as stored. 11 are new:
+**Featured 36.** 24 reuse existing identities as stored. 12 are new. (An earlier count of 25 and 11 treated Dedicated Laundry Room as existing; only PR #233 has it.)
 
 - Flexible Bonus Room
 - Formal Entryway or Foyer
@@ -81,6 +96,7 @@ New branches start from main and copy named pieces across, so PR #233 is never m
 - Energy-Efficient Home
 - Crown Molding & Detailed Trim
 - Generous Distance Between Homes
+- Dedicated Laundry Room, separate from First-floor laundry
 
 **Two meaning checks (decision 7)**
 
@@ -128,6 +144,7 @@ Inventory on main `7d2e66b`, 24 December 2026: **33 new uploads. All 20 lifestyl
 - **Still without its own photo:** Covered Front Porch has only the existing `front-porch.webp`; confirm that it shows a covered porch.
 - **Two files for one choice:** `lifestyle-multigenerational-living.jpg` shows a family; the `.avif` of the same name shows moving boxes. The founder chooses.
 - **Small originals:** `lifestyle-connected-community.png` (420 px wide), `generous-distance-between-homes.jpg` and `lifestyle-wildlife-nature.jpg` (547), `lifestyle-preparing-for-empty-nest.jpg` (640, with black bars), `lifestyle-crafting-making.jpg` (678), `lifestyle-working-from-home.jpg` (745), `lifestyle-home-improvement.jpg` (750).
+- **Rights to confirm:** `lifestyle-quiet-secluded.jpg` has a visible Northwest Multiple Listing Service watermark. It stays on hold until it is replaced or the right to use it is confirmed.
 - **Meaning to confirm:** `guest-bedroom-private-bathroom.avif` does not clearly show a bathroom.
 - **Held by name:** `test/support/onboardingUploads.mjs`, added in PR #234, lists every upload that no screen uses yet. A test fails on any upload that is unlisted or missing. Stage 2 moves each photo from that list to its card.
 
@@ -202,9 +219,9 @@ Approved in principle. Options, estimated cost and the exact configuration are i
 | --- | --- | --- |
 | 1 | Personal places privacy | Code first, then migration |
 | 2 | "None" for garage and basement | Migration first |
-| 3 | Commute removal in the Compare scorer, Home to Buy only | Together, in one short window |
-| 4 | Private lifestyle and personality columns; extended confirmation | Migration first |
-| 5 | Exploring state; suggestion permission and function | Migration first |
+| 3 | Private lifestyle, path and personality columns; VNext confirmation | Migration before any screen uses it |
+| 4 | Commute removal in the Compare scorer, Home to Buy only | Together, in one short window |
+| 5 | Suggestion permission and function (the exploring state is in 3) | Migration first |
 
 Each has a read-only check to run before and after, can be run twice safely, and is tested locally, then on the Preview database, then approved for Production.
 
@@ -241,4 +258,4 @@ Each has a read-only check to run before and after, can be run twice safely, and
 | 2 | Which Preview database option, and its cost | Stages 3 to 9 |
 | 3 | The wording that tells buyers about the Match change | Stage 3 |
 | 4 | Go-ahead to build the [branding choices](../branding-consolidation/README.md) in PR #232 | Stage 6 |
-| 5 | Figma designs for Discovery and Profile | Stages 6 and 7 |
+| 5 | Cottage artwork export; personality archetypes and rules | Personality reveal |

@@ -25,8 +25,8 @@ Vercel should cost nothing extra: this needs only separate Preview values for ex
 **Supabase**
 
 1. New project in Production's region, with a new database password. Copy no customer data.
-2. Run one prepared script: `supabase/schema.sql`, then the later migrations in the order listed in `test/support/supabaseDb.mjs`, then the `home-photos` bucket. The script stops at once if the project already has FLH tables or accounts, so it cannot run in Production by mistake. It was tested on an empty local database.
-3. Run `home-photos-storage-check.sql`, `home-floor-plans-verification.sql` and `personal-places-privacy-check.sql`. The last must say `APPLIED AND VERIFIED`.
+2. Run one prepared script: `supabase/schema.sql`, then the later migrations in the order listed in `test/support/supabaseDb.mjs`, then the `home-photos` bucket. `scripts/build-preview-database-setup.mjs` (PR #236) writes it. The script stops at once if the project already has FLH tables or accounts, so it cannot run in Production by mistake. It was tested on an empty local database.
+3. Run `home-photos-storage-check.sql`, `home-floor-plans-verification.sql` and `personal-places-privacy-check.sql`. The last must say `APPLIED AND VERIFIED`. Also run `no-garage-no-basement-match-check.sql` and `home-discovery-vision-check.sql`; every preflight and verification row must be true.
 4. Authentication: site URL and redirect URLs for Preview addresses only, email confirmation as in Production, a separate email sender or none.
 5. Create invented accounts: organizer, co-buyer, Realtor and outsider.
 
