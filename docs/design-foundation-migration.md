@@ -2,7 +2,7 @@
 
 Each migration is its own PR, reviewed with before/after screenshots at 390 and 1280 px. Every one:
 - wraps the screen in `.flh-foundation`;
-- replaces legacy tokens (`--ink`, `--paper`, `--brick`…) and hard-coded colours with `--flh-*`;
+- replaces legacy tokens (`--ink`, `--paper`, `--accent`…, now aliases of the `--flh-*` tokens) and hard-coded colours with `--flh-*`;
 - swaps local buttons, fields, chips and notices for `src/components/foundation`;
 - keeps the logo and wordmark as they are.
 
@@ -16,4 +16,4 @@ Functionality must not change.
 | 4 | **Match** (summary, criteria detail) | Tier chips and the Unknown state | Unknown must stay visibly distinct from a miss |
 | 5 | **Touring** | Remove the four local `--tx-*` differences once D1a is decided | Small |
 | 6 | Onboarding, Profile, Account, Settings | Lower traffic | |
-| 7 | Remove the legacy Google Fonts `@import` and unused legacy tokens from `globals.css` | Only once nothing uses Fraunces, Source Serif 4, Plus Jakarta Sans, Cormorant Garamond or DM Sans | Completes DF-1 for every page |
+| 7 | Remove the remaining Google Fonts `@import` and the app token aliases from `globals.css` | Only once the founder has chosen one wordmark face and one address face (see `visual-identity-alignment`); nothing else uses those fonts now | Completes DF-1 for every page |

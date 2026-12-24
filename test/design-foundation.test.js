@@ -65,8 +65,8 @@ test('the root layout loads foundation.css after globals.css and sets only the f
   const layout = read('src/app/layout.js');
   assert.ok(layout.indexOf("import './globals.css'") < layout.indexOf("import '@/styles/foundation.css'"));
   assert.match(layout, /className=\{`\$\{foundationDisplayFace\.variable\} \$\{foundationBodyFace\.variable\}`\}/);
-  // globals.css and the legacy tokens are untouched by this package.
-  assert.ok(!read('src/app/globals.css').includes('--flh-color-'));
+  // Visual identity alignment: the app tokens in globals.css are aliases of this palette.
+  assert.match(read('src/app/globals.css'), /--ink: var\(--flh-color-ink\);/);
 });
 
 /* ---------------------------- Aliases keep values (DF-2) ---------------------------- */
@@ -199,7 +199,6 @@ test('the gallery is development only (F6)', () => {
   assert.match(page, /robots: \{ index: false, follow: false \}/);
 });
 
-test('the logo and wordmark are unchanged by this package', () => {
-  assert.match(read('src/components/neighborhood-desk/NeighborhoodDesk.jsx'), /<Tag className="nd-wordmark">Feels Like Home<span className="nd-wordmark-dot" aria-hidden="true">\.<\/span><\/Tag>/);
-  assert.match(read('src/components/neighborhood-desk/neighborhood-desk.css'), /\.nd-wordmark \{ margin: 0; font-family: var\(--nd-font-display\); font-weight: 700; font-size: 19px;/);
+test('Home Discovery uses the shared official logo, not a text wordmark of its own', () => {
+  assert.match(read('src/components/neighborhood-desk/NeighborhoodDesk.jsx'), /<Tag className="nd-wordmark"><BrandLogo markSize=\{30\} wordSize=\{21\} \/><\/Tag>/);
 });

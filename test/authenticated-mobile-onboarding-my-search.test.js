@@ -367,10 +367,10 @@ test('searching alone vs. together, without averaging, and with Realtor invites 
 
 /* --------------------------------- Navigation & safe areas --------------------------------- */
 
-test('bottom navigation keeps the five buyer destinations with terracotta active emphasis', () => {
+test('bottom navigation keeps the five buyer destinations with forest active emphasis', () => {
   assert.deepEqual(MOBILE_PRIMARY_TABS.map(({ label, href }) => [label, href]), [['Homes', '/homes'], ['Tour', '/tour'], ['Compare', '/compare'], ['Map', '/map'], ['Search', '/search']]);
   const css = read('src/app/globals.css');
-  assert.match(css, /\.hh-mobile-nav-item\.active \{ color: var\(--brick\); \}/);
+  assert.match(css, /\.hh-mobile-nav-item\.active \{ color: var\(--accent\); \}/);
   const shell = read('src/components/AppShell.jsx');
   assert.match(shell, /pathname === href \|\| pathname\.startsWith\(`\$\{href\}\/`\)/);
 });

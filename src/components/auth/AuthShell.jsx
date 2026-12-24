@@ -30,7 +30,7 @@ function NativeAuthHeader() {
     <div className="afh-native-header">
       <div className="afh-brand" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <BrandMark size={40} />
-        <Wordmark size={27} className="afh-serif" />
+        <Wordmark size={27} />
       </div>
       <p className="afh-native-tagline">You found the homes. We&apos;ll help you choose.</p>
     </div>
@@ -56,7 +56,7 @@ export default function AuthShell({ children, headline = DEFAULT_HEADLINE, descr
         <div className="afh-left">
           <Link href="/" className="afh-brand" aria-label="Feels Like Home home" style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none' }}>
             <BrandMark size={36} />
-            <Wordmark size={29} className="afh-serif" />
+            <Wordmark size={29} />
           </Link>
 
           <h2 className="afh-serif afh-headline">{headline}</h2>

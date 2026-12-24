@@ -300,8 +300,8 @@ test('design system: every Neighborhood Desk rule is scoped; nothing global chan
   assert.match(css, /--nd-font-display: var\(--flh-font-display\)/);
   assert.match(foundation, /'Bricolage Grotesque'/);
   assert.match(foundation, /'Figtree'/);
-  // globals.css is untouched by this package.
-  assert.ok(!read('src/app/globals.css').includes('Bricolage'));
+  // globals.css takes its fonts from the same tokens; it never names the faces in a rule.
+  assert.doesNotMatch(read('src/app/globals.css'), /font[^;{}]*'(Bricolage Grotesque|Figtree)'/);
 });
 
 test('photography: the Welcome photo is the existing FLH cottage image, approved as temporary', () => {

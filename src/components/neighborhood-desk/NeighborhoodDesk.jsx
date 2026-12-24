@@ -6,6 +6,7 @@
 // hold no product rules: screens pass values in and receive choices back.
 
 import { useId, useState } from 'react';
+import { BrandLogo } from '@/components/ui';
 import './neighborhood-desk.css';
 
 const cx = (...names) => names.filter(Boolean).join(' ');
@@ -17,8 +18,9 @@ export function NdRoot({ children, className }) {
   return <div className={cx('nd', className)}>{children}</div>;
 }
 
-export function Wordmark({ as: Tag = 'p' }) {
-  return <Tag className="nd-wordmark">Feels Like Home<span className="nd-wordmark-dot" aria-hidden="true">.</span></Tag>;
+// The official FLH logo (mark and wordmark), shared with the rest of the app.
+export function Wordmark({ as: Tag = 'div' }) {
+  return <Tag className="nd-wordmark"><BrandLogo markSize={30} wordSize={21} /></Tag>;
 }
 
 export function Masthead({ context = 'Home Discovery', children = null }) {

@@ -40,7 +40,7 @@ export default function CoBuyerManagement({ userId, search, isOwner, participant
       <button
         type="button"
         className="hh-btn hh-btn-ghost"
-        style={{ fontSize: 12, color: 'var(--brick)', borderColor: 'rgba(193,89,47,0.35)' }}
+        style={{ fontSize: 12, color: 'var(--negative)', borderColor: 'rgba(163,53,42,0.35)' }}
         onClick={() => setConfirming(true)}
       >
         {isOwner ? `Remove ${collaboratorName || 'collaborator'} from this search` : 'Leave this search'}
@@ -56,7 +56,7 @@ export default function CoBuyerManagement({ userId, search, isOwner, participant
             ? "They'll lose access to this shared search and its homes. Your search and home data will not be deleted."
             : "You'll lose access to the shared homes and search. This won't delete the search for the other person."}
         </p>
-        {error && <p style={{ fontSize: 12, color: 'var(--brick)', margin: '0 0 10px' }}>{error}</p>}
+        {error && <p style={{ fontSize: 12, color: 'var(--negative)', margin: '0 0 10px' }}>{error}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setConfirming(false)} disabled={working}>
             Cancel
@@ -64,7 +64,7 @@ export default function CoBuyerManagement({ userId, search, isOwner, participant
           <button
             type="button"
             className="hh-btn"
-            style={{ background: 'var(--brick)', borderColor: 'var(--brick)' }}
+            style={{ background: 'var(--negative)', borderColor: 'var(--negative)' }}
             onClick={act}
             disabled={working}
           >

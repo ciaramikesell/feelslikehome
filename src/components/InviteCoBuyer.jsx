@@ -90,7 +90,7 @@ export default function InviteCoBuyer({ searchId, userId, embedded = false, onCl
               <strong>Realtor</strong> — They&apos;re helping with my home search professionally.
             </label>
           </fieldset>}
-          {error && <p style={{ fontSize: 12, color: 'var(--brick)', margin: '8px 0 0' }}>{error}</p>}
+          {error && <p style={{ fontSize: 12, color: 'var(--negative)', margin: '8px 0 0' }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button type="button" className="hh-btn hh-btn-ghost" style={{ fontSize: 12 }} onClick={close}>Cancel</button>
             <button type="button" className="hh-btn" style={{ fontSize: 12 }} onClick={submit} disabled={!email.trim() || sending}>

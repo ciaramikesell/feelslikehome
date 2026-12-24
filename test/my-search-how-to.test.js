@@ -153,7 +153,7 @@ test('How it works reuses the focus-managed Sheet and has intentional desktop an
   assert.match(css, /\.hh-how-to-steps \{[^}]*repeat\(2/);
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*?\.hh-how-to-steps \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(css, /\.hh-how-to-actions \{ position: sticky/);
-  assert.match(css, /\.hh-how-to-match \{[^}]*background: var\(--peach\)/);
+  assert.match(css, /\.hh-how-to-match \{[^}]*background: var\(--flh-color-honey-soft\)/);
   assert.match(css, /\.hh-how-to-together \{[^}]*background: var\(--sage\)/);
   assert.match(shell, /howToOpen && <HowToUseModal/);
   assert.match(shell, /onClick=\{\(\) => setHowToOpen\(true\)\}/);

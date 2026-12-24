@@ -72,7 +72,7 @@ test('Realtor story uses the approved photo-led card composition and copy', () =
   assert.match(css, /\.rl-hero-visual\{[^}]*aspect-ratio:3\/2/);
   assert.match(css, /\.rl-steps>div\{[^}]*grid-template-columns:repeat\(4/);
   assert.match(css, /\.rl-value-list article\{[^}]*border:[^}]*border-radius/);
-  assert.match(css, /\.rl-cta\{[^}]*background:#442f28/);
+  assert.match(css, /\.rl-cta\{[^}]*background:var\(--accent\)/);
 });
 
 test('Realtor landing has accessible responsive navigation and full-width mobile CTAs', () => {

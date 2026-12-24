@@ -70,7 +70,7 @@ function ConfirmModal({ title, body, cancelLabel = 'Cancel', confirmLabel, confi
         <button className="hh-btn hh-btn-ghost" onClick={onCancel}>{cancelLabel}</button>
         <button
           className="hh-btn"
-          style={confirmTone === 'danger' ? { background: 'var(--brick)', borderColor: 'var(--brick)' } : undefined}
+          style={confirmTone === 'danger' ? { background: 'var(--negative)', borderColor: 'var(--negative)' } : undefined}
           onClick={onConfirm}
         >
           {confirmLabel}
@@ -187,7 +187,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
               <HomePhoto src={home.photoUrl} alt={`${identity.accessible} ${vocabulary.singularLower} photo`} />
             ) : (
               <div className="hh-home-card-photo-fallback">
-                <HomeIcon size={34} color="rgba(46,38,33,0.22)" strokeWidth={1.5} aria-hidden="true" />
+                <HomeIcon size={34} color="rgba(24,63,51,0.22)" strokeWidth={1.5} aria-hidden="true" />
                 <span>No photo yet</span>
               </div>
             )}

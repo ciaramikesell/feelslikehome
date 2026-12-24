@@ -38,7 +38,7 @@ test('My Homes Visual Refresh: Want to Tour and Archived are primary tabs (Archi
   assert.ok(!fs.existsSync('src/components/DecisionNav.jsx'), 'the DecisionNav rail was retired');
   for (const page of [tourPage, favoritesPage, archivePage]) assert.doesNotMatch(page, /DecisionNav/);
   assert.match(appShell, /className=\{`hh-tab \$\{active \? 'active' : ''\} \$\{muted \? 'is-muted' : ''\}`\} aria-current=\{active \? 'page' : undefined\}/);
-  assert.match(globalsCss, /\.hh-tab\.active, \.hh-tab\.active:hover \{ color: var\(--brick\);/);
+  assert.match(globalsCss, /\.hh-tab\.active, \.hh-tab\.active:hover \{ color: var\(--accent\);/);
 });
 
 test('the /favorites route keeps working for stored favorites (compatibility), with no navigation entry pointing at it', () => {

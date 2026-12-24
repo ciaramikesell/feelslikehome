@@ -643,8 +643,8 @@ export const STATUS_OPTIONS = ['Saved', 'Want to Tour', 'Toured', 'Archived'];
 // Legacy values (from before V1.1) are kept here purely so existing homes still render
 // with a sensible color instead of falling back to gray — they're not offered as choices.
 export const STATUS_COLOR = {
-  'Saved': '#A08868', 'Want to Tour': '#3E6B6F', 'Toured': '#74804F', 'Archived': '#B3A696',
-  'Considering': '#A08868', 'Touring': '#3E6B6F', 'Offer made': '#C1592F', 'Under contract': '#74804F', 'Passed': '#B3A696',
+  'Saved': 'var(--flh-color-warning)', 'Want to Tour': 'var(--flh-color-forest)', 'Toured': 'var(--positive)', 'Archived': 'var(--unknown)',
+  'Considering': 'var(--flh-color-warning)', 'Touring': 'var(--flh-color-forest)', 'Offer made': 'var(--flh-color-tomato)', 'Under contract': 'var(--positive)', 'Passed': 'var(--unknown)',
 };
 
 // Treats the legacy 'Passed' value as equivalent to the new 'Archived' status, so existing
@@ -657,10 +657,10 @@ export const TOUR_RATING_KEY = 'tour:overall';
 
 export const TIER_ORDER = ['must', 'important', 'nice', 'dontcare'];
 export const TIER_META = {
-  must: { label: 'Must have', weight: 4, color: '#C1592F' },
-  important: { label: 'Important', weight: 2, color: '#C69245' },
-  nice: { label: 'Nice to have', weight: 1, color: '#3E6B6F' },
-  dontcare: { label: "Don't care", weight: 0, color: '#9C8F80' },
+  must: { label: 'Must have', weight: 4, color: 'var(--flh-level-must)' },
+  important: { label: 'Important', weight: 2, color: 'var(--flh-level-important)' },
+  nice: { label: 'Nice to have', weight: 1, color: 'var(--flh-level-nice)' },
+  dontcare: { label: "Don't care", weight: 0, color: 'var(--unknown)' },
 };
 export const TIER_DESCRIPTIONS = Object.freeze({
   must: 'One of your highest priorities.',

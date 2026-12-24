@@ -195,7 +195,7 @@ test('My Homes cards and Compare show pros / cons as written: no comma splitting
   assert.match(read('src/components/HomeNotesPreview.jsx'), /const groups = homeNoteGroups\(home\);/);
   assert.match(compare, /const liked = freeformText\(h\.pros\);/);
   assert.match(compare, /<strong style=\{\{ color: 'var\(--moss\)' \}\}>Liked: <\/strong>\{liked\}<\/div>/);
-  assert.match(compare, /<strong style=\{\{ color: 'var\(--brick\)' \}\}>Didn't like: <\/strong>\{disliked\}<\/div>/);
+  assert.match(compare, /<strong style=\{\{ color: 'var\(--negative\)' \}\}>Didn't like: <\/strong>\{disliked\}<\/div>/);
   assert.match(read('src/app/globals.css'), /\.hh-compare-freeform \{ white-space: pre-wrap; overflow-wrap: anywhere; \}/);
 });
 

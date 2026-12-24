@@ -26,10 +26,10 @@ test('desktop composition: the map stage takes the wide primary share, the rail 
   assert.match(css, /\.hh-map-layout \{ display: grid; grid-template-columns: minmax\(0, 3fr\) minmax\(230px, 1fr\)/);
 });
 
-test('home marker treatment is unchanged: terracotta fill, selected halo/ring + elevated size, not color-only', async () => {
+test('home marker treatment: forest fill, selected halo/ring + elevated size, not color-only', async () => {
   const css = await source('src/app/globals.css');
-  assert.match(css, /\.hh-map-marker \{ width: 34px; height: 34px;[^}]*background: var\(--brick\)/);
-  assert.match(css, /\.hh-map-marker\.selected \{ width: 40px; height: 40px;[^}]*box-shadow: 0 0 0 3px var\(--brick\)/);
+  assert.match(css, /\.hh-map-marker \{ width: 34px; height: 34px;[^}]*background: var\(--accent\)/);
+  assert.match(css, /\.hh-map-marker\.selected \{ width: 40px; height: 40px;[^}]*box-shadow: 0 0 0 3px var\(--accent\)/);
 });
 
 test('Mapped homes rail: unchanged heading, a truthful mapped-only count badge, vocabulary-aware (never a hard-coded "8 Homes")', async () => {

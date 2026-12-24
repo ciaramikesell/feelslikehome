@@ -1014,13 +1014,13 @@ export function matchFactualSummary(match) {
 export function matchColor(pct) {
   if (pct === null || pct === undefined) return 'var(--ink-soft)';
   if (pct >= 80) return 'var(--moss)';
-  if (pct >= 60) return 'var(--gold)';
-  return 'var(--brick)';
+  if (pct >= 60) return 'var(--flh-color-warning)';
+  return 'var(--negative)';
 }
 
 export function matchTint(pct) {
-  if (pct === null || pct === undefined) return 'rgba(156,143,128,0.12)';
-  if (pct >= 80) return 'rgba(116,128,79,0.12)';
-  if (pct >= 60) return 'rgba(198,146,69,0.14)';
-  return 'rgba(193,89,47,0.12)';
+  if (pct === null || pct === undefined) return 'var(--flh-color-unknown-soft)';
+  if (pct >= 80) return 'var(--flh-color-positive-soft)';
+  if (pct >= 60) return 'var(--flh-color-warning-soft)';
+  return 'var(--flh-color-negative-soft)';
 }
