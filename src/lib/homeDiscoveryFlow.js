@@ -259,11 +259,13 @@ export function stepEssential(field, value, direction) {
 }
 
 // The Basics' garage, basement and yard choices, in order. "Any" (and Either)
-// is no preference and is stored as nothing at all. Garage capacity is the same
+// is no preference and is stored as nothing at all; None is a preference for a
+// home without one. Garage capacity is the same
 // minimum number Match already reads (garageSpacesMin); 3+ is a minimum of 3.
 export const ANY_CHOICE = Object.freeze({ key: 'any', label: 'Any', name: 'Any, no preference' });
 export const GARAGE_CAPACITY_CHOICES = Object.freeze([
   ANY_CHOICE,
+  Object.freeze({ key: 'none', label: 'None', name: 'None, no garage' }),
   ...[['1', '1 car'], ['1.5', '1.5 cars'], ['2', '2 cars'], ['2.5', '2.5 cars']].map(([key, name]) => Object.freeze({ key, label: key, name: `At least ${name}` })),
   Object.freeze({ key: '3', label: '3+', name: '3 or more cars' }),
 ]);
@@ -273,7 +275,7 @@ export const GARAGE_TYPE_CHOICES = Object.freeze([
   Object.freeze({ key: 'detached', label: 'Detached' }),
 ]);
 export const BASEMENT_CHOICES = Object.freeze([
-  ANY_CHOICE, Object.freeze({ key: 'full', label: 'Full' }), Object.freeze({ key: 'finished', label: 'Finished' }), Object.freeze({ key: 'walkout', label: 'Walkout' }),
+  ANY_CHOICE, Object.freeze({ key: 'none', label: 'None', name: 'None, no basement' }), Object.freeze({ key: 'full', label: 'Full' }), Object.freeze({ key: 'finished', label: 'Finished' }), Object.freeze({ key: 'walkout', label: 'Walkout' }),
 ]);
 export const YARD_CHOICES = Object.freeze([
   ANY_CHOICE, Object.freeze({ key: 'unfenced', label: 'Unfenced' }), Object.freeze({ key: 'fenced', label: 'Fenced' }), Object.freeze({ key: 'privacy', label: 'Privacy fence' }),

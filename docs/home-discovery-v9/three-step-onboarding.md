@@ -2,7 +2,7 @@
 
 **Status:** draft, in founder visual acceptance testing, third round (garage, basement and yard in The Basics; 24 features). Founder decisions are in §3. Not approved to merge or deploy. Behind `FLH_HOME_DISCOVERY_V9` (unchanged). Stacked on the visual identity pass (PR #232).
 
-It replaces the six-step onboarding ([spec](./spec-v9.0.md), revision 3). No migration, flag, scoring rule, permission or native code changes.
+It replaces the six-step onboarding ([spec](./spec-v9.0.md), revision 3). One migration, for None (§3.1): it is **not applied to any live database** and must be before the flag is turned on. No flag, permission or native code changes.
 
 ## 1. The flow
 
@@ -19,16 +19,16 @@ It replaces the six-step onboarding ([spec](./spec-v9.0.md), revision 3). No mig
 
 **Step 1.** Beds and baths have minus and plus buttons around a field that can still be typed in. Baths step by a half; a typed quarter bath is kept. Minus at the smallest amount clears the answer. Nothing is required: Continue works with everything blank, so there is no Skip. Choosing to rent offers the existing rental setup and keeps the draft. A place that is only half filled in opens its section again instead of being lost.
 
-**Garage, basement and yard** are controls across the full width of the panel, with equal segments. *Any* and *Either* mean no preference: nothing is stored, ranked or scored.
+**Garage, basement and yard** are controls across the full width of the panel, with equal segments. *Any* and *Either* mean no preference: nothing is stored, ranked or scored. *None* is a preference for a home without one, and stands alone.
 
 | Control | Choices | Stored as |
 |---|---|---|
-| Garage, minimum cars | Any, 1, 1.5, 2, 2.5, 3+ | `garageSpacesMin` (3+ is at least 3) |
+| Garage, minimum cars | Any, None, 1, 1.5, 2, 2.5, 3+ | `garageSpacesMin` (3+ is at least 3); None is `exterior:No Garage` |
 | Garage type (shown once a capacity is chosen, or by "Prefer attached or detached?") | Either, Attached, Detached | `exterior:Garage` with `garagePreference` |
-| Basement (several allowed) | Any, Full, Finished, Walkout | `features:Full Basement`, `features:Finished basement`, `features:Walkout basement` |
+| Basement (several allowed) | Any, None, Full, Finished, Walkout | `features:No Basement` for None; `features:Full Basement`, `features:Finished basement`, `features:Walkout basement` |
 | Yard | Any, Unfenced, Fenced, Privacy fence | `exterior:Unfenced Yard`, `exterior:Fenced yard`, `exterior:Privacy Fencing` |
 
-Unfenced excludes the other two. Fenced and Privacy fence may both be wanted, as before. A capacity the segments don't hold (0.5, or 4 entered in the Home Profile) is kept exactly and shown as a note. An either-type garage confirmed earlier is shown with a way to remove it. **None is not offered yet** (§5).
+Unfenced excludes the other two. Fenced and Privacy fence may both be wanted, as before. A capacity the segments don't hold (0.5, or 4 entered in the Home Profile) is kept exactly and shown as a note. An either-type garage confirmed earlier is shown with a way to remove it. None replaces a capacity, garage type or basement choice, and any of those replaces None.
 
 Home type, layout and condition are not asked and nothing is assumed about them; ones saved earlier are untouched and still editable in My Search.
 
@@ -99,6 +99,10 @@ These are plain Yes / No preferences: Unknown until the buyer answers. Nothing l
 
 **No HOA and listing records.** Before this PR, a buyer who selected No HOA already made the HOA fact one that the existing property-record import tries to fill in. That is unchanged, but more buyers may now select it.
 
+### 3.1 None
+
+No garage and No basement are answered by the existing Home Facts: met when the home is confirmed to have none, missed when it is confirmed to have one, and Unknown when nothing is recorded or the facts disagree. Both Match scorers read them the same way. Rules, release order and rollback: [no garage, no basement](../no-garage-no-basement-match.md).
+
 ## 4. Rolling back with unfinished drafts
 
 **Who is affected.** Only a buyer with an unfinished draft, and only if the code is then rolled back. Confirmed preferences, Match results and Home Profiles are never affected.
@@ -131,7 +135,7 @@ So a dealbreaker on a new number becomes Important or Nice to Have. The loss is 
 
 ## 5. Known limitations
 
-- **"None" for garage and basement needs a scoring change, so it is not offered.** Home Facts can record that a home has no garage or no basement, but neither scorer has a preference that means wanting that: a minimum of 0 is ignored, and the garage and basement preferences only mean wanting one. Saving None as a custom feature would never be answered by those facts. Proposed: two new criteria (*No garage*, *No basement*), each answered by the existing Home Fact and Unknown when the fact is missing, added to `homeFactCriteria.js` and, in one migration, to the SQL scorer `resolve_cobuyer_compare_perspectives`, with parity tests. It needs founder approval because it adds a migration.
+- None's migration must be applied before the flag is turned on, or co-buyer Compare shows it as Unknown (§3.1).
 - One photograph is outstanding (§3).
 - Typing a few older neighborhood settings (such as *Sidewalks*) in "Add your own" still makes a custom feature rather than the existing setting.
 - A code rollback loses number levels and newly chosen location features in unfinished drafts (§4).
@@ -141,6 +145,7 @@ So a dealbreaker on a new number becomes Important or Nice to Have. The loss is 
 
 ## 6. Checks
 
+- `test/no-garage-no-basement-match.test.js` and `no-garage-no-basement-match-db.test.js` (None in both scorers).
 - `test/home-discovery-basics.test.js` and `home-discovery-basics-db.test.js` (both scorers, Yes, No and Unknown), `test/home-discovery-three-steps.test.js`, plus the existing Discovery and Home Profile tests, with PostgreSQL for persistence and permissions.
 - `scripts/qa/home-discovery-three-steps-e2e.mjs`: the real `/discovery` and `/profile` routes, signed in as owner, co-buyer and Realtor, against a throwaway PostgreSQL.
 - `scripts/qa/home-discovery-routing-e2e.mjs`: where new, returning, unfinished and rental accounts land, with the flag on and off, on a production build.

@@ -27,6 +27,8 @@ const {
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 const MIGRATION = 'supabase/migrations/2026-12-10-garage-capacity-match.sql';
+// The scorer after it (No garage, No basement) is left out of this production path.
+const LATER_SCORER = 'supabase/migrations/2026-12-24-no-garage-no-basement-match.sql';
 const PREVIOUS = 'supabase/migrations/2026-11-16-home-facts-match-fulfillment.sql';
 const CHECK = readFileSync(new URL('../supabase/garage-capacity-match-check.sql', import.meta.url), 'utf8').replace(/;\s*$/, '');
 
@@ -121,7 +123,7 @@ dbTest('individual Match and co-buyer Compare agree for every capacity reading a
 });
 
 dbTest('the operator check, a re-run, and the rollback to the previous scorer', () => {
-  const fresh = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  const fresh = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => ![MIGRATION, LATER_SCORER].includes(step.file)) });
   try {
     const owner = fresh.createUser({ email: 'check.garage@example.com' });
     const search = fresh.admin(`select id from public.searches where user_id = '${owner}'`)[0].id;

@@ -146,6 +146,30 @@ await check('Realtor: Discovery is about their own separate search; nothing of t
   assert.equal(draft(realtor), null, 'no draft on the buyers’ search');
   await agent.context().close();
 });
+await check('returning buyer: None replaces the garage and basement they had, survives a reload, and shows in the Home Profile once confirmed', async () => {
+  const seg = (name, value) => page.locator(`.nd-segment:has(input[name=${name}][value="${value}"])`);
+  const before = confirmedDoc(owner);
+  await page.goto(`${base}/discovery?step=1`, { waitUntil: 'networkidle' });
+  assert.equal(await seg('garage-capacity', '2.5').locator('input').isChecked(), true);
+  await seg('garage-capacity', 'none').click();
+  await seg('basement', 'none').click();
+  await waitFor(() => /No Garage/.test(JSON.stringify(draft(owner))) && /No Basement/.test(JSON.stringify(draft(owner))), 'None in the draft');
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.deepEqual(await page.locator('input[name=garage-capacity]:checked, input[name=basement]:checked').evaluateAll((nodes) => nodes.map((node) => node.value)), ['none', 'none']);
+  assert.deepEqual(confirmedDoc(owner), before, 'nothing confirmed yet');
+  await go(page, /^Continue/, /step=2/);
+  await go(page, /^Continue/, /step=3/);
+  await box(page, 'No garage').check();
+  await go(page, /^Continue/, /part=bonuses/);
+  await go(page, /^Continue/, /part=review/);
+  await page.getByRole('button', { name: /Reveal my Home Profile/ }).click();
+  await page.waitForURL(/\/profile/, { timeout: 60000 });
+  await page.getByRole('button', { name: /^No garage, in Must Have/ }).waitFor();
+  await page.getByRole('button', { name: /^No basement, in Important/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^(Finished basement|Attached|Detached|Garage)/ }).count(), 0);
+  const { exterior, features, garageSpacesMin } = confirmedDoc(owner);
+  assert.deepEqual([exterior.tiers['No Garage'], exterior.tiers.Garage ?? 'dontcare', garageSpacesMin.value, features.tiers['No Basement'], features.tiers['Finished basement'] ?? 'dontcare'], ['must', 'dontcare', '', 'important', 'dontcare']);
+});
 await check('Discovery called no geocoding, routing or other server API', async () => { assert.deepEqual(routed, []); });
 await check('no page errors', async () => { assert.deepEqual(errors, []); });
 

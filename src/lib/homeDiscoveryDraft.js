@@ -181,12 +181,20 @@ const CANONICAL_LOOKUP = (() => {
   return lookup;
 })();
 
-// Fenced and unfenced yards cannot both be wanted (same rule as My Search).
+// Choices no home can meet together: a garage and no garage, a basement and no
+// basement, and a fenced and an unfenced yard (same yard rule as My Search).
+const NO_GARAGE_KEY = presetIdentityKey(homeDiscoveryPreset(BASICS_FEATURES.garage.none));
+const NO_BASEMENT_KEY = presetIdentityKey(homeDiscoveryPreset(BASICS_FEATURES.basement.none));
+const BASEMENT_KEYS = Object.values(BASICS_FEATURES.basement).map((id) => presetIdentityKey(homeDiscoveryPreset(id))).filter((key) => key !== NO_BASEMENT_KEY);
 const FENCED_KEYS = [HOME_PREFERENCE_CRITERIA.fencedYard, HOME_PREFERENCE_CRITERIA.privacyFence].map((c) => keyOf(c.categoryKey, c.label));
 const UNFENCED_KEY = keyOf(HOME_PREFERENCE_CRITERIA.unfencedYard.categoryKey, HOME_PREFERENCE_CRITERIA.unfencedYard.label);
 function conflictingKeys(key) {
   if (key === UNFENCED_KEY) return FENCED_KEYS;
   if (FENCED_KEYS.includes(key)) return [UNFENCED_KEY];
+  if (key === NO_GARAGE_KEY) return [GARAGE_KEY];
+  if (key === GARAGE_KEY) return [NO_GARAGE_KEY];
+  if (key === NO_BASEMENT_KEY) return BASEMENT_KEYS;
+  if (BASEMENT_KEYS.includes(key)) return [NO_BASEMENT_KEY];
   return [];
 }
 
@@ -459,9 +467,19 @@ function withItem(draft, item) {
   return { ...draft, collection: { ...draft.collection, [item.key]: item }, removed };
 }
 
+// The minimum garage capacity as it stands: this draft's answer, or the
+// confirmed one it started from.
+const garageCapacityNow = (draft) => draft.essentials.garageSpacesMin?.value ?? draft.basis.essentials.garageSpacesMin?.value ?? '';
+
+// The message is the buyer's: the screens show it as it is.
 function assertNoConflict(draft, key) {
   const clash = conflictingKeys(key).find((other) => draft.collection[other]);
-  if (clash) fail(DRAFT_ERRORS.CONFLICTING_CHOICE, `${key} cannot be chosen alongside ${clash}`);
+  if (!clash && !(key === NO_GARAGE_KEY && garageCapacityNow(draft))) return;
+  let message = 'A fenced yard and an unfenced yard can’t both be chosen. Remove one first.';
+  if (!clash) message = 'You’ve asked for a minimum garage capacity. Clear it before choosing No garage.';
+  else if ([key, clash].includes(NO_GARAGE_KEY)) message = 'A garage and no garage can’t both be chosen. Remove one first.';
+  else if ([key, clash].includes(NO_BASEMENT_KEY)) message = 'A basement and no basement can’t both be chosen. Remove one first.';
+  fail(DRAFT_ERRORS.CONFLICTING_CHOICE, message, { key, clash: clash || 'garageSpacesMin' });
 }
 
 function failRetired(retiredKey) {
@@ -722,7 +740,7 @@ export function discoveryGalleryView(rawDraft) {
       return { id, label: preset.label, image: preset.image, selected: presetSelected(draft, preset) };
     }),
   }));
-  const shownAsCards = new Set([...HOME_DISCOVERY_GALLERY.flatMap((group) => group.presets), ...Object.values(BASICS_FEATURES.basement), ...Object.values(BASICS_FEATURES.yard)].map((id) => customTwinOf(draft, homeDiscoveryPreset(id))?.key).filter(Boolean));
+  const shownAsCards = new Set([...HOME_DISCOVERY_GALLERY.flatMap((group) => group.presets), ...BASICS_FEATURE_IDS].map((id) => customTwinOf(draft, homeDiscoveryPreset(id))?.key).filter(Boolean));
   const others = Object.values(draft.collection).sort((a, b) => a.seq - b.seq)
     .filter((item) => !shownAsCards.has(item.key))
     .filter((item) => !(PRESETS_BY_KEY.get(item.key) || []).some((preset) => isGalleryPreset(preset.id) || isBasicsPreset(preset.id)))
@@ -745,6 +763,7 @@ const chosenKeys = (draft, options) => Object.keys(options).filter((key) => pres
 
 // What The Basics' garage, basement and yard controls show. Nothing chosen is
 // "Any": no preference, nothing stored, nothing scored.
+//   garageNone    the buyer wants a home without a garage
 //   garageType    'attached' | 'detached' | null (Either)
 //   garageAny     the buyer asked for a garage of either type earlier (one
 //                 Garage priority, qualifier Any): kept, and shown beside the
@@ -753,11 +772,39 @@ export function basicsFeaturesView(rawDraft) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const types = draft.collection[GARAGE_KEY] ? draft.collection[GARAGE_KEY].garageTypes || [] : null;
   return {
+    garageNone: presetIsChosen(draft, BASICS_FEATURES.garage.none),
     garageType: types?.length === 1 ? types[0] : null,
     garageAny: Boolean(types) && types.length !== 1,
     basement: chosenKeys(draft, BASICS_FEATURES.basement),
     yard: chosenKeys(draft, BASICS_FEATURES.yard),
   };
+}
+
+// The garage control: 'none' (a home without a garage), a minimum capacity, or
+// null for Any. None replaces a capacity and a garage type; choosing anything
+// else takes None back and returns the garage type None had just replaced, so
+// moving through the choices with the arrow keys loses nothing.
+export function setGarageChoice(rawDraft, choice) {
+  let draft = normalizeHomeDiscoveryDraft(rawDraft);
+  const none = BASICS_FEATURES.garage.none;
+  if (choice === 'none') {
+    if (presetIsChosen(draft, none) && !draft.collection[GARAGE_KEY] && !garageCapacityNow(draft)) return draft;
+    // One step after the garage it replaced: how leaving None finds it again.
+    const replacing = Boolean(draft.collection[GARAGE_KEY]);
+    draft = removeCollectionItem(draft, GARAGE_KEY);
+    const seq = draft.seq + (replacing ? 1 : 2);
+    if (garageCapacityNow(draft)) draft = setSearchEssential(draft, 'garageSpacesMin', { value: '' });
+    draft = selectPreset(draft, none);
+    const item = draft.collection[NO_GARAGE_KEY];
+    if (!item) return draft; // the buyer's own "No garage", kept as written
+    return withItem({ ...draft, seq: Math.max(seq, draft.seq) }, { ...item, seq });
+  }
+  const replaced = draft.removed[GARAGE_KEY];
+  const replacedByNone = replaced && draft.collection[NO_GARAGE_KEY]?.seq === replaced.seq + 1;
+  draft = deselectPreset(draft, none);
+  if (replacedByNone) draft = restoreRemoved(draft, GARAGE_KEY);
+  const value = choice === null ? '' : choice;
+  return value === garageCapacityNow(draft) ? draft : setSearchEssential(draft, 'garageSpacesMin', { value });
 }
 
 // The buyer's garage type: Attached or Detached, on the one Garage priority
@@ -774,18 +821,21 @@ export function setGarageType(rawDraft, type) {
     return item.garageTypes?.length === 1 ? removeCollectionItem(draft, GARAGE_KEY) : draft;
   }
   if (!GARAGE_TYPES.includes(type)) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown garage type ${type}`);
-  const next = selectPreset(draft, BASICS_FEATURES.garageTypes[type]);
+  const next = selectPreset(deselectPreset(draft, BASICS_FEATURES.garage.none), BASICS_FEATURES.garageTypes[type]);
   return withItem(next, { ...next.collection[GARAGE_KEY], garageTypes: [type], presetIds: [BASICS_FEATURES.garageTypes[type]] });
 }
 
 // Basement: Full, Finished and Walkout are separate priorities, so choosing
-// several means wanting each of them. null is Any: all of them are taken back.
+// several means wanting each of them. None (a home without a basement) replaces
+// them, and any of them replaces None. null is Any: everything is taken back.
 export function toggleBasement(rawDraft, key) {
   const draft = normalizeHomeDiscoveryDraft(rawDraft);
   const options = BASICS_FEATURES.basement;
   if (key === null) return Object.values(options).reduce(deselectPreset, draft);
   if (!options[key]) fail(DRAFT_ERRORS.INVALID_VALUE, `Unknown basement choice ${key}`);
-  return presetIsChosen(draft, options[key]) ? deselectPreset(draft, options[key]) : selectPreset(draft, options[key]);
+  if (presetIsChosen(draft, options[key])) return deselectPreset(draft, options[key]);
+  const opposite = key === 'none' ? [options.full, options.finished, options.walkout] : [options.none];
+  return selectPreset(opposite.reduce(deselectPreset, draft), options[key]);
 }
 
 // Yard: a fence and a privacy fence may both be wanted; Unfenced replaces
@@ -843,9 +893,11 @@ function assertEssential(field) {
 // use setEssentialTier, and an older draft's mark keeps its meaning.
 export function setSearchEssential(rawDraft, field, { value, firm } = {}) {
   assertEssential(field);
-  const draft = normalizeHomeDiscoveryDraft(rawDraft);
+  let draft = normalizeHomeDiscoveryDraft(rawDraft);
   const entry = { ...(draft.essentials[field] || {}) };
   if (value !== undefined) entry.value = essentialValue(field, value);
+  // Asking for garage spaces replaces an earlier wish for no garage, undoably.
+  if (field === 'garageSpacesMin' && value !== undefined && entry.value) draft = deselectPreset(draft, BASICS_FEATURES.garage.none);
   if (firm !== undefined) {
     if (typeof firm !== 'boolean') fail(DRAFT_ERRORS.INVALID_VALUE, 'firm is true or false');
     if (firm) { entry.firm = true; delete entry.relaxed; delete entry.tier; } else delete entry.firm;

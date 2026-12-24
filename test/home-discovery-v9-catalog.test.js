@@ -40,13 +40,13 @@ const GALLERY = {
   'Location & Neighborhood': ['Cul-de-sac', 'Walkable neighborhood', 'Low-traffic street', 'No HOA', 'Public transportation access', 'Nearby Parks & Trails'],
 };
 // Garage, basement and yard are asked in Step 1 instead.
-const BASICS = ['Attached garage', 'Detached garage', 'Full basement', 'Finished basement', 'Walkout basement', 'Unfenced yard', 'Fenced yard', 'Privacy fence'];
+const BASICS = ['No garage', 'Attached garage', 'Detached garage', 'No basement', 'Full basement', 'Finished basement', 'Walkout basement', 'Unfenced yard', 'Fenced yard', 'Privacy fence'];
 // Every preset the catalog knows: the gallery, plus the earlier presets kept
 // so what a buyer already chose keeps its name and meaning.
 const APPROVED = {
   kitchen: ['Countertop seating', 'Island/Peninsula', 'Walk-in pantry', 'Windows overlooking the yard', 'Eat-in kitchen', 'Dedicated dining room'],
   lifestyle: ['Guest bedroom', 'Home office', 'Playroom', 'Mudroom', 'Private primary bathroom', 'Walk-in closet', 'Laundry room'],
-  additional: ['Full basement', 'Finished basement', 'Walkout basement', 'Attached garage', 'Detached garage', 'Workshop'],
+  additional: ['No garage', 'No basement', 'Full basement', 'Finished basement', 'Walkout basement', 'Attached garage', 'Detached garage', 'Workshop'],
   functionality: ['Single-floor living', 'Main-floor bedroom', 'Accessibility features'],
   outdoor: ['A spacious open lawn', 'Fenced yard', 'A waterfront setting', 'Space for gardening', 'Patio/Deck', 'Swimming pool', 'Front porch', 'Privacy fence', 'Unfenced yard'],
   architectural: ['Architectural character', 'Original architectural details', 'High ceilings', 'Large windows', 'Hardwood floors', 'Fireplace', 'Exposed brick or beams'],
@@ -65,7 +65,7 @@ test('catalog: exactly the 24 standard features, and every earlier preset kept',
   for (const [section, labels] of Object.entries(APPROVED)) {
     assert.deepEqual(HOME_DISCOVERY_PRESETS.filter((entry) => entry.id.startsWith(`${section}.`)).map((entry) => entry.label).sort(), [...labels].sort(), section);
   }
-  assert.equal(HOME_DISCOVERY_PRESETS.length, 45);
+  assert.equal(HOME_DISCOVERY_PRESETS.length, 47);
 });
 
 test('catalog: three steps, then the Home Profile', () => {
@@ -125,7 +125,7 @@ test('uniqueness: ids, labels and scoring identities', () => {
       assert.deepEqual(entry.relationships.filter((r) => r.type === 'alternative').map((r) => r.target), others);
     }
   }
-  assert.equal(byKey.size, 44);
+  assert.equal(byKey.size, 46);
   // No two identities collapse to the same normalized key either.
   const normalized = [...byKey.keys()].map(normalizeFeatureKey);
   assert.equal(new Set(normalized).size, normalized.length);
@@ -179,7 +179,7 @@ test('identity: every preset is a scoring identity the SQL co-buyer scorer reads
   }
   // The priority fold is the first `v_alias := case v_key … end;` block (the
   // later one only reads a home's answer under its legacy key).
-  const scorer = read('supabase/migrations/2026-11-16-home-facts-match-fulfillment.sql');
+  const scorer = read('supabase/migrations/2026-12-24-no-garage-no-basement-match.sql');
   const foldBlock = scorer.match(/v_alias := case v_key([\s\S]*?)end;/)[1];
   assert.match(foldBlock, /'features:Home Office' then 'features:Home office'/);
   for (const entry of HOME_DISCOVERY_PRESETS) assert.ok(!foldBlock.includes(`'${keyOf(entry)}' then '`), `${keyOf(entry)} is folded in SQL`);
@@ -209,7 +209,7 @@ test('identity status: derived from the real catalogs, not asserted by hand', ()
     assert.equal(entry.identityStatus, derived, key);
   }
   assert.deepEqual(presetsNeedingNewIdentity().map((entry) => entry.label), [
-    'Windows overlooking the yard', 'Playroom', 'Walk-in closet', 'Laundry room', 'Full basement', 'Single-floor living',
+    'Windows overlooking the yard', 'Playroom', 'Walk-in closet', 'Laundry room', 'No garage', 'No basement', 'Full basement', 'Single-floor living',
     'Accessibility features', 'A spacious open lawn', 'A waterfront setting', 'Architectural character', 'Original architectural details',
     'Hardwood floors', 'Exposed brick or beams', 'Public transportation access', 'Privacy',
   ]);
@@ -225,7 +225,7 @@ test('evidence: Home Fact and listing-text claims match what the app can actuall
     assert.equal(entry.evidence.listingText, criterionConcept(entry.identity.categoryKey, entry.identity.label)?.concept || null, `${key} listingText`);
   }
   assert.deepEqual(HOME_DISCOVERY_PRESETS.filter((entry) => entry.evidence.homeFact).map((entry) => entry.label),
-    ['Finished basement', 'Walkout basement', 'Attached garage', 'Detached garage', 'No HOA']);
+    ['No garage', 'No basement', 'Finished basement', 'Walkout basement', 'Attached garage', 'Detached garage', 'No HOA']);
 });
 
 /* --------------------------------- images ---------------------------------- */

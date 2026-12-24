@@ -119,7 +119,7 @@ await check('Step 1: plus and minus: bedrooms by one, baths by a half; minus at 
 const pressed = (name) => page.locator(`input[name=${name}]:checked`).evaluateAll((nodes) => nodes.map((node) => node.value));
 const seg = (name, value) => page.locator(`.nd-segment:has(input[name=${name}][value="${value}"])`);
 await check('Step 1: garage capacity reveals the type; a type can be asked for on its own; keyboard works', async () => {
-  assert.deepEqual(await page.locator('.nd-segment:has(input[name=garage-capacity])').allInnerTexts(), ['Any', '1', '1.5', '2', '2.5', '3+']);
+  assert.deepEqual(await page.locator('.nd-segment:has(input[name=garage-capacity])').allInnerTexts(), ['Any', 'None', '1', '1.5', '2', '2.5', '3+']);
   assert.equal(await page.locator('input[name=garage-type]').count(), 0);
   // The type alone, with no capacity.
   await page.getByRole('button', { name: 'Prefer attached or detached?' }).click();
@@ -130,6 +130,22 @@ await check('Step 1: garage capacity reveals the type; a type can be asked for o
   await seg('garage-capacity', '1.5').click();
   assert.deepEqual(await page.locator('.nd-segment:has(input[name=garage-type])').allInnerTexts(), ['Either', 'Attached', 'Detached']);
   assert.deepEqual([await pressed('garage-capacity'), await pressed('garage-type')], [['1.5'], ['any']]);
+  await saved(page);
+});
+await check('Step 1: None stands alone for garage and basement; leaving it by keyboard loses no garage type', async () => {
+  await seg('garage-type', 'detached').click();
+  await seg('garage-capacity', 'none').click();
+  assert.deepEqual([await pressed('garage-capacity'), await page.locator('input[name=garage-type]').count()], [['none'], 0]);
+  assert.equal(await page.getByRole('button', { name: 'Prefer attached or detached?' }).count(), 0);
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual([await pressed('garage-capacity'), await pressed('garage-type')], [['1'], ['detached']]);
+  await seg('garage-type', 'any').click();
+  await seg('garage-capacity', '1.5').click();
+  for (const value of ['full', 'walkout', 'none']) await seg('basement', value).click();
+  assert.deepEqual(await pressed('basement'), ['none']);
+  await seg('basement', 'finished').click();
+  assert.deepEqual(await pressed('basement'), ['finished']);
+  await seg('basement', 'any').click();
   await saved(page);
 });
 await check('Step 1: basement choices combine and Any clears them; Unfenced excludes the fences', async () => {

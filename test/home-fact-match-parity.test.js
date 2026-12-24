@@ -15,8 +15,8 @@ import { answerableCriteriaKeys, criterionAnswerPatch, criterionResolution } fro
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const MIGRATION = read('supabase/migrations/2026-11-02-home-facts-match-parity.sql');
 const PREVIOUS = read('supabase/migrations/2026-10-18-lot-size-units-match-parity.sql');
-// The newest scorer body (PR #187) answers every JS fact-backed key.
-const NEWEST = read('supabase/migrations/2026-11-16-home-facts-match-fulfillment.sql');
+// The newest scorer body answers every JS fact-backed key.
+const NEWEST = read('supabase/migrations/2026-12-24-no-garage-no-basement-match.sql');
 
 const CONDITIONS = [undefined, 'none', 'unfinished', 'partially_finished', 'finished'];
 const STYLES = [undefined, 'none', 'traditional', 'gardenview', 'walkout'];

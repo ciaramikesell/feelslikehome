@@ -8,7 +8,7 @@ import {
   REALTOR_CHOICES, WELCOME_SEARCH_CHOICES, YARD_CHOICES, essentialField, formatEssentialValue, garageCapacityChoice, isLotUnit, lotSizeEquivalent, lotUnitFor, parseEssentialInput, stepEssential,
 } from '@/lib/homeDiscoveryFlow';
 import {
-  basicsFeaturesView, discoveryLocationView, removeCollectionItem, searchEssentialsView, setDiscoveryAnswers, setEssentialTier, setGarageType,
+  basicsFeaturesView, discoveryLocationView, removeCollectionItem, searchEssentialsView, setDiscoveryAnswers, setEssentialTier, setGarageChoice, setGarageType,
   setImportantDestinations, setSearchEssential, toggleBasement, toggleYard,
 } from '@/lib/homeDiscoveryDraft';
 
@@ -19,7 +19,7 @@ const DECIMAL_KINDS = ['baths', 'garage', 'lot'];
 // valid number is saved to the draft as it is typed, a refused one is never
 // saved and is explained when the field is left. Changing a lot size's unit
 // changes only how it is shown, never the stored size.
-function EssentialField({ spec, viewEntry, draftEntry, apply, withLevel, lotUnit: chosenUnit }) {
+function EssentialField({ spec, viewEntry, draftEntry, apply, withLevel, lotUnit: chosenUnit, note = null }) {
   const isLot = spec.kind === 'lot';
   const [lotUnit, setLotUnit] = useState(() => lotUnitFor(viewEntry?.value, chosenUnit));
   const [text, setText] = useState(() => formatEssentialValue(spec.field, viewEntry?.value, { lotUnit }));
@@ -79,7 +79,7 @@ function EssentialField({ spec, viewEntry, draftEntry, apply, withLevel, lotUnit
       onChange={(next) => change(next)}
       onBlur={blur}
       error={error}
-      hint={isLot && !parsed.error ? lotSizeEquivalent(parsed.value, lotUnit) : null}
+      hint={isLot && !parsed.error ? lotSizeEquivalent(parsed.value, lotUnit) : parsed.value ? note : null}
       unitControl={isLot && (
         <select className="nd-unit-select" aria-label="Lot size unit" value={lotUnit} onChange={(event) => changeUnit(event.target.value)}>
           {LOT_UNITS.map((unit) => <option key={unit.key} value={unit.key}>{unit.label}</option>)}
@@ -118,6 +118,7 @@ export function SearchEssentialsFields({ draft, confirmed, apply, withLevels = f
           draftEntry={draft.essentials[spec.field]}
           apply={apply}
           withLevel={withLevels}
+          note={spec.kind === 'garage' && draft.removed['exterior:No Garage'] ? 'This replaces “No garage”.' : null}
           lotUnit={isLotUnit(draft.answers.lotSizeUnit) ? draft.answers.lotSizeUnit : null}
         />
       ))}
@@ -129,7 +130,8 @@ const PANEL_FIELDS = ['budget', 'bedsMin', 'bathsMin', 'sqftTarget', 'lotSizeTar
 const keyOrAny = (key) => (key === 'any' ? null : key);
 
 // Garage, basement and yard, across the panel. Any and Either are "no
-// preference": nothing is stored and nothing is scored. Choosing something adds
+// preference": nothing is stored and nothing is scored. None is a preference
+// for a home without one, so it stands alone. Choosing something adds
 // the same ordinary priority the gallery used to, unclassified until Step 3.
 function BasicsFeatures({ draft, confirmed, apply }) {
   const view = useMemo(() => basicsFeaturesView(draft), [draft]);
@@ -138,18 +140,26 @@ function BasicsFeatures({ draft, confirmed, apply }) {
   // The type can matter on its own, with no capacity in mind.
   const [typeAsked, setTypeAsked] = useState(false);
   const typeRef = useRef(null);
-  const showType = Boolean(capacity || view.garageType || view.garageAny || typeAsked);
+  // None and a garage together only when saved that way in two places.
+  const none = view.garageNone && !capacity && !view.garageType && !view.garageAny;
+  const showType = !none && Boolean(capacity || view.garageType || view.garageAny || typeAsked);
   const askType = () => {
     setTypeAsked(true);
     requestAnimationFrame(() => typeRef.current?.querySelector('input:checked')?.focus());
   };
   const setCapacity = (key) => {
-    const value = keyOrAny(key) || '';
-    if (value !== capacity) apply((current) => setSearchEssential(current, 'garageSpacesMin', { value }));
+    if (key === 'none') setTypeAsked(false);
+    apply((current) => setGarageChoice(current, keyOrAny(key)));
   };
   return (
     <div className="nd-basics-features">
-      <SegmentedControl legend="Garage" detail="minimum cars" name="garage-capacity" options={GARAGE_CAPACITY_CHOICES} value={capacityKey} onChange={setCapacity}>
+      <SegmentedControl legend="Garage" detail="minimum cars" name="garage-capacity" options={GARAGE_CAPACITY_CHOICES} value={none ? 'none' : capacityKey} onChange={setCapacity} wrap={4}>
+        {view.garageNone && !none && (
+          <p className="nd-field-hint">
+            You also asked for no garage.{' '}
+            <button type="button" className="nd-edit" onClick={() => apply((current) => removeCollectionItem(current, 'exterior:No Garage'))}>Remove<span className="nd-sr-only"> no garage</span></button>
+          </p>
+        )}
         {exact && <p className="nd-field-hint">{`You asked for at least ${exact} cars. That’s kept unless you choose something else.`}</p>}
         {showType ? (
           <div ref={typeRef} className="nd-garage-type">
@@ -161,10 +171,10 @@ function BasicsFeatures({ draft, confirmed, apply }) {
               </p>
             )}
           </div>
-        ) : <button type="button" className="nd-edit nd-garage-ask" onClick={askType}>Prefer attached or detached?</button>}
+        ) : !none && <button type="button" className="nd-edit nd-garage-ask" onClick={askType}>Prefer attached or detached?</button>}
       </SegmentedControl>
-      <SegmentedControl legend="Basement" detail="choose any you’d want" name="basement" options={BASEMENT_CHOICES} value={view.basement} onChange={(key) => apply((current) => toggleBasement(current, keyOrAny(key)))} multiple />
-      <SegmentedControl legend="Yard" name="yard" options={YARD_CHOICES} value={view.yard} onChange={(key) => apply((current) => toggleYard(current, keyOrAny(key)))} multiple wrap />
+      <SegmentedControl legend="Basement" detail="choose any you’d want" name="basement" options={BASEMENT_CHOICES} value={view.basement} onChange={(key) => apply((current) => toggleBasement(current, keyOrAny(key)))} multiple wrap={2} />
+      <SegmentedControl legend="Yard" name="yard" options={YARD_CHOICES} value={view.yard} onChange={(key) => apply((current) => toggleYard(current, keyOrAny(key)))} multiple wrap={2} />
     </div>
   );
 }

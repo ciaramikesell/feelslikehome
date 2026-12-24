@@ -29,7 +29,7 @@ const CARD_SIZES = '(min-width: 1120px) 175px, (min-width: 600px) 30vw, 45vw';
 // A buyer-facing reason for a refused choice.
 export function draftErrorMessage(error) {
   switch (error?.code) {
-    case DRAFT_ERRORS.CONFLICTING_CHOICE: return 'A fenced yard and an unfenced yard can’t both be chosen. Remove one first.';
+    case DRAFT_ERRORS.CONFLICTING_CHOICE: return error.message;
     case DRAFT_ERRORS.GATED: return 'That feature isn’t available to choose yet.';
     case DRAFT_ERRORS.RETIRED_IDENTITY: return error.message;
     case DRAFT_ERRORS.INVALID_VALUE: return 'Type the feature you’d like, in a few words.';

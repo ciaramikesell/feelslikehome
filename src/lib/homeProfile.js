@@ -56,11 +56,13 @@ export const PROFILE_THEMES = Object.freeze([
   Object.freeze({ key: 'space', name: 'The flexible home', phrase: 'spread out' }),
 ]);
 
-// Location & Neighborhood features: ranked like the rest, but never read for
-// the name, which says nothing about where a home is.
+// Ranked like the rest, but never read for the name: Location & Neighborhood
+// features (it says nothing about where a home is), and not wanting a garage or
+// a basement (it says nothing about what a home has).
 export const PROFILE_UNTHEMED = Object.freeze([
   'location:Cul-de-Sac', 'location:Walkable Neighborhood', 'location:Low-Traffic Street', 'location:No HOA',
   'location:Public Transportation Access', 'location:Parks nearby', 'location:Privacy',
+  'exterior:No Garage', 'features:No Basement',
 ]);
 
 // Catalog identity → theme. Every other preset identity is listed exactly once

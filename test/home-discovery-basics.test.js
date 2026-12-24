@@ -33,9 +33,9 @@ const outcome = (match, key) => { const item = line(match, key); return item.eva
 
 /* ------------------------------------ garage ------------------------------------ */
 
-test('garage capacity: the six offered amounts, fractions included; Any writes nothing', () => {
-  assert.deepEqual(GARAGE_CAPACITY_CHOICES.map((choice) => choice.label), ['Any', '1', '1.5', '2', '2.5', '3+']);
-  for (const { key } of GARAGE_CAPACITY_CHOICES.filter((choice) => choice.key !== 'any')) {
+test('garage capacity: the offered amounts, fractions included; Any writes nothing', () => {
+  assert.deepEqual(GARAGE_CAPACITY_CHOICES.map((choice) => choice.label), ['Any', 'None', '1', '1.5', '2', '2.5', '3+']);
+  for (const { key } of GARAGE_CAPACITY_CHOICES.filter((choice) => !['any', 'none'].includes(choice.key))) {
     const { priorities } = plan(roundTrip(setSearchEssential(start(), 'garageSpacesMin', { value: key })));
     assert.deepEqual(priorities.garageSpacesMin, { value: key, tier: 'important' }, key);
     assert.deepEqual(garageCapacityChoice(key), { key, exact: null });
@@ -123,11 +123,9 @@ test('no preference, Yes, No and Unknown stay four different things; absence is 
   }
 });
 
-test('None (no garage, no basement) is not offered: neither scorer has a preference that means it', () => {
-  for (const choices of [GARAGE_CAPACITY_CHOICES, BASEMENT_CHOICES]) assert.ok(!choices.some((choice) => /none|no /i.test(choice.label)));
-  assert.deepEqual(BASEMENT_CHOICES.map((choice) => choice.label), ['Any', 'Full', 'Finished', 'Walkout']);
+test('the choices, in order; a zero capacity is still not a requirement (None is its own preference)', () => {
+  assert.deepEqual(BASEMENT_CHOICES.map((choice) => choice.label), ['Any', 'None', 'Full', 'Finished', 'Walkout']);
   assert.deepEqual(YARD_CHOICES.map((choice) => choice.label), ['Any', 'Unfenced', 'Fenced', 'Privacy fence']);
-  // Why: a zero minimum is not a requirement, so it could only look like a choice.
   assert.throws(() => setSearchEssential(start(), 'garageSpacesMin', { value: '0' }), /positive/);
   assert.equal(computeMatch({ price: 1, garageType: 'none', garageSpaces: '0' }, normalizePriorities({ ...buyer(), garageSpacesMin: { value: '0', tier: 'must' } })), null);
 });
@@ -146,7 +144,7 @@ function earlier() {
 test('existing profile: every moved preference shows once at its confirmed level; confirming changes nothing', () => {
   const confirmed = earlier();
   const draft = start(confirmed);
-  assert.deepEqual(basicsFeaturesView(draft), { garageType: 'detached', garageAny: false, basement: ['finished', 'walkout'], yard: ['fenced', 'privacy'] });
+  assert.deepEqual(basicsFeaturesView(draft), { garageNone: false, garageType: 'detached', garageAny: false, basement: ['finished', 'walkout'], yard: ['fenced', 'privacy'] });
   assert.deepEqual(plan(draft, confirmed).changes, []);
   assert.deepEqual(plan(draft, confirmed).priorities, confirmed, 'home type, layout and condition included');
   const names = listed(draft, confirmed);
@@ -171,7 +169,7 @@ test('unfinished draft from the 30-card gallery: moved features keep their selec
   const old = apply(start(), (d) => selectPreset(d, 'additional.attached-garage'), (d) => selectPreset(d, 'additional.detached-garage'), (d) => selectPreset(d, 'additional.full-basement'),
     (d) => selectPreset(d, 'outdoor.fenced-yard'), (d) => selectPreset(d, 'location.privacy'), (d) => moveCollectionItem(d, 'features:Full Basement', 'must'), (d) => moveCollectionItem(d, 'location:Privacy', 'nice'));
   const draft = roundTrip(old);
-  assert.deepEqual(basicsFeaturesView(draft), { garageType: null, garageAny: true, basement: ['full'], yard: ['fenced'] });
+  assert.deepEqual(basicsFeaturesView(draft), { garageNone: false, garageType: null, garageAny: true, basement: ['full'], yard: ['fenced'] });
   const { priorities } = plan(draft);
   assert.deepEqual([priorities.features.tiers, priorities.exterior.tiers, priorities.exterior.garagePreference, priorities.location.tiers],
     [{ 'Full Basement': 'must' }, { Garage: 'important', 'Fenced yard': 'important' }, 'any', { Privacy: 'nice' }]);

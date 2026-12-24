@@ -225,7 +225,7 @@ test('collection: garage alternatives stay one criterion; gated presets are not 
   assert.equal(saved(null, draft).exterior.garagePreference, 'attached');
   const catalog = profileCatalogView(draft).flatMap((section) => section.presets);
   assert.equal(catalog.find((preset) => preset.id === 'lifestyle.mudroom'), undefined);
-  assert.equal(catalog.length, 32, 'the same 24 standard features as Discovery, and its garage, basement and yard choices');
+  assert.equal(catalog.length, 34, 'the same 24 standard features as Discovery, and its garage, basement and yard choices');
   assert.throws(() => addProfilePreset(draft, 'lifestyle.mudroom'), /./);
   assert.equal(catalog.find((preset) => preset.id === 'additional.attached-garage').selected, true);
   assert.equal(catalog.find((preset) => preset.id === 'additional.detached-garage').selected, false);
@@ -233,7 +233,7 @@ test('collection: garage alternatives stay one criterion; gated presets are not 
 
 test('collection: 30+ features and long names survive a round trip', () => {
   let draft = startProfileEdit(null);
-  for (const preset of HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'available' && entry.id !== 'outdoor.unfenced-yard')) draft = addProfilePreset(draft, preset.id);
+  for (const preset of HOME_DISCOVERY_PRESETS.filter((entry) => entry.availability.status === 'available' && !['outdoor.unfenced-yard', 'additional.no-garage', 'additional.no-basement'].includes(entry.id))) draft = addProfilePreset(draft, preset.id);
   for (let i = 0; i < 6; i += 1) draft = addProfileCustomFeature(draft, `A very long feature description number ${i} that keeps going for a while`);
   const doc = saved(null, draft);
   const view = homeProfileView(doc, null);
@@ -470,13 +470,16 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   // none of them touches the Home Profile's table.
   const migrations = readdirSync(new URL('supabase/migrations/', ROOT)).filter((name) => name > '2026-12-10-garage-capacity-match.sql');
   assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql', '2026-12-12-home-tour-reflections-guard-conflict-errcode.sql',
-    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql']);
+    '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql', '2026-12-24-no-garage-no-basement-match.sql']);
   // The drafts conflict fix (both forms) restates confirm_home_discovery_draft,
   // whose body writes the participant's own row exactly as before; neither
   // changes a table, policy, trigger or grant
   // (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
   const CONFLICT_FIXES = ['2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql'];
-  for (const name of migrations.filter((n) => !CONFLICT_FIXES.includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
+  // The No garage / No basement scorer only reads it, as every scorer before it did.
+  const SCORER = '2026-12-24-no-garage-no-basement-match.sql';
+  assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\b(insert into|update|delete from)\s+public\./i.test(read(`supabase/migrations/${SCORER}`)), 'the scorer writes nothing');
+  for (const name of migrations.filter((n) => n !== SCORER && !CONFLICT_FIXES.includes(n))) assert.ok(!/search_member_priorities/.test(read(`supabase/migrations/${name}`)), `${name} leaves the Home Profile table alone`);
   for (const name of CONFLICT_FIXES) assert.ok(!/\b(alter|create|drop)\s+(table|policy|trigger)\b|\bgrant\s+\w+\s+on\b|\brevoke\b/i.test(read(`supabase/migrations/${name}`)), `${name} changes no table, policy, trigger or grant`);
 });
 

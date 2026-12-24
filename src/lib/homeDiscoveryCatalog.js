@@ -211,6 +211,19 @@ export const HOME_DISCOVERY_PRESETS = Object.freeze([
   }),
 
   // Additional features
+  // "None" in The Basics: wanting a home without one. Not the same as having no
+  // preference, which is stored as nothing at all.
+  preset('additional', 'no-garage', 'No garage', identity('exterior', 'No Garage'), {
+    status: NEW, homeFact: 'noGarage', image: needed('Ban'),
+    relationships: [rel('distinct_from', 'exterior:Garage', 'Never chosen together with a garage or a minimum capacity. Met only by a confirmed absence; a missing garage fact stays Unknown.')],
+  }),
+  preset('additional', 'no-basement', 'No basement', identity('features', 'No Basement'), {
+    status: NEW, homeFact: 'noBasement', image: needed('Ban'),
+    relationships: [
+      rel('distinct_from', 'features:Basement', 'Retired purchase identity (Match ignores it); not reused.'),
+      rel('distinct_from', 'features:Full Basement', 'Never chosen together with Full, Finished or Walkout. Met only by a confirmed absence; a missing basement fact stays Unknown.'),
+    ],
+  }),
   preset('additional', 'full-basement', 'Full basement', identity('features', 'Full Basement'), {
     status: NEW, image: needed('Layers'),
     needs: ['A Home Facts basement extent (full / partial / none) before a fact can answer it.'],
@@ -431,12 +444,13 @@ export const HOME_DISCOVERY_GALLERY = Object.freeze([
 
 // The garage, basement and yard preferences The Basics asks for, as the same
 // ordinary priorities they always were (docs/home-discovery-v9/
-// three-step-onboarding.md). There is no "None" for a garage or a basement:
-// neither Match scorer has a criterion that means "wants no garage" or "wants
-// no basement", so offering one would store a preference that scores wrongly.
+// three-step-onboarding.md). None is a preference of its own ("wants no garage",
+// "wants no basement"), answered by the same Home Facts in both Match scorers
+// (docs/no-garage-no-basement-match.md); no preference is stored as nothing.
 export const BASICS_FEATURES = Object.freeze({
+  garage: Object.freeze({ none: 'additional.no-garage' }),
   garageTypes: Object.freeze({ attached: 'additional.attached-garage', detached: 'additional.detached-garage' }),
-  basement: Object.freeze({ full: 'additional.full-basement', finished: 'additional.finished-basement', walkout: 'additional.walkout-basement' }),
+  basement: Object.freeze({ none: 'additional.no-basement', full: 'additional.full-basement', finished: 'additional.finished-basement', walkout: 'additional.walkout-basement' }),
   yard: Object.freeze({ unfenced: 'outdoor.unfenced-yard', fenced: 'outdoor.fenced-yard', privacy: 'outdoor.privacy-fence' }),
 });
 export const BASICS_FEATURE_IDS = Object.freeze(Object.values(BASICS_FEATURES).flatMap((entries) => Object.values(entries)));

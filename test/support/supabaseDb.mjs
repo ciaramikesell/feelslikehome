@@ -60,6 +60,7 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   // fails (after committing) under clients that do not hold one transaction.
   // The single-statement 2026-12-14 form reaches the same definitions.
   { file: 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql' },
+  { file: 'supabase/migrations/2026-12-24-no-garage-no-basement-match.sql' },
 ];
 
 const SUPABASE_SHIM = `

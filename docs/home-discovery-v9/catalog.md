@@ -1,6 +1,6 @@
 # Home Discovery V9.0 — canonical catalog
 
-The 45 presets the catalog knows and the scoring identity each one maps to: the 24 standard features of Step 2's gallery, the 8 garage, basement and yard choices of Step 1, and 13 from earlier revisions, kept so existing choices and typed text keep their name and meaning. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` pins it.
+The 47 presets the catalog knows and the scoring identity each one maps to: the 24 standard features of Step 2's gallery, the 10 garage, basement and yard choices of Step 1, and 13 from earlier revisions, kept so existing choices and typed text keep their name and meaning. The source of truth is `src/lib/homeDiscoveryCatalog.js`, and `test/home-discovery-v9-catalog.test.js` pins it.
 
 This PR is a catalog and a dormant flag only:
 
@@ -41,6 +41,8 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 | Functionality | Single-floor living | `features:Single-Floor Living` | new | Buyer | photo `single-floor-living` | overlaps Main-floor bedroom; never written to Home Layout |
 | Functionality | Main-floor bedroom | `features:First-Floor Bedroom` | catalog | Buyer · Listing text | photo `first-floor-bedroom` | not `features:First-Floor Primary` |
 | Functionality | Accessibility features | `features:ADA Accessibility` | new | Buyer | photo `accessibility-features` | — |
+| The Basics | No garage | `exterior:No Garage` | new | Buyer · Home Fact | none (not a card) | never with a garage or a capacity |
+| The Basics | No basement | `features:No Basement` | new | Buyer · Home Fact | none (not a card) | never with Full, Finished or Walkout; not retired `features:Basement` |
 | The Basics | Full basement | `features:Full Basement` | new | Buyer | none (not a card) | not retired `features:Basement`; overlaps Finished / Walkout |
 | The Basics | Finished basement | `features:Finished basement` | catalog | Buyer · Home Fact · Listing text | photo `finished-basement` | overlaps Walkout basement |
 | The Basics | Walkout basement | `features:Walkout basement` | catalog | Buyer · Home Fact · Listing text | photo `walkout-basement` | overlaps Finished basement |
@@ -86,15 +88,15 @@ Nothing else answers a preset. It stays Unknown until someone answers it.
 
 **Totals:**
 
-- Status: 25 catalog, 3 active_unoffered, 2 existing_custom, 15 new.
-- Evidence: 5 presets can be answered by a Home Fact today (Finished basement, Walkout basement, Attached garage, Detached garage, No HOA). 14 can get a listing-text suggestion. Every preset can be answered by the buyer.
-- Images: 34 have photographs, including all 24 cards. 11 have none and are not cards.
+- Status: 25 catalog, 3 active_unoffered, 2 existing_custom, 17 new.
+- Evidence: 7 presets can be answered by a Home Fact today (No garage, No basement, Finished basement, Walkout basement, Attached garage, Detached garage, No HOA). 14 can get a listing-text suggestion. Every preset can be answered by the buyer.
+- Images: 34 have photographs, including all 24 cards. 13 have none and are not cards.
 
 ## 3. Follow-up work this catalog documents (none is built here)
 
-### 3.1 New canonical identities (15)
+### 3.1 New canonical identities (17)
 
-`features:Windows Overlooking the Yard`, `features:Playroom`, `features:Walk-in Closets`, `features:Laundry Room`, `features:Full Basement`, `features:Single-Floor Living`, `features:ADA Accessibility`, `exterior:Open Lawn`, `location:Waterfront`, `features:Architectural Character`, `features:Original Architectural Details`, `features:Hardwood Flooring`, `features:Exposed Brick or Beams`, `location:Public Transportation Access`, `location:Privacy`.
+`features:Windows Overlooking the Yard`, `features:Playroom`, `features:Walk-in Closets`, `features:Laundry Room`, `exterior:No Garage`, `features:No Basement`, `features:Full Basement`, `features:Single-Floor Living`, `features:ADA Accessibility`, `exterior:Open Lawn`, `location:Waterfront`, `features:Architectural Character`, `features:Original Architectural Details`, `features:Hardwood Flooring`, `features:Exposed Brick or Beams`, `location:Public Transportation Access`, `location:Privacy`.
 
 - Each is a plain Yes / No priority, so both scorers already count it once selected. No Match change is needed to score them.
 - Adding them to the offered catalog (`getItemlistCategories`) and to My Search's choices is a later, flag-gated change.

@@ -91,8 +91,10 @@ Ordinary buyer preferences: selected, ranked and stored like every other feature
 
 ### Asked in The Basics
 
+- No garage
 - Attached garage
 - Detached garage
+- No basement
 - Full basement
 - Finished basement
 - Walkout basement
