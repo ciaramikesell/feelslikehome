@@ -40,7 +40,9 @@ test('confirming: a newer draft is its own outcome, not a connection problem', a
 
 let db;
 before(() => { if (DB_TESTS_ENABLED) db = createTestDatabase(); });
-after(() => db?.drop());
+let checked;
+const checkDb = () => { checked ??= createTestDatabase(); return checked; }; // only today's drafts, and what a test adds
+after(() => { db?.drop(); checked?.drop(); });
 
 let seq = 0;
 function buyer(target = db) {
@@ -241,6 +243,7 @@ dbTest('two people on one search are guarded separately; deleting an account or 
 });
 
 dbTest('the operator check fails when the guard is missing, off, altered or callable', () => {
+  const db = checkDb();
   const failing = (change) => db.adminAfter(change, CHECK).filter((r) => r.ok === false).length;
   const T = 'public.home_discovery_drafts', G = 'home_discovery_drafts_version_guard', F = 'public.guard_home_discovery_draft_version()';
   assert.equal(failing(''), 0);
@@ -253,4 +256,102 @@ dbTest('the operator check fails when the guard is missing, off, altered or call
     `alter function ${F} security definer;`, `alter function ${F} reset search_path;`, `alter function ${F} owner to service_role;`,
     `grant execute on function ${F} to authenticated;`, `grant execute on function ${F} to public;`, `grant update on ${T} to authenticated;`,
   ]) assert.ok(failing(change) > 0, change);
+});
+
+// What PR 233's Preview wrote to Production: its version 3 draft, confirmed, and
+// the preferences that confirmation saved.
+const PICKS = [['exterior', 'Garden Space', 'must'], ['features', 'Fireplace', 'important'], ['location', 'No HOA', 'nice']];
+const V3_PREFERENCES = PICKS.reduce((doc, [categoryKey, label, tier]) => addCriterion(doc, { categoryKey, label, kind: 'check' }, tier), normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' }));
+const V3 = {
+  ...createHomeDiscoveryDraft(null), version: 3, progress: { step: 3, visited: [1, 2, 3], part: 'review' },
+  collection: Object.fromEntries(PICKS.map(([categoryKey, label, bucket], i) => [`${categoryKey}:${label}`, { key: `${categoryKey}:${label}`, categoryKey, label, kind: 'check', source: 'catalog', presetIds: [], origin: 'new', baseTier: null, bucket, seq: i + 1 }])),
+};
+const json = (value) => `$j$${JSON.stringify(value)}$j$::jsonb`;
+// SQL that adds one more buyer's stored draft (and saved preferences).
+function stored(target, { draft = V3, status = 'confirmed', at = '2026-12-24 12:00+00', preferences = V3_PREFERENCES } = {}) {
+  const p = buyer(target);
+  return { ...p, sql: `insert into public.home_discovery_drafts (search_id, user_id, draft, revision, status, confirmed_at, confirmation_id, confirmed_revision)
+    values ('${p.search}', '${p.user}', ${json(draft)}, 5, '${status}', ${status === 'confirmed' ? `'${at}', gen_random_uuid(), 4` : 'null, null, null'});
+    ${preferences ? `insert into public.search_member_priorities (search_id, user_id, priorities) values ('${p.search}', '${p.user}', ${json(preferences)});` : ''}` };
+}
+
+dbTest('the preflight accepts none or one confirmed, compatible version 3 draft, and nothing else above version 2', () => {
+  const target = checkDb();
+  const failing = (...drafts) => target.adminAfter(drafts.map((options) => stored(target, options).sql).join('\n'), CHECK).filter((r) => r.ok === false).map((r) => r.check_name);
+  const [MALFORMED, UNFINISHED, HIGHER, MANY, INCOMPATIBLE] = ['every draft has a whole version number', 'no unfinished draft is above version 2', 'no draft is above version 3', 'none or one confirmed version 3 draft', "a confirmed version 3 draft is PR 233's, and its preferences are all saved"];
+  const without = (key) => Object.fromEntries(Object.entries(V3).filter(([name]) => name !== key));
+  assert.deepEqual(failing(), [], 'none');
+  assert.deepEqual(failing({}), [], 'one');
+  assert.deepEqual(failing({ draft: { ...V3, profileEdit: { id: 'x' } } }), [], 'one from a places edit there');
+  assert.deepEqual(failing({}, { draft: { version: 1 }, status: 'in_progress' }, { draft: { version: 2 }, status: 'in_progress' }, { draft: { version: 2 } }), [], 'beside today’s drafts');
+  assert.deepEqual(failing({}, {}), [MANY]);
+  assert.deepEqual(failing({ status: 'in_progress' }), [UNFINISHED]);
+  assert.deepEqual(failing({}, { status: 'in_progress' }), [UNFINISHED], 'the reviewed one hides nothing');
+  assert.deepEqual(failing({ draft: VNEXT, status: 'in_progress' }).sort(), [HIGHER, UNFINISHED].sort());
+  for (const version of [4, 5, 99]) assert.deepEqual(failing({ draft: { ...V3, version } }), [HIGHER], `confirmed ${version}`);
+  for (const version of ['3', '4', null, true, [3], {}, 0, -1, 1.5]) assert.deepEqual(failing({ draft: { ...V3, version } }), [MALFORMED], JSON.stringify(version));
+  assert.deepEqual(failing({ draft: without('version') }), [MALFORMED]);
+  assert.deepEqual(failing({ draft: { ...V3, version: 3.5 } }).sort(), [HIGHER, MALFORMED].sort());
+  assert.deepEqual(failing({ draft: { ...V3, version: 2.5 }, status: 'in_progress' }).sort(), [MALFORMED, UNFINISHED].sort());
+  for (const [why, options] of Object.entries({
+    'a field PR 233 never wrote': { draft: { ...V3, somethingElse: 1 } }, 'VNext answers': { draft: { ...V3, lifestyle: ['gardening'] } }, 'a VNext path': { draft: { ...V3, path: 'full' } },
+    'another specification': { draft: { ...V3, specVersion: '10.0' } }, 'no specification': { draft: without('specVersion') }, 'a rental': { draft: { ...V3, experience: 'rent' } },
+    'a step PR 233 does not have': { draft: { ...V3, progress: { step: 6 } } }, 'no progress': { draft: without('progress') },
+    'no collection': { draft: without('collection') }, 'a malformed collection': { draft: { ...V3, collection: ['x'] } }, 'a malformed pick': { draft: { ...V3, collection: { x: 'y' } } },
+    'confirmed before that Preview could write': { at: '2026-12-24 02:12:59+00' }, 'no saved preferences': { preferences: null },
+    'rental preferences': { preferences: { ...V3_PREFERENCES, searchType: 'rent', onboardingSearchType: 'rent' } },
+    'a pick missing from the saved preferences': { draft: { ...V3, collection: { ...V3.collection, x: { categoryKey: 'features', label: 'Mudroom' } } } },
+    'a pick no longer wanted': { preferences: { ...V3_PREFERENCES, features: { ...V3_PREFERENCES.features, tiers: { ...V3_PREFERENCES.features.tiers, Fireplace: 'dontcare' } } } },
+  })) assert.deepEqual(failing(options), [INCOMPATIBLE], why);
+  const text = JSON.stringify(target.adminAfter(stored(target).sql, CHECK));
+  for (const personal of ['Garden', 'Fireplace', 'HOA', '@example.com', 'Buyer']) assert.ok(!text.includes(personal), personal);
+});
+
+dbTest('the check runs read-only, and says so when a table is missing', () => {
+  const target = checkDb();
+  target.exec(`begin transaction read only; ${CHECK}; commit;`);
+  for (const table of ['home_discovery_drafts', 'search_member_priorities']) {
+    const rows = target.adminAfter(`drop table public.${table} cascade;`, CHECK);
+    assert.equal(rows.filter((r) => r.ok === false && r.detail === 'could not read').length, 5, table);
+  }
+});
+
+dbTest('the confirmed version 3 draft: the migration leaves it as it is, older screens still work over it, and version 4 can follow', async () => {
+  const old = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  try {
+    const people = ['kept', 'Discovery', 'Home Profile', 'version 4'].map(() => stored(old));
+    people.forEach((p) => old.exec(p.sql));
+    const before = people.map((p) => everything(old, p));
+    for (const run of ['apply', 're-run']) {
+      old.exec(readFileSync(new URL(`../${MIGRATION}`, import.meta.url), 'utf8'));
+      assert.deepEqual(people.map((p) => everything(old, p)), before, run);
+    }
+    const [kept, discovery, profile, vnext] = people;
+    const places = [{ label: 'Work', address: '1 Main St', maxDriveMinutes: 30 }];
+    const preferences = (p) => old.admin(`select priorities from public.search_member_priorities where user_id = '${p.user}'`)[0].priorities;
+    const args = (p) => [p.client, p.search, p.user];
+
+    await D.openHomeDiscoveryDraft(...args(discovery));
+    const { revision } = await D.updateHomeDiscoveryDraft(...args(discovery), (draft) => setImportantDestinations(draft, places));
+    await D.confirmHomeDiscoveryDraft(...args(discovery), { reviewedRevision: revision, confirmationId: randomUUID() });
+    const services = {
+      load: () => loadHomeProfileState(...args(profile)), saveDraft: (draft, expected) => D.saveHomeDiscoveryDraft(profile.client, profile.search, draft, expected),
+      confirm: (input) => D.confirmHomeDiscoveryDraft(...args(profile), input), confirmationStatus: (id) => D.homeDiscoveryConfirmationStatus(...args(profile), id),
+    };
+    const editDraft = setImportantDestinations(createHomeDiscoveryDraft((await services.load()).confirmed), places);
+    assert.equal((await runProfileSave({ services, editDraft, attempt: {} })).outcome, PROFILE_SAVE_OUTCOMES.SAVED);
+    for (const p of [discovery, profile]) {
+      assert.deepEqual(preferences(p), before[people.indexOf(p)][1][0].priorities);
+      assert.deepEqual((await D.loadPrivateDiscoveryContext(...args(p))).importantDestinations, places);
+    }
+
+    assert.equal((await rawSave(vnext, VNEXT)).error, null, 'version 4 starts a new round');
+    refused(await rawSave(vnext, V3, 6));
+    refused(await rawSave(vnext, normalizeHomeDiscoveryDraft(VNEXT), 6));
+    assert.deepEqual(row(old, vnext).draft, VNEXT);
+    assert.deepEqual(preferences(vnext), before[3][1][0].priorities);
+    assert.deepEqual(everything(old, kept), before[0], 'someone else’s activity never touches it');
+  } finally {
+    old.drop();
+  }
 });
