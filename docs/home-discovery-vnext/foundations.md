@@ -76,7 +76,7 @@ All 56 choices have a photo, mapped by exact file name. Formats are recorded fro
 
 ## Before the VNext flag can be turned on
 
-1. Places privacy migration verified (status unconfirmed, see below).
+1. Places privacy migration verified. **Done, 25 December 2026.**
 2. None and private storage migrations applied and verified.
 3. A Discovery that refuses newer drafts instead of overwriting them, live before any VNext draft exists.
 4. The Discovery engine, then every screen package.
@@ -90,13 +90,13 @@ VNext takes precedence over `FLH_HOME_DISCOVERY_V9`, which is on in Production. 
 
 ## Migrations
 
-**Migration 1's status is unconfirmed.** Its workflow was reported complete, but no verification result is recorded here. Do not run it again. Run its read-only check: `APPLIED AND VERIFIED` closes it, `READY TO APPLY` means it was not applied, and `STOP` needs review.
+**Migration 1 is applied and verified in Production** (25 December 2026, `APPLIED AND VERIFIED`; ambiguous ownership 0). Do not run it again.
 
 Migrations 2 and 3 have run only on local test databases. Each needs its own approval. Run its check before and after.
 
 | Order | Migration | Check |
 | --- | --- | --- |
-| 1 | `2026-12-24-personal-places-privacy.sql` | `personal-places-privacy-check.sql` |
+| 1 (done) | `2026-12-24-personal-places-privacy.sql` | `personal-places-privacy-check.sql` |
 | 2 | `2026-12-25-no-garage-no-basement-match.sql` | `no-garage-no-basement-match-check.sql` |
 | 3 | `2026-12-26-home-discovery-vision.sql` | `home-discovery-vision-check.sql` |
 | 4 | `2026-12-27-home-discovery-draft-version-guard.sql` (its own package; can go first) | `home-discovery-draft-version-guard-check.sql` |

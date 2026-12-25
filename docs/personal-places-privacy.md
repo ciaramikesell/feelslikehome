@@ -21,6 +21,12 @@ places only), Home Discovery's private destinations and drafts, and
 A connected Realtor still reads current buyers' priorities, through
 `resolve_realtor_buyer_priorities`: same membership rule, places removed.
 
+## Status: applied and verified
+
+**Closed on 25 December 2026.** The code went live with PR #234, and the migration is applied in Production. The founder's read-only Production check returned `APPLIED AND VERIFIED`: every required and post-migration check is true, ambiguous ownership is 0, no place belongs to a former owner, and no shared address is stored twice.
+
+Do not run the migration again. No data cleanup is needed: the historical copies with no matching place are informational and stay as they are. The steps below are kept as a record.
+
 ## Release order
 
 Each step needs founder approval. Do not start one until the step before it has
@@ -63,11 +69,11 @@ buyer priorities until the code is deployed.
 ### Preview builds
 
 Preview deployments use the Production database. The Vercel project's Ignored
-Build Step skips non-Production builds of this pull request's branch and of
-`claude/home-discovery-vnext-docs`; every other branch, and Production, builds as
-before. Before this change it was the default (no custom command). Set it back to
-the default once both pull requests are closed, or when Preview has its own
-database.
+Build Step skips non-Production builds of three branches:
+`claude/wonderful-mccarthy-bjh4tj`, `claude/home-discovery-vnext-docs` and
+`claude/home-discovery-vnext-draft-guard`. Every other branch, and Production,
+builds as before. The original setting was the default (no custom command). Set it
+back once those pull requests are closed, or when Preview has its own database.
 
 ## Rollback
 
