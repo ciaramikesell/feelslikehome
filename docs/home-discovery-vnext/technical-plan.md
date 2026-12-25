@@ -8,7 +8,7 @@
 - Stage 0 is complete: the places privacy code is live ([PR #234](https://github.com/ciaramikesell/feelslikehome/pull/234)). Its migration is **applied and verified** in Production (`APPLIED AND VERIFIED`, ambiguous ownership 0). Do not run it again.
 - Stages 2 and 4, and the None scoring: in draft [PR #236](https://github.com/ciaramikesell/feelslikehome/pull/236), not merged.
 - VNext private storage accepts Home to Buy searches only, and Explore First only for an invited co-buyer with no priorities yet.
-- Protection against older versions overwriting VNext drafts is its own package, draft PR #237. It is released before any VNext draft exists. VNext drafts are version 4.
+- Protection against older versions overwriting VNext drafts is live and closed: [PR #237](https://github.com/ciaramikesell/feelslikehome/pull/237) is merged, and its migration is **applied and verified** in Production (all 11 checks true). Do not run it again. VNext drafts are version 4.
 - Preview will use a separate free Supabase project. No paid resources are authorized.
 - Each stage still needs its own approval to merge or release. Package 7 stays paused.
 
@@ -221,9 +221,9 @@ Approved in principle. Options, estimated cost and the exact configuration are i
 | Order | Migration | Code order |
 | --- | --- | --- |
 | 1 | Personal places privacy. **Applied and verified** | Code first, then migration |
-| 2 | "None" for garage and basement | Migration first |
+| 2 | "None" for garage and basement | Migration before any screen offers it. PR #236's code has no such screen, so it can go live first |
 | 3 | Private lifestyle, path and personality columns; VNext confirmation | Migration before any screen uses it |
-| 4 | Draft version guard (PR #237). Independent of 2 and 3; proposed to go before them, and tested in that order | Either order; both before any VNext draft |
+| 4 | Draft version guard (PR #237). **Applied and verified**, before 2 and 3 | Done |
 | 5 | Commute removal in the Compare scorer, Home to Buy only | Together, in one short window |
 | 6 | Suggestion permission and function (the exploring state is in 3) | Migration first |
 
