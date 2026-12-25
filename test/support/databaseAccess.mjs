@@ -1,6 +1,6 @@
 // Who can do what in a FLH database, one fact per row: table, column, sequence
 // and function access for the three API roles, row level security, policies,
-// triggers and storage buckets. Effective access (has_*_privilege), so a grant
+// triggers, storage buckets and the schema pgcrypto is in. Effective access (has_*_privilege), so a grant
 // to PUBLIC or through another role counts. Schema facts only, no user data.
 export const ACCESS_SQL = `
   select 'table' as kind, c.relname || ' ' || r.role as object, coalesce((select string_agg(p, ',' order by p) from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p where has_table_privilege(r.role, c.oid, p)), 'none') as access
@@ -15,9 +15,17 @@ export const ACCESS_SQL = `
   union all select 'row security', c.relname, case when c.relrowsecurity then 'on' else 'OFF' end from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
   union all select 'policy', schemaname || '.' || tablename || ' ' || policyname, concat_ws(' | ', permissive, roles::text, cmd, 'using ' || qual, 'check ' || with_check) from pg_policies where schemaname in ('public', 'storage')
   union all select 'trigger', t.tgrelid::regclass::text || ' ' || t.tgname, t.tgenabled::text || ' ' || t.tgfoid::regproc::text from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and not t.tgisinternal
-  union all select 'bucket', id, concat_ws(' | ', case when public then 'public' else 'private' end, file_size_limit, array_to_string(allowed_mime_types, ',')) from storage.buckets`;
+  union all select 'bucket', id, concat_ws(' | ', case when public then 'public' else 'private' end, file_size_limit, array_to_string(allowed_mime_types, ',')) from storage.buckets
+  union all select 'extension', e.extname, e.extnamespace::regnamespace::text from pg_extension e where e.extname = 'pgcrypto'`;
 
-const literal = (value) => `'${String(value).replaceAll("'", "''")}'`;
+// Postgres prints some policies over several lines. The line breaks are written
+// as \n, never as real ones: pasting the file through a Windows clipboard turns
+// real ones into CRLF, and the check would then expect a carriage return that no
+// database has. The database's own side is compared exactly as it is.
+const literal = (value) => {
+  const quoted = String(value).replaceAll("'", "''");
+  return /[\\\r\n]/.test(quoted) ? `E'${quoted.replaceAll('\\', '\\\\').replaceAll('\r', '\\r').replaceAll('\n', '\\n')}'` : `'${quoted}'`;
+};
 // One read-only SELECT that compares a database with `expected` (rows of
 // ACCESS_SQL). First row: the verdict. Then one row per difference.
 export const accessCheckSql = (expected) => `with expected(kind, object, access) as (values

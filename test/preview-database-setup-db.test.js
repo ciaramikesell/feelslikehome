@@ -10,6 +10,7 @@ import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
 import { ACCESS_SQL, accessCheckSql } from './support/databaseAccess.mjs';
 import { previewDatabaseSetup } from '../scripts/build-preview-database-setup.mjs';
+import { previewAccessCheck } from '../scripts/build-preview-access-check.mjs';
 
 register('./support/aliasHooks.mjs', import.meta.url);
 const { acceptInvitation, createInvitation, getHomesForUser, resolveCoBuyerComparePerspectives, saveHomePersonalAndShared, savePriorities } = await import('../src/lib/supabase/collaboration.js');
@@ -65,10 +66,11 @@ dbTest('row security is on for every table, and signed-out visitors reach no pri
 
 dbTest('the operator checks pass, and the access check finds each kind of change', () => {
   assert.equal(preview.admin(read('personal-places-privacy-check.sql'))[0].detail, 'APPLIED AND VERIFIED');
-  for (const file of ['no-garage-no-basement-match-check.sql', 'home-discovery-vision-check.sql', 'home-discovery-draft-version-guard-check.sql', 'home-photos-storage-check.sql', 'home-floor-plans-verification.sql']) {
+  for (const file of ['no-garage-no-basement-match-check.sql', 'home-discovery-vision-check.sql', 'home-discovery-draft-version-guard-check.sql', 'home-photos-storage-check.sql', 'home-floor-plans-verification.sql', 'preview-crypto-dependency-check.sql']) {
     assert.deepEqual(preview.admin(read(file)).filter((row) => row.ok === false), [], file);
   }
-  const check = accessCheckSql(access(preview));
+  assert.equal(readFileSync(new URL('../supabase/preview-access-check.sql', import.meta.url), 'utf8'), previewAccessCheck(access(preview)), 'run scripts/build-preview-access-check.mjs');
+  const check = read('preview-access-check.sql');
   assert.deepEqual(preview.admin(check).map((row) => row.object), ['ACCESS IS EXACTLY AS EXPECTED']);
   for (const change of ['grant update on public.home_discovery_private_context to authenticated;', 'revoke select on public.homes from authenticated;', 'grant select (priorities) on public.searches to authenticated;',
     'grant execute on function public.apply_home_vision(uuid, uuid, jsonb) to public;', 'alter table public.homes disable row level security;', 'create policy extra on public.homes for select using (true);',
@@ -79,7 +81,41 @@ dbTest('the operator checks pass, and the access check finds each kind of change
   }
 });
 
-dbTest('the app works on it: sign-up, preferences, an invitation, a home and Compare', async () => {
+dbTest('the check gives the same answer however its line endings were changed on the way', () => {
+  const check = read('preview-access-check.sql');
+  assert.ok(access(preview).some((row) => row.kind === 'policy' && row.access.includes('\n')), 'some policies are printed over several lines');
+  for (const pasted of [check, check.replaceAll('\n', '\r\n'), check.replaceAll('\n', '\r')].map((text) => text.replace(/^(?:--[^\r\n]*(?:\r\n|\r|\n))+/, ''))) {
+    assert.deepEqual(preview.admin(pasted).map((row) => row.object), ['ACCESS IS EXACTLY AS EXPECTED']);
+    // One word different inside a multi-line policy is still a difference.
+    const rows = preview.adminAfter("alter policy hms_decision_maker_insert on public.home_member_state with check (auth.uid() = user_id and public.is_search_decision_maker((select h.search_id from public.homes h where h.id = home_member_state.home_id), auth.uid()));", pasted);
+    assert.deepEqual(rows.map((row) => row.object), ['STOP: 1 differences', 'public.home_member_state hms_decision_maker_insert']);
+  }
+  // The database's own side is never tidied: a carriage return really in a policy counts.
+  const rows = preview.adminAfter("create policy odd on public.homes for select using (address = E'a\\r\\nb');", check);
+  assert.deepEqual(rows.map((row) => row.object), ['STOP: 1 differences', 'public.homes odd']);
+});
+
+dbTest('extensions: pgcrypto belongs in the extensions schema; anywhere else, or missing, is a difference', () => {
+  const [check, crypto] = ['preview-access-check.sql', 'preview-crypto-dependency-check.sql'].map(read);
+  const failed = (rows) => rows.filter((row) => !row.ok).map((row) => row.step);
+  const inPublic = 'alter extension pgcrypto set schema public;';
+  const rows = preview.adminAfter(inPublic, check);
+  assert.equal(rows[0].object, 'STOP: 37 differences', 'its schema, and 36 functions the API could call');
+  assert.equal(rows.filter((row) => row.kind === 'function' && row.expected === 'not expected').length, 36);
+  assert.deepEqual(failed(preview.adminAfter(inPublic, crypto)), [1, 2]);
+  assert.deepEqual(preview.adminAfter('drop extension pgcrypto;', check).map((row) => `${row.object} ${row.actual}`).slice(1), ['pgcrypto missing']);
+  // Any other function that turns up in public is reported, whoever made it.
+  assert.deepEqual(preview.adminAfter("create function public.digest(text) returns text language sql as 'select $1';", check).slice(1).map((row) => row.object), ['digest(text)']);
+  // The dependency check sees a use in a function body and one Postgres records.
+  assert.deepEqual(failed(preview.adminAfter("create function public.uses_it() returns bytea language plpgsql as $f$ begin return extensions.digest('a', 'sha256'); end $f$;", crypto)), [6]);
+  assert.deepEqual(failed(preview.adminAfter("alter table public.homes alter column address set default extensions.crypt('a', 'b');", crypto)), [4, 5]);
+  // Read only: neither says anything but SELECT.
+  for (const sql of [check, crypto]) assert.doesNotMatch(sql.replace(/'(?:[^']|'')*'/g, '').replace(/^\s*--.*$/gm, ''), /\b(?:insert|update|delete|alter|create|drop|grant|revoke|truncate|call|do)\b/i);
+});
+
+dbTest('the app works on it, and without pgcrypto at all: sign-up, preferences, an invitation, a home and Compare', async () => {
+  // RESTRICT (the default): Postgres refuses this if anything it tracks used pgcrypto.
+  preview.exec('drop extension pgcrypto;');
   const [owner, coBuyer] = ['owner', 'cobuyer'].map((name) => preview.createUser({ email: `${name}@preview.example.com`, firstName: name }));
   const as = (id) => preview.clientFor(id);
   const search = preview.admin(`select id from public.searches where user_id = '${owner}'`)[0].id;
