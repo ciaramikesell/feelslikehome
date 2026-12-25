@@ -33,16 +33,18 @@ Vercel should cost nothing extra: this needs only separate Preview values for ex
 
 | Check | Expect |
 | --- | --- |
+| `FLH-Preview-Access-Check.sql` | First row: `ACCESS IS EXACTLY AS EXPECTED` |
 | `personal-places-privacy-check.sql` | First row: `APPLIED AND VERIFIED` |
 | `no-garage-no-basement-match-check.sql` | Every preflight and verification row true |
 | `home-discovery-vision-check.sql` | Every preflight and verification row true |
 | `home-discovery-draft-version-guard-check.sql` | Every preflight and verification row true |
 | `home-photos-storage-check.sql`, `home-floor-plans-verification.sql` | Every row true |
 
+   If the access check says `STOP`, keep the rows it lists and connect nothing. A difference can be something Supabase itself adds to new projects, so have it reviewed before changing anything.
 5. Authentication: site URL and redirect URLs for Preview addresses only, email confirmation as in Production, and Supabase's built-in email or none.
 6. Create invented accounts: organizer, co-buyer, Realtor and outsider.
 
-`scripts/build-preview-database-setup.mjs` (PR #236) writes the setup file from the repository. The current copy also includes the draft version guard. It ran on an empty local database set up like a new Supabase project, and has not run on Supabase itself.
+`scripts/build-preview-database-setup.mjs` (PR #236) writes the setup file from the repository. The current copy also includes the draft version guard. It ran on an empty local database set up like a new Supabase project, and has not run on Supabase itself. The access check compares table, column, sequence and function grants, row security, policies, triggers and storage buckets with what the schema expects.
 
 New Supabase projects [stopped giving the app access to new tables by default](https://supabase.com/changelog/45329) in May 2026. The file sets that access itself, so the matching dashboard option can be left as it is.
 

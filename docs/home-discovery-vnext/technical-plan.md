@@ -8,7 +8,7 @@
 - Stage 0: the places privacy code is live ([PR #234](https://github.com/ciaramikesell/feelslikehome/pull/234)). Its migration workflow was reported complete, but no verification result is recorded, so its status is **unconfirmed**. Do not run it again; run its read-only check.
 - Stages 2 and 4, and the None scoring: in draft [PR #236](https://github.com/ciaramikesell/feelslikehome/pull/236), not merged.
 - VNext private storage accepts Home to Buy searches only, and Explore First only for an invited co-buyer with no priorities yet.
-- Protection against older versions overwriting VNext drafts is prepared as its own package. It is released before any VNext draft exists. VNext drafts are version 4.
+- Protection against older versions overwriting VNext drafts is its own package, draft PR #237. It is released before any VNext draft exists. VNext drafts are version 4.
 - Preview will use a separate free Supabase project. No paid resources are authorized.
 - Each stage still needs its own approval to merge or release. Package 7 stays paused.
 
@@ -223,7 +223,7 @@ Approved in principle. Options, estimated cost and the exact configuration are i
 | 1 | Personal places privacy | Code first, then migration |
 | 2 | "None" for garage and basement | Migration first |
 | 3 | Private lifestyle, path and personality columns; VNext confirmation | Migration before any screen uses it |
-| 4 | Draft version guard. Independent of 2 and 3, so it can go first | Either order; both before any VNext draft |
+| 4 | Draft version guard (PR #237). Independent of 2 and 3; proposed to go before them, and tested in that order | Either order; both before any VNext draft |
 | 5 | Commute removal in the Compare scorer, Home to Buy only | Together, in one short window |
 | 6 | Suggestion permission and function (the exploring state is in 3) | Migration first |
 
