@@ -223,7 +223,7 @@ dbTest('Explore First: an eligible invited co-buyer only, no preferences saved, 
 
 dbTest('More options count the same in Match and in the co-buyer comparison, and stay Unknown until answered', async () => {
   const p = await household();
-  const chosen = VNEXT_MORE_OPTIONS.filter((o) => !['privacy-fence', 'defined-living-spaces'].includes(o.id));
+  const chosen = VNEXT_MORE_OPTIONS.filter((o) => o.id !== 'privacy-fence');
   await confirm(await discover(p, p.owner, 'quick', ...chosen.map((o) => pick(o.id))));
   const priorities = confirmedOf(p, p.owner);
   const home = (checks) => {

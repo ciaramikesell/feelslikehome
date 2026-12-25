@@ -118,8 +118,8 @@ const option = (category, id, label, key, description, extra = {}) => Object.fre
 export const VNEXT_MORE_OPTIONS = Object.freeze([
   option('functionality', 'open-concept-living', 'Open-Concept Living', 'features:Open-Concept Living', 'Kitchen, dining and living areas that flow together.',
     { identity: NEW, visitHint: 'Stand in the kitchen and see how much of the living space is open to it.', aliases: ['Open concept', 'Open floor plan', 'Open layout'] }),
-  option('functionality', 'defined-living-spaces', 'Defined Living Spaces', 'features:Defined Living Spaces', 'Separate rooms, each with its own purpose.',
-    { identity: NEW, visitHint: 'Notice whether the main rooms are separated by walls or doors.', aliases: ['Separate living spaces', 'Closed floor plan'] }),
+  option('functionality', 'defined-living-spaces', 'Defined Living Spaces', 'features:Defined Living Spaces', 'Rooms set apart, each with its own purpose.',
+    { identity: NEW, visitHint: 'Notice which rooms are set apart by walls or doors.', aliases: ['Separate living spaces', 'Closed floor plan'] }),
   option('functionality', 'mudroom', 'Mudroom', 'features:Mudroom', 'A place for coats, shoes and bags by the door.',
     { listingText: 'mudroom', visitHint: 'Look for a spot near an entrance for coats and shoes.', aliases: ['Mud room'] }),
   option('functionality', 'library', 'Library', 'features:Library', 'A room for books and reading.', { identity: NEW, visitHint: 'Look for a room set up for books and reading.', aliases: ['Home library'] }),
@@ -187,9 +187,10 @@ export const VNEXT_FEATURE_ALIASES = Object.freeze({
 });
 
 // Pairs one home can't satisfy together. The buyer is asked which to keep.
+// Open-Concept Living and Defined Living Spaces are not one: a home can have an
+// open kitchen and living area and a separate dining room or den.
 export const VNEXT_OPPOSITES = Object.freeze([
   Object.freeze(['exterior:Unfenced Yard', 'exterior:Fenced yard']), Object.freeze(['exterior:Unfenced Yard', 'exterior:Privacy Fencing']),
-  Object.freeze(['features:Open-Concept Living', 'features:Defined Living Spaces']),
 ]);
 
 export const VNEXT_LIFESTYLE_GROUPS = Object.freeze([
