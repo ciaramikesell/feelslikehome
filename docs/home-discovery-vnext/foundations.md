@@ -137,7 +137,12 @@ If VNext is switched off after someone confirms, the older Discovery or Home Pro
 node scripts/build-preview-database-setup.mjs preview-setup.sql
 ```
 
-It connects to nothing. The file stops at once if the project already has FLH tables or accounts. Nothing has been created.
+After it, run these read-only checks there:
+
+- `supabase/preview-access-check.sql`: the first row must say `ACCESS IS EXACTLY AS EXPECTED`. `scripts/build-preview-access-check.mjs` rewrites the file when a migration changes access.
+- `supabase/preview-crypto-dependency-check.sql`: every row true. Hosted projects keep pgcrypto in the `extensions` schema, so its functions must not be in `public`. FLH uses only `gen_random_uuid()`, which PostgreSQL has built in.
+
+It connects to nothing. The file stops at once if the project already has FLH tables or accounts. The founder ran it in the isolated `flh-preview` project; nothing is connected to that project yet.
 
 Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage, the draft guard, home photos and floor plans. Connecting Vercel Preview to it is a separate, approved step. The file also restores the table access that Supabase stopped giving new projects in May 2026; without it, the app could not read anything. `test/preview-database-setup-db.test.js` builds an empty project with Supabase's current defaults and compares every table, column, sequence and function grant, row security setting, policy, trigger and bucket with a database built the way Production's was.
 
