@@ -119,7 +119,7 @@ Each step needs approval. Stop at any result other than the one shown.
 4. **Apply private storage.** Run its check again: all 14 preflight and verification rows true. Then places privacy and the draft guard, as in step 1.
 5. **Stop.** The flag stays unset until the rest of "Before the VNext flag can be turned on" is done.
 
-**Why this order.** The code is safe before 3 and 4, because no screen offers None or uses the storage. The one exception is a buyer who typed exactly "No Garage" or "No Basement" as their own priority: Match and Compare would differ until None is applied. The None check counts them. If a count is above 0, apply None right after the deployment.
+**Why this order.** The approved plan lists None as "migration first", because it assumed the code would include a screen that offers None. This package has no such screen, so the code can go first, as in the last two releases. The one exception is a buyer who typed exactly "No Garage" or "No Basement" as their own priority: their Match and Compare would differ until both the code and None are live. The None check counts them. **If either count is above 0, apply None first, as the plan says.**
 
 **While it runs.** Private storage adds columns to one small table and waits at most 5 seconds for it. If it reports a lock timeout, or any other error, nothing was changed. After a lock timeout it can be run again; after any other error, stop.
 
