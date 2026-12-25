@@ -107,6 +107,10 @@ This code is safe before 2 and 3: no screen offers None or uses the storage. The
 
 **Rollback:** 2, re-apply `2026-12-10-garage-capacity-match.sql`. 3, drop the six functions and leave the columns and sequence, so no one's answers are lost.
 
+## Going back to the older Discovery
+
+If VNext is switched off after someone confirms, the older Discovery or Home Profile can still edit their places. `test/home-discovery-older-version-db.test.js` confirms all 36 featured preferences, both None choices, a custom preference, the essentials, all 20 lifestyle answers and a Home Personality through the VNext function, then adds, changes and removes places through each older screen's own code. Everything else stays exactly as stored, and only what the person changes, changes.
+
 ## Preview database
 
 ```bash
@@ -115,7 +119,7 @@ node scripts/build-preview-database-setup.mjs preview-setup.sql
 
 It connects to nothing. The file stops at once if the project already has FLH tables or accounts. Nothing has been created.
 
-Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage and home photos. Connecting Vercel Preview to it is a separate, approved step. The file also restores the table access that Supabase stopped giving new projects in May 2026; without it, the app could not read anything.
+Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage and home photos. Connecting Vercel Preview to it is a separate, approved step. The file also restores the table access that Supabase stopped giving new projects in May 2026; without it, the app could not read anything. `test/preview-database-setup-db.test.js` builds an empty project with Supabase's current defaults and compares every table, column, sequence and function grant, row security setting, policy, trigger and bucket with a database built the way Production's was.
 
 ## Safeguard review
 

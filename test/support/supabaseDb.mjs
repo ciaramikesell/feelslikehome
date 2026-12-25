@@ -311,12 +311,14 @@ class Query {
 //   steps     — the migration steps to run after it, instead of
 //               POST_SNAPSHOT_MIGRATIONS ({ file } or { sql } each)
 // Used to rebuild a known-drifted production state and prove a repair.
-export function createTestDatabase({ schemaSql = null, steps = POST_SNAPSHOT_MIGRATIONS } = {}) {
+//   newProject  true: as Supabase makes projects since 30 May 2026, with no
+//               default API access to new tables, functions or sequences
+export function createTestDatabase({ schemaSql = null, steps = POST_SNAPSHOT_MIGRATIONS, newProject = false } = {}) {
   const maintenance = process.env.FLH_TEST_PGDATABASE || 'postgres';
   const name = `flh_test_${process.pid}_${Date.now()}`;
   must(psql(maintenance, `create database ${name};`), 'create database');
 
-  must(psql(name, SUPABASE_SHIM), 'Supabase shim');
+  must(psql(name, newProject ? SUPABASE_SHIM.replace(/^alter default privileges .*$/gm, '') : SUPABASE_SHIM), 'Supabase shim');
   // schema.sql is a sequence of begin/commit blocks; run it as-is, the way an
   // operator would, then the post-snapshot migrations each in one transaction.
   must(psql(name, schemaSql ?? read('supabase/schema.sql')), 'schema.sql');
