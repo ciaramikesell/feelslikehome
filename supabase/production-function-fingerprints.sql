@@ -79,7 +79,8 @@ with repository(name, source_file, body_md5) as (
     ('resolve_cobuyer_compare_perspectives', 'migrations/2026-11-02-home-facts-match-parity.sql', 'ee7daf7cbc20d5e361aaac18c8b3735b'),
     ('resolve_cobuyer_compare_perspectives', 'migrations/2026-11-16-home-facts-match-fulfillment.sql', 'a574987d00d0a16e919c5e3af42715ba'),
     ('resolve_cobuyer_compare_perspectives', 'migrations/2026-12-10-garage-capacity-match.sql', 'abee645ea1373afe974e5a52458e9458'),
-    ('resolve_collaborator_search_context', 'migrations/2026-12-24-personal-places-privacy.sql', 'c1697afc9c720855ab6e0c866fc06b0b')
+    ('resolve_collaborator_search_context', 'migrations/2026-12-24-personal-places-privacy.sql', 'c1697afc9c720855ab6e0c866fc06b0b'),
+    ('resolve_cobuyer_compare_perspectives', 'migrations/2026-12-25-no-garage-no-basement-match.sql', '4b7a48f4d10d8cf6194c0f43fb9b48e0')
 ),
 wanted(name) as (values ('accept_invitation'), ('claim_prospective_search'), ('create_buyer_invitation'), ('create_prospective_search'), ('create_realtor_connection_request'), ('create_realtor_suggestion'), ('get_realtor_client_roster'), ('handle_new_user'), ('invite_prospective_client'), ('preview_invitation'), ('resolve_cobuyer_compare_perspectives'), ('resolve_collaborator_search_context'), ('resolve_display_name'), ('save_realtor_note'), ('suggest_home_tour')),
 production as (

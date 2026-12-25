@@ -13,6 +13,7 @@ const MIGRATION = 'supabase/migrations/2026-12-09-home-discovery-drafts.sql';
 // functions, so it is left out here too
 // (test/home-discovery-v9-drafts-conflict-fix-db.test.js).
 const CONFLICT_FIX = 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql';
+const VISION = 'supabase/migrations/2026-12-26-home-discovery-vision.sql'; // adds columns to this migration's table
 const GUARD = 'supabase/migrations/2026-12-27-home-discovery-draft-version-guard.sql'; // a trigger on this migration's table
 const CHECK = readFileSync(new URL('../supabase/home-discovery-drafts-check.sql', import.meta.url), 'utf8').replace(/;\s*$/, '');
 const ROLLBACK = readFileSync(new URL('../docs/home-discovery-v9/drafts-and-collection.md', import.meta.url), 'utf8')
@@ -23,7 +24,7 @@ const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SK
 let db;
 before(() => {
   if (!DB_TESTS_ENABLED) return;
-  db = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION && step.file !== CONFLICT_FIX && step.file !== GUARD) });
+  db = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION && step.file !== CONFLICT_FIX && step.file !== VISION && step.file !== GUARD) });
 });
 after(() => db?.drop());
 

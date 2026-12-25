@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { CARD_WIDTHS, ONBOARDING_ILLUSTRATIONS, ONBOARDING_PHOTOS, PENDING_ONBOARDING_PHOTOS, RETIRED_ONBOARDING_PHOTOS, cardImage } from '../src/lib/onboardingImages.js';
+import { VNEXT_FEATURE_PHOTOS, VNEXT_LIFESTYLE_PHOTOS } from '../src/lib/homeDiscoveryVNextImages.js';
 import { HELD_UPLOADS } from './support/onboardingUploads.mjs';
 import {
   CURRENT_ONBOARDING_VERSION, advanceOnboarding, beginOnboarding, isLegacyOnboardedProfile, normalizeOnboardingState,
@@ -311,8 +312,8 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
     }
   }
   // Every uploaded photo, in any format, is used by a card (an active manifest
-  // entry), reserved, retired or held (test/support/onboardingUploads.mjs) by
-  // exact name: never two of these, never none. A new upload fails here until
+  // entry), reserved, retired, held (test/support/onboardingUploads.mjs) or mapped for
+  // VNext (homeDiscoveryVNextImages.js) by exact name: never two of these, never none. A new upload fails here until
   // it is mapped or listed.
   const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => !['README.md', 'cards'].includes(file));
   const active = Object.values(ONBOARDING_PHOTOS).map((photo) => photo.file);
@@ -323,7 +324,9 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
   assert.ok(active.includes('privacy-fence.webp'), 'Privacy Fence is now an active photo (PR #186)');
   assert.deepEqual([...pending, ...retired].filter((file) => active.includes(file)), [], 'a reserved or retired upload is not also an active mapping');
   const held = Object.keys(HELD_UPLOADS);
-  assert.deepEqual([...uploads].sort(), [...active, ...pending, ...retired, ...held].sort(), 'every upload is active, reserved, retired or held by name');
+  // Mapped for Home Discovery VNext only (some VNext entries reuse active photos).
+  const vnext = [...Object.values(VNEXT_FEATURE_PHOTOS), ...Object.values(VNEXT_LIFESTYLE_PHOTOS)].map((photo) => photo.file).filter((file) => !active.includes(file));
+  assert.deepEqual([...uploads].sort(), [...active, ...pending, ...retired, ...held, ...vnext].sort(), 'every upload is active, reserved, retired, held or mapped for VNext by name');
   // A held photo is on main but on no screen: not named in any source file, and
   // without card derivatives.
   const sources = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((file) => /\.(?:jsx?|css)$/.test(file)).map((file) => read(`src/${file}`)).join('\n');

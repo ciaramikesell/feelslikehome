@@ -41,7 +41,9 @@ after(() => { db?.drop(); old?.drop(); });
 
 /* -------------------------------- fixtures -------------------------------- */
 
-const SENTINEL = /ZZ-(OWNER|COBUYER)-/;
+const SENTINEL = /ZZ-(OWNER|COBUYER)-|zz-(owner|cobuyer)-/;
+// Private Your Life answers and Home Personality, planted beside the places.
+const vision = (who) => ({ key: `zz-${who.toLowerCase()}-personality`, themes: [`zz-${who.toLowerCase()}-theme`], mentions: [], ruleVersion: 1 });
 const place = (who, kind = 'ROW') => ({ label: `ZZ-${who}-${kind}-LABEL`, address: `ZZ-${who}-${kind}-ADDRESS 1 Main St` });
 const document = (who) => ({
   ...normalizePriorities({ searchType: 'purchase' }),
@@ -73,6 +75,8 @@ async function household(target = db) {
     p[`${who}Place`] = await createCommuteDestination(target.clientFor(id), p.search, id, { ...place(who), maxDriveMinutes: 23 });
     target.exec(`update public.commute_destinations set latitude = 41.7654321, longitude = -83.7654321, coordinate_status = 'resolved', coordinate_address_fingerprint = 'ZZ-${who}-FINGERPRINT' where user_id = '${id}'`);
     await savePriorities(target.clientFor(id), { id: p.search }, id, document(who));
+    const planted = await target.clientFor(id).rpc('save_home_vision', { p_search_id: p.search, p_expected_revision: 0, p_changes: { lifestyle: ['aging-in-place'], personality: vision(who) } });
+    assert.equal(planted.error, null, planted.error?.message);
   }
   target.exec(`update public.searches set priorities = '${JSON.stringify(document('OWNER'))}'::jsonb where id = '${p.search}'`);
   return p;
@@ -138,12 +142,17 @@ dbTest('the new server code strips places even while the old database still retu
 dbTest('direct reads: nobody but the person who entered a place can find it in any table', async () => {
   const p = await household();
   for (const [name, id] of [['co-buyer', p.coBuyer], ['Realtor', p.realtor], ['removed Realtor', p.removedRealtor], ['outsider', p.outsider]]) {
-    assert.doesNotMatch(text(readEverything(db, id)), /ZZ-OWNER-/, `owner's places hidden from the ${name}`);
+    assert.doesNotMatch(text(readEverything(db, id)), /ZZ-OWNER-/i, `owner's places hidden from the ${name}`);
   }
   for (const [name, id] of [['owner', p.owner], ['Realtor', p.realtor], ['removed Realtor', p.removedRealtor], ['outsider', p.outsider]]) {
-    assert.doesNotMatch(text(readEverything(db, id)), /ZZ-COBUYER-/, `co-buyer's places hidden from the ${name}`);
+    assert.doesNotMatch(text(readEverything(db, id)), /ZZ-COBUYER-/i, `co-buyer's places hidden from the ${name}`);
   }
-  for (const id of [p.realtor, p.removedRealtor, p.outsider]) assert.deepEqual(readEverything(db, id).commute_destinations, []);
+  for (const id of [p.realtor, p.removedRealtor, p.outsider]) {
+    assert.deepEqual(readEverything(db, id).commute_destinations, []);
+    assert.deepEqual(readEverything(db, id).home_discovery_private_context, []);
+  }
+  // The planted answers are really there, for their own person.
+  assert.match(text(readEverything(db, p.owner).home_discovery_private_context), /zz-owner-personality/);
 });
 
 dbTest('direct reads by known id, by search, or by user id return nothing to anyone else', async () => {
@@ -194,6 +203,7 @@ const API_FUNCTIONS = {
   claim_match_reveal: ['p_home_id', 'p_token'], claim_prospective_search: ['p_token', 'p_confirmed_priorities', 'p_search_id'],
   complete_home_reflection: ['p_home_id', 'p_expected_revision', 'p_op_id', 'p_feeling', 'p_notes'],
   confirm_home_discovery_draft: ['p_search_id', 'p_draft_revision', 'p_confirmation_id', 'p_expected_priorities', 'p_priorities', 'p_private_context'],
+  confirm_home_discovery_vnext: ['p_search_id', 'p_draft_revision', 'p_confirmation_id', 'p_expected_priorities', 'p_priorities', 'p_private_context', 'p_vision_revision', 'p_vision'],
   create_buyer_invitation: ['p_invited_email'], create_client_record: ['p_client_name', 'p_draft_priorities', 'p_contact_email', 'p_contact_phone', 'p_preferred_locations', 'p_notes'],
   create_prospective_search: ['p_draft_priorities', 'p_client_name'], create_realtor_connection_request: ['p_invited_email'],
   create_realtor_suggestion: ['p_search_id', 'p_home'], create_search_realtor_invitation: ['p_search_id', 'p_invited_email'],
@@ -205,11 +215,11 @@ const API_FUNCTIONS = {
   remove_search_realtor: ['p_search_id', 'p_realtor_id'], resolve_cobuyer_compare_perspectives: ['p_search_id', 'p_home_ids'], resolve_cobuyer_lifecycle_signals: ['p_search_id', 'p_home_ids'],
   resolve_collaborator_search_context: ['p_search_id'], resolve_display_name: ['p_user_id', 'p_fallback'], resolve_realtor_buyer_priorities: ['p_search_ids'],
   resolve_shared_fact_priority_awareness: ['p_search_id'], resolve_shared_tour_reflections: ['p_search_id', 'p_home_ids'], revoke_search_invitation: ['p_invitation_id'],
-  save_home_discovery_draft: ['p_search_id', 'p_expected_revision', 'p_draft'], save_realtor_note: ['p_search_id', 'p_home_id', 'p_content'],
+  save_home_discovery_draft: ['p_search_id', 'p_expected_revision', 'p_draft'], save_home_vision: ['p_search_id', 'p_expected_revision', 'p_changes'], save_realtor_note: ['p_search_id', 'p_home_id', 'p_content'],
   start_home_tour: ['p_home_id', 'p_expected_revision', 'p_op_id', 'p_active'], suggest_home_tour: ['p_search_id', 'p_home_id'], suggestion_listing_identity: ['p_url', 'p_address'],
 };
 // Not callable by any API role: trigger bodies and internal helpers.
-const INTERNAL_FUNCTIONS = ['home_floor_plan_role_sees_all_objects', 'priorities_without_personal_places', 'realtor_connection_target_for'];
+const INTERNAL_FUNCTIONS = ['apply_home_vision', 'home_floor_plan_role_sees_all_objects', 'home_to_buy_document', 'lock_home_vision', 'priorities_without_personal_places', 'realtor_connection_target_for', 'require_home_to_buy'];
 const LEAVES = new Set(['remove_search_realtor']);
 
 dbTest('every function in the API is known, whatever its signature; no view exists; internals are not callable', () => {
@@ -243,11 +253,12 @@ dbTest('calling every API function as every person returns, raises and leaves be
     p_name: `${p.home.id}/x.png`, p_confirmed_priorities: {}, p_expected_revision: 0, p_draft_revision: 1, p_op_id: randomUUID(), p_confirmation_id: randomUUID(), p_feeling: 'love', p_notes: 'n',
     p_expected_priorities: {}, p_priorities: { searchType: 'purchase' }, p_private_context: null, p_invited_email: `new.${id}@example.com`, p_client_name: 'C', p_draft_priorities: {},
     p_contact_email: null, p_contact_phone: null, p_preferred_locations: [], p_home: { address: '11 Other Rd' }, p_note_id: randomUUID(), p_suggestion_id: suggested.data[0].suggestion_id,
-    p_reasons: [], p_other_text: null, p_prospective_search_id: recordId, p_fallback: 'x', p_invitation_id: randomUUID(), p_draft: {}, p_content: 'note', p_active: true, p_url: '', p_address: '1 A St', fn,
+    p_reasons: [], p_other_text: null, p_prospective_search_id: recordId, p_fallback: 'x', p_invitation_id: randomUUID(), p_draft: {}, p_content: 'note', p_vision_revision: 1, p_vision: { lifestyle: [] }, p_changes: { lifestyle: [] }, p_active: true, p_url: '', p_address: '1 A St', fn,
   });
   const people = [[p.outsider, null, 'outsider'], [p.removedRealtor, null, 'former Realtor'], [p.realtor, null, 'Realtor'], [p.coBuyer, 'COBUYER', 'co-buyer'], [p.owner, 'OWNER', 'owner']];
   const clean = (value, own, where) => {
-    const seen = text(value).replaceAll(own ? `ZZ-${own}-` : '\u0000', '');
+    const seen = text(value).replaceAll(own ? `ZZ-${own}-` : '\u0000', '').replaceAll(own ? `zz-${own.toLowerCase()}-` : '\u0000', '');
+    if (!own) assert.doesNotMatch(seen, /aging-in-place/, where);
     assert.doesNotMatch(seen, SENTINEL, where);
     if (!own) assert.doesNotMatch(seen, /41\.7654321|83\.7654321/, where);
   };
@@ -472,6 +483,8 @@ dbTest('the check stops on every missing, loosened or altered policy, function, 
     'another priorities reader runnable signed out': 'grant execute on function public.claim_prospective_search(uuid, jsonb, uuid) to anon;',
     'helper runnable by signed-in people': 'grant execute on function public.priorities_without_personal_places(jsonb) to authenticated;',
     'function owned by another role': 'alter function public.resolve_realtor_buyer_priorities(uuid[]) owner to service_role;',
+    'Home to Buy rule runnable by signed-in people': 'grant execute on function public.require_home_to_buy(uuid, uuid, jsonb) to authenticated;',
+    'Home to Buy rule altered': redefine('require_home_to_buy', `replace(d, 'declare', '-- edited' || chr(10) || 'declare')`),
     'a new function reads places': `create function public.shared_places(p_search_id uuid) returns setof text language sql security definer as $f$ select address from public.commute_destinations $f$;`,
     'a new SQL-body function reads places': `create function public.shared_places() returns bigint language sql security definer return (select count(*) from public.commute_destinations);`,
     'a view reads places': 'create view public.shared_places as select label from public.commute_destinations;',

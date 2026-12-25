@@ -41,7 +41,7 @@ export function criterionResolution(home, key, searchType, context = {}) {
     return { value, source: value === undefined ? null : 'answer', fact: undefined, link: null };
   }
   const resolved = resolveCriterionAnswer(home, key, foldLegacyCheckAliases(home?.checks, searchType), context);
-  const concept = homeFactConcept(key);
+  const concept = homeFactConcept(key, context);
   return { ...resolved, link: concept ? HOME_FACT_LINKS[concept] : null };
 }
 

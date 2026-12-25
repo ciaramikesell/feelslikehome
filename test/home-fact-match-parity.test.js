@@ -15,8 +15,8 @@ import { answerableCriteriaKeys, criterionAnswerPatch, criterionResolution } fro
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const MIGRATION = read('supabase/migrations/2026-11-02-home-facts-match-parity.sql');
 const PREVIOUS = read('supabase/migrations/2026-10-18-lot-size-units-match-parity.sql');
-// The newest scorer body (PR #187) answers every JS fact-backed key.
-const NEWEST = read('supabase/migrations/2026-11-16-home-facts-match-fulfillment.sql');
+// The newest scorer body answers every JS fact-backed key.
+const NEWEST = read('supabase/migrations/2026-12-25-no-garage-no-basement-match.sql');
 
 const CONDITIONS = [undefined, 'none', 'unfinished', 'partially_finished', 'finished'];
 const STYLES = [undefined, 'none', 'traditional', 'gardenview', 'walkout'];
@@ -144,7 +144,7 @@ test('Match Criteria: fact-backed criteria are answerable; clearing an override 
 /* ------------------------- JS ↔ SQL scorer contract ------------------------- */
 
 test('the SQL scorer answers exactly the JS fact-backed keys, and folds exactly the JS purchase aliases', () => {
-  const sqlFactKeys = [...NEWEST.matchAll(/when v_key (?:=|in \()\s*('[^)]*?')\)? then case/g)]
+  const sqlFactKeys = [...NEWEST.matchAll(/when (?:v_purchase and )?v_key (?:=|in \()\s*('[^)]*?')\)? then case/g)]
     .flatMap((match) => [...match[1].matchAll(/'([^']+)'/g)].map((key) => key[1]));
   assert.deepEqual(sqlFactKeys.sort(), Object.values(HOME_FACT_CRITERIA).flat().sort());
   const forward = [...NEWEST.match(/v_alias := case v_key([\s\S]*?)end;/)[1].matchAll(/when '([^']+)' then '([^']+)'/g)].map((match) => [match[1], match[2]]);

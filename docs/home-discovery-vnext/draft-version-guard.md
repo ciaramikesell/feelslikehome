@@ -1,6 +1,11 @@
 # Home Discovery: older versions never overwrite newer drafts
 
-**Release this before any VNext draft can exist in Production.** Drafts at version 1 or 2, which is every draft today, behave exactly as before. It does not depend on PR #236.
+**Released and closed, 25 December 2026.** The code went live with [PR #237](https://github.com/ciaramikesell/feelslikehome/pull/237), and the migration is applied in Production. Two read-only checks confirmed it:
+
+- **Draft guard:** all 11 preflight and verification rows true; no malformed, incompatible or unfinished newer draft.
+- **Places privacy**, run again afterwards: `APPLIED AND VERIFIED`.
+
+No draft was changed. The rest of this page is the record. Drafts at version 1 or 2 behave exactly as before.
 
 ## The problem
 
@@ -36,13 +41,13 @@ PR #233's Preview used the Production database. Discovery was on there from 24 D
 
 - **It stays exactly as it is.** The guard never applies to a confirmed draft. As with any confirmed draft, its owner's next Discovery round or places edit replaces it; their preferences stay.
 - **It is compatible with version 4.** A VNext draft can start over it, and an older version then can't overwrite that.
-- **An unfinished version 3 draft would not be safe.** Its owner would be asked to refresh, and PR #233 could no longer confirm it. The Preview deployment must be deleted before the migration.
+- **An unfinished version 3 draft would not be safe.** Its owner would be asked to refresh, and PR #233 could no longer confirm it. That Preview deployment and its flag were deleted before the migration.
 
 The check accepts none or one such draft. It fails on an unfinished draft above version 2, a second version 3 draft, anything above version 3, a missing or malformed version, or a version 3 draft that PR #233 would not have written or whose picks are not all saved. Never change a draft to make it pass.
 
-## Release
+## Release (completed)
 
-Each step needs approval. The app and the migration are safe in either order; both must be live before VNext drafts.
+Each step needed approval. The app and the migration are safe in either order; both must be live before VNext drafts.
 
 1. Delete PR #233's Preview deployment that has Discovery on, and its branch-only flag.
 2. Run `supabase/home-discovery-draft-version-guard-check.sql`. All 8 `preflight` rows must be true. The 3 `verification` rows are false until step 4.

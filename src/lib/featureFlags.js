@@ -35,6 +35,18 @@ export function homeDiscoveryV9Enabled(env = process.env) {
   return isFlagOn(env.FLH_HOME_DISCOVERY_V9);
 }
 
+//   FLH_HOME_DISCOVERY_VNEXT=on  Home Discovery VNext
+//                        (docs/home-discovery-vnext/). NOTHING READS THIS YET:
+//                        the foundations add data and private storage only.
+//                        When its screens exist it takes precedence over
+//                        FLH_HOME_DISCOVERY_V9, for Home to Buy only, and falls
+//                        back to V9 where its migrations are missing. Never set
+//                        it in Production without the founder's approval; what
+//                        it depends on is listed in foundations.md.
+export function homeDiscoveryVNextEnabled(env = process.env) {
+  return isFlagOn(env.FLH_HOME_DISCOVERY_VNEXT);
+}
+
 //   FLH_TOURING_EXPERIENCE=on  The Touring Experience
 //                        (docs/touring-experience/). On, for Home to Buy owners
 //                        and co-buyers: Saved Homes filters and card strips,

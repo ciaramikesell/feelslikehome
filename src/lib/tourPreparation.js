@@ -34,6 +34,8 @@ export const VISIT_HINTS = Object.freeze({
   'exterior:Fenced yard': 'Look for a fully enclosed yard, including the gates.',
   'exterior:Workshop Space': 'See whether there’s enough usable space for your projects.',
   'exterior:Garage': 'Look at the garage and how you would use it day to day.',
+  'exterior:No Garage': 'Look around the property for a garage, attached or detached.',
+  'features:No Basement': 'Look for stairs or a door to a lower level.',
   'features:Finished basement': 'Head downstairs and see how finished the lower level feels.',
   'features:Walkout basement': 'See whether the lower level opens directly outside.',
   'features:First-floor laundry': 'Look for the laundry on the main floor.',

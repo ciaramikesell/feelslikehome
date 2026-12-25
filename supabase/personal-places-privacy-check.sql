@@ -75,19 +75,20 @@ unchanged_fn(name, body) as (values
   ('is_search_realtor', '8ad843838f775d2f7c8effa38c9d0e48'),
   ('is_search_decision_maker', '3ba5b530d210a2a636ff9607234308f7'),
   ('resolve_display_name', '9d27205dea220530d1a160c83deece6f'),
-  ('resolve_cobuyer_compare_perspectives', 'abee645ea1373afe974e5a52458e9458'),
+  ('resolve_cobuyer_compare_perspectives', 'abee645ea1373afe974e5a52458e9458'), -- 2026-12-10
+  ('resolve_cobuyer_compare_perspectives', '4b7a48f4d10d8cf6194c0f43fb9b48e0'), -- 2026-12-25
   ('resolve_shared_fact_priority_awareness', '882f2a5c25107da4596b0062197c3871'),
   ('claim_prospective_search', '083c55fe6a5338d3e2d9ebe2505a6839'),
   ('confirm_home_discovery_draft', '71d769599157a3482bfb3f8a32080835')
 ),
 unchanged as (
   select u.name, (select count(*) from fn f where f.name = u.name) = 1
-    and exists (select 1 from fn f where f.name = u.name and f.body = u.body and f.definer and f.config in ('{search_path=public}', '{"search_path=\"\""}')
+    and exists (select 1 from fn f where f.name = u.name and f.body in (select k.body from unchanged_fn k where k.name = u.name) and f.definer and f.config in ('{search_path=public}', '{"search_path=\"\""}')
       and f.owned_by_table_owner
       -- The four that read priorities documents: never PUBLIC or signed out.
       -- (service_role, the server's own role, was never revoked from two.)
       and (f.grantees in ('authenticated', 'authenticated,service_role') or f.name in ('can_access_search', 'is_search_owner', 'is_search_member', 'is_search_realtor', 'is_search_decision_maker', 'resolve_display_name'))) as ok
-  from unchanged_fn u
+  from (select name from unchanged_fn group by name) u
 ),
 target as (
   select
@@ -119,6 +120,11 @@ other_readers as (
     and (p.prosrc ~* 'commute_destinations|search_member_priorities' or coalesce(pg_get_function_sqlbody(p.oid), '') ~* 'commute_destinations|search_member_priorities')
     and not (n.nspname = 'public' and (p.proname in (select name from unchanged_fn)
       or p.proname in ('resolve_collaborator_search_context', 'resolve_realtor_buyer_priorities')))
+    -- 2026-12-26: two internal rules that read only the search type, or whether a
+    -- person has priorities, and return nothing. By exact body, callable by nobody.
+    and not (n.nspname = 'public' and (p.proname::text, md5(replace(p.prosrc, chr(13), ''))) in (
+        ('require_home_to_buy', '0c0d455b2bf32c5179cce7e8d2165a2e'), ('apply_home_vision', '8862152b8a02100b893254214395bdd2'))
+      and not exists (select 1 from fn f where f.name = p.proname and f.grantees <> ''))
   union all
   select distinct vn.nspname || '.' || v.relname || ' (view)'
   from pg_depend d join pg_rewrite r on r.oid = d.objid join pg_class v on v.oid = r.ev_class join pg_namespace vn on vn.oid = v.relnamespace

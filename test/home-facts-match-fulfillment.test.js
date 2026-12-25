@@ -45,7 +45,7 @@ test('Garage over every type × spaces × qualifier: presence / absence / kind, 
   assert.equal(garageReading({ garageType: 'detached' }, 'carport'), true);
   assert.equal(garagePreferenceOf({ exterior: { garagePreference: 'carport' } }), 'any');
   assert.equal(garagePreferenceOf({}), 'any');
-  assert.deepEqual(homeFactContext({ exterior: { garagePreference: 'attached' } }), { garagePreference: 'attached' });
+  assert.deepEqual(homeFactContext({ searchType: 'purchase', exterior: { garagePreference: 'attached' } }), { garagePreference: 'attached' });
 });
 
 function garageBuyer(preference, tier = 'must') {
