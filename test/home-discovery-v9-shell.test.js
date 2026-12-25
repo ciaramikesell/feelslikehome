@@ -252,6 +252,7 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
   const own = (path) => /src\/components\/(discovery|neighborhood-desk)\//.test(path) || /src\/lib\/homeDiscovery(Flow|Draft|Catalog|Confirmation)\.js$/.test(path)
     || /src\/lib\/(featureFlags|supabase\/homeDiscoveryDrafts)\.js$/.test(path);
   const readers = sourceFiles(src).filter((path) => !own(path))
+    .filter((path) => !/\/(?:components|app\/dev)\/discovery-vnext\//.test(path)) // unreachable: home-discovery-vnext-screens.test.js
     .filter((path) => /components\/discovery\/|neighborhood-desk|homeDiscoveryFlow|homeDiscoveryDraft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
   // Work package C adds the flag-gated Home Profile, which reuses the
@@ -265,7 +266,7 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
     // Package 6: the commute route and the own-places loader read the flag
     // only to decide whether confirmed destinations are used at all.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
-    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    // The VNext engine reuses these; only its unreachable screens import it (home-discovery-vnext-screens.test.js).
     'lib/homeDiscoveryVNextDraft.js', 'lib/supabase/homeDiscoveryVNext.js',
   ].sort());
 });

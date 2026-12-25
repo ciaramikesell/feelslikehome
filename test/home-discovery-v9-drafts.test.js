@@ -466,6 +466,7 @@ test('flag: off by default, and only the flag-gated Discovery route (and its dev
   const src = new URL('src/', ROOT).pathname;
   const foundation = ['src/lib/homeDiscoveryCatalog.js', 'src/lib/homeDiscoveryDraft.js', 'src/lib/supabase/homeDiscoveryDrafts.js', 'src/lib/featureFlags.js', 'src/lib/homeDiscoveryFlow.js', 'src/lib/homeDiscoveryConfirmation.js'];
   const readers = sourceFiles(src).filter((path) => !foundation.some((file) => path.endsWith(file)))
+    .filter((path) => !/\/(?:components|app\/dev)\/discovery-vnext\//.test(path)) // unreachable: home-discovery-vnext-screens.test.js
     .filter((path) => /homeDiscoveryDraft|homeDiscoveryDrafts|home_discovery_drafts|_home_discovery_draft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
   // The Discovery screens, their services and preview, and the two pages:
@@ -484,7 +485,7 @@ test('flag: off by default, and only the flag-gated Discovery route (and its dev
     // Package 6: the commute route and the own-places loader read the flag
     // only to decide whether confirmed destinations are used at all.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
-    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    // The VNext engine reuses these; only its unreachable screens import it (home-discovery-vnext-screens.test.js).
     'lib/homeDiscoveryVNextDraft.js', 'lib/supabase/homeDiscoveryVNext.js',
   ].sort());
   // Neither foundation module reads the flag or the environment itself.
