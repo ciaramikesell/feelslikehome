@@ -221,7 +221,7 @@ Approved in principle. Options, estimated cost and the exact configuration are i
 | Order | Migration | Code order |
 | --- | --- | --- |
 | 1 | Personal places privacy. **Applied and verified** | Code first, then migration |
-| 2 | "None" for garage and basement | Migration before any screen offers it. PR #236's code has no such screen, so it can go live first |
+| 2 | "None" for garage and basement | Migration first |
 | 3 | Private lifestyle, path and personality columns; VNext confirmation | Migration before any screen uses it |
 | 4 | Draft version guard (PR #237). **Applied and verified**, before 2 and 3 | Done |
 | 5 | Commute removal in the Compare scorer, Home to Buy only | Together, in one short window |
