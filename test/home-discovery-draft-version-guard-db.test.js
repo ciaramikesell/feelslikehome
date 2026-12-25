@@ -9,11 +9,14 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON, POST_SNAPSHOT_MIGRATIONS } from './support/supabaseDb.mjs';
 import { createHomeDiscoveryDraft, HOME_DISCOVERY_DRAFT_VERSION, isNewerHomeDiscoveryDraft, markProfileEditDraft, normalizeHomeDiscoveryDraft, selectPreset, setImportantDestinations } from '../src/lib/homeDiscoveryDraft.js';
+import { normalizePriorities } from '../src/lib/constants.js';
+import { addCriterion } from '../src/lib/searchProfile.js';
 import * as Confirmation from '../src/lib/homeDiscoveryConfirmation.js';
 import { discoveryDraftKind, PROFILE_SAVE_OUTCOMES, runProfileSave } from '../src/lib/homeProfile.js';
 
 register('./support/aliasHooks.mjs', import.meta.url);
 const D = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
+const { loadHomeProfileState } = await import('../src/lib/supabase/homeProfile.js');
 const { acceptInvitation, createInvitation } = await import('../src/lib/supabase/collaboration.js');
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
@@ -169,12 +172,54 @@ dbTest('today’s drafts work exactly as before: save, version 1 upgrade, confir
   for (const [draft, revision] of [[{ version: 1 }, 3], [{ version: 2 }, 4], [{}, 5]]) assert.equal((await rawSave(p, draft, revision)).error, null, 'nothing is refused on versions 1 and 2');
 });
 
-dbTest('a confirmed newer draft is finished: a new round may replace it, and what it confirmed stays', async () => {
-  const p = buyer();
-  put(db, p, VNEXT, 'confirmed');
-  db.exec(`insert into public.search_member_priorities (search_id, user_id, priorities) values ('${p.search}', '${p.user}', '{"searchType":"purchase"}')`);
-  assert.equal((await D.openHomeDiscoveryDraft(p.client, p.search, p.user)).draft.version, 2);
-  assert.deepEqual(db.admin(`select priorities from public.search_member_priorities where user_id = '${p.user}'`)[0].priorities, { searchType: 'purchase' });
+// The 36 featured VNext criteria and the two None choices, as stored.
+const VNEXT_KEYS = [
+  'features:Single-Floor Living', 'features:ADA Accessibility', 'features:Home office', 'features:Flexible Bonus Room', 'features:Formal Entryway or Foyer',
+  'features:Laundry Room', 'features:Primary ensuite', 'features:Walk-in Closets', 'features:Separate Shower / Tub', 'features:Guest Bedroom with Private Bathroom',
+  'features:First-Floor Bedroom', 'features:Jack-and-Jill Bathroom', 'features:Kitchen Island', 'features:Walk-in Pantry', 'features:Formal Dining Room',
+  'features:Eat-in Kitchen', 'features:Kitchen Overlooking the Backyard', 'features:Ample Kitchen Cabinetry', 'features:Sunroom', 'exterior:Fenced yard',
+  'exterior:Garden Space', 'exterior:Patio / deck', 'exterior:Covered Front Porch', 'exterior:Pool', 'features:Fireplace', 'features:High Ceilings',
+  'features:Large Windows', 'features:Central air', 'features:Energy-Efficient Home', 'features:Crown Molding & Detailed Trim', 'location:Walkable Neighborhood',
+  'location:Low-Traffic Street', 'location:Generous Distance Between Homes', 'location:No HOA', 'location:Cul-de-Sac', 'location:Near waterfront', 'exterior:No Garage',
+  'features:No Basement',
+];
+const levelOfKey = (doc, key) => doc[key.slice(0, key.indexOf(':'))]?.tiers?.[key.slice(key.indexOf(':') + 1)] ?? null;
+
+dbTest('a confirmed newer draft is finished: going back to the older Discovery or Home Profile and editing places keeps everything it confirmed', async () => {
+  // The private columns PR 236 adds, so this package proves on its own that the
+  // older functions leave them alone.
+  db.exec(`alter table public.home_discovery_private_context add column if not exists lifestyle_answers jsonb, add column if not exists discovery_path text,
+    add column if not exists home_personality jsonb, add column if not exists personality_calculated_at timestamptz`);
+  const confirmed = VNEXT_KEYS.reduce((doc, key, i) => addCriterion(doc, { categoryKey: key.slice(0, key.indexOf(':')), label: key.slice(key.indexOf(':') + 1), kind: 'check' }, ['must', 'important', 'nice'][i % 3]),
+    { ...normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' }), budget: { value: '650000', tier: 'must' } });
+  const places = [{ label: 'Work', address: '1 Main St', maxDriveMinutes: 30 }];
+  for (const route of ['Discovery', 'Home Profile']) {
+    const p = buyer();
+    const args = [p.client, p.search, p.user];
+    put(db, p, VNEXT, 'confirmed');
+    db.exec(`insert into public.search_member_priorities (search_id, user_id, priorities) values ('${p.search}', '${p.user}', $j$${JSON.stringify(confirmed)}$j$);
+      insert into public.home_discovery_private_context (search_id, user_id, important_destinations, lifestyle_answers, discovery_path, home_personality, personality_calculated_at)
+      values ('${p.search}', '${p.user}', '[]', '["gardening"]', 'full', '{"key":"garden-keeper"}', now())`);
+    const stored = () => db.admin(`select o.priorities, c.lifestyle_answers, c.discovery_path, c.home_personality, c.personality_calculated_at from public.search_member_priorities o
+      join public.home_discovery_private_context c using (search_id, user_id) where o.user_id = '${p.user}'`)[0];
+    const before = stored();
+    assert.ok(VNEXT_KEYS.every((key, i) => levelOfKey(before.priorities, key) === ['must', 'important', 'nice'][i % 3]));
+    if (route === 'Discovery') {
+      await D.openHomeDiscoveryDraft(...args);
+      const { revision } = await D.updateHomeDiscoveryDraft(...args, (draft) => setImportantDestinations(draft, places));
+      await D.confirmHomeDiscoveryDraft(...args, { reviewedRevision: revision, confirmationId: randomUUID() });
+    } else {
+      const services = {
+        load: () => loadHomeProfileState(...args), saveDraft: (draft, expected) => D.saveHomeDiscoveryDraft(p.client, p.search, draft, expected),
+        confirm: (input) => D.confirmHomeDiscoveryDraft(...args, input), confirmationStatus: (id) => D.homeDiscoveryConfirmationStatus(...args, id),
+      };
+      const editDraft = setImportantDestinations(createHomeDiscoveryDraft((await services.load()).confirmed), places);
+      assert.equal((await runProfileSave({ services, editDraft, attempt: {} })).outcome, PROFILE_SAVE_OUTCOMES.SAVED);
+    }
+    assert.deepEqual(stored(), before, `${route}: preferences, levels, answers and Home Personality`);
+    assert.deepEqual((await D.loadPrivateDiscoveryContext(...args)).importantDestinations, places, `${route}: only the places changed`);
+    assert.deepEqual([row(db, p).status, row(db, p).draft.version], ['confirmed', 2]);
+  }
 });
 
 dbTest('two people on one search are guarded separately; deleting an account or a search still removes its drafts', async () => {

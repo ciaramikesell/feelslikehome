@@ -28,6 +28,8 @@ Tabs opened before this release show their existing "couldn't open" or "couldn't
 
 Protection covers drafts **in progress**. Once confirmed, the answers are saved in their own places, and the draft row is only a record. A new round or a Home Profile edit of places replaces it, as today. Protecting it too would stop people from editing places if VNext were ever switched off.
 
+Tested both ways: after a VNext confirmation, editing places in the older Discovery or in Home Profile leaves all 36 featured preferences, both None choices, every level, the lifestyle answers and the Home Personality exactly as they were. Only what the person changes, changes.
+
 ## Release
 
 Each step needs approval. The app and the migration are safe in either order; both must be live before VNext drafts.
