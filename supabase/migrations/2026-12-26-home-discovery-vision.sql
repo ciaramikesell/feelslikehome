@@ -52,6 +52,8 @@
 --
 -- Requires 2026-12-09-home-discovery-drafts.sql and
 -- 2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql.
+-- Release after 2026-12-27-home-discovery-draft-version-guard.sql (applied and
+-- verified in Production, 25 December 2026), which protects the drafts VNext writes.
 -- Check: supabase/home-discovery-vision-check.sql, before and after. Re-runnable.
 -- Rollback: drop the six functions. Leave the columns and sequence in place, unused, so
 -- nobody's private answers are destroyed.

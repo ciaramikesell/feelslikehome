@@ -61,6 +61,10 @@ checks(phase, check_name, ok, detail) as (
     exists (select 1 from pg_constraint where conrelid = (select oid from ctx) and contype = 'u' and pg_get_constraintdef(oid) = 'UNIQUE (search_id, user_id)'), 'unique (search_id, user_id)'
   union all select 'preflight', 'owner and decision-maker tests exist',
     to_regprocedure('public.is_search_owner(uuid,uuid)') is not null and to_regprocedure('public.is_search_decision_maker(uuid,uuid)') is not null, 'used by the new functions'
+  union all select 'preflight', 'the draft version guard is on',
+    (select count(*) from fn where name = 'guard_home_discovery_draft_version' and body = '8aaee0668a7b12f0d2dd1dff086a974d') = 1
+      and coalesce((select array_agg(t.tgname::text || '|' || t.tgtype || '|' || t.tgenabled::text) = array['home_discovery_drafts_version_guard|27|O']
+        from pg_trigger t join fn on fn.oid = t.tgfoid where fn.name = 'guard_home_discovery_draft_version' and t.tgrelid = to_regclass('public.home_discovery_drafts')), false), '2026-12-27-home-discovery-draft-version-guard.sql goes first'
   union all select 'verification', 'the five columns exist, with the right types',
     not exists (select 1 from columns e where not exists (select 1 from information_schema.columns c
       where c.table_schema = 'public' and c.table_name = 'home_discovery_private_context' and c.column_name = e.name and c.data_type = e.type and c.is_nullable = e.nullable)), 'applied'

@@ -17,12 +17,14 @@
 // client; test/home-discovery-v9-journey.test.js checks they match.
 export const DRAFT_CONFLICT = 'home_discovery_draft_conflict';
 export const CONFLICTS_UNRESOLVED = 'home_discovery_conflicts_unresolved';
+export const NEWER_DRAFT = 'home_discovery_draft_newer_version';
 
 export const CONFIRMATION_OUTCOMES = Object.freeze({
   CONFIRMED: 'confirmed', // done (recovered: true when found after a lost response)
   BLOCKED: 'blocked', // the draft could not be saved first; nothing confirmed
   CONFLICTS: 'conflicts', // competing edits to resolve; nothing confirmed
   RELOADED: 'reloaded', // the draft changed elsewhere; nothing confirmed
+  NEWER_VERSION: 'newer_version', // a later app version holds the draft; nothing confirmed
   FAILED: 'failed', // known not confirmed: the draft is still open
   UNKNOWN: 'unknown', // no answer, and the outcome could not be checked
 });
@@ -53,6 +55,7 @@ export async function runDiscoveryConfirmation({ services, flush, attempt, makeI
     reviewed = await services.review();
   } catch (error) {
     if (error?.code === DRAFT_CONFLICT) return { outcome: O.RELOADED };
+    if (error?.code === NEWER_DRAFT) return { outcome: O.NEWER_VERSION };
     return { outcome: O.FAILED };
   }
   if (reviewed.conflicts.length) return { outcome: O.CONFLICTS, conflicts: reviewed.conflicts, confirmed: reviewed.confirmed };
@@ -67,6 +70,7 @@ export async function runDiscoveryConfirmation({ services, flush, attempt, makeI
   } catch (error) {
     if (error?.code === CONFLICTS_UNRESOLVED && error.conflicts?.length) return { outcome: O.CONFLICTS, conflicts: error.conflicts };
     if (error?.code === DRAFT_CONFLICT) return { outcome: O.RELOADED };
+    if (error?.code === NEWER_DRAFT) return { outcome: O.NEWER_VERSION };
     // 5. No answer, or an error: the write may still have happened. Ask once.
     const status = await earlierAttempt(services, attempt);
     if (status === 'confirmed') return { outcome: O.CONFIRMED, recovered: true };

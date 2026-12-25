@@ -17,7 +17,7 @@ The first implementation package. It adds data, private storage and approved sco
 
 - **24 reused criteria and 12 new ones, not 25 and 11.** The plan counted Dedicated Laundry Room as existing. Only PR #233 has it; nothing on main stores `features:Laundry Room`. It stays separate from First-floor laundry, which says where the laundry is.
 - **Reused criteria keep their stored names.** VNext wording lives in the VNext catalog, so My Search, V9 and rentals read as before.
-- **The None migration has a new date** (25 December, was 24), so file order is apply order after the places privacy migration.
+- **Production's order is not file-name order.** The draft version guard (27 December) was applied first; None (25) and private storage (26) follow. The test database and the Preview setup file use Production's order. A test shows that both orders give the same database.
 - **None is Home to Buy only.** PR #233 would also have applied it to a renter or investor who typed "No Garage" themselves. Both scorers now leave those searches as they were.
 - **The places privacy check** accepts the Compare scorer from before or after the None migration, so it still says `APPLIED AND VERIFIED` afterwards.
 - **V9 is live, so its confirmation function is untouched.** VNext has its own, which calls it.
@@ -78,7 +78,7 @@ All 56 choices have a photo, mapped by exact file name. Formats are recorded fro
 
 1. Places privacy migration verified. **Done, 25 December 2026.**
 2. None and private storage migrations applied and verified.
-3. A Discovery that refuses newer drafts instead of overwriting them, live before any VNext draft exists.
+3. A Discovery that refuses newer drafts instead of overwriting them, live before any VNext draft exists. **Done, 25 December 2026** ([record](draft-version-guard.md)).
 4. The Discovery engine, then every screen package.
 5. Commute removed from Home to Buy Match, reviewed separately.
 6. An isolated Preview database, with VNext accepted there first.
@@ -90,22 +90,42 @@ VNext takes precedence over `FLH_HOME_DISCOVERY_V9`, which is on in Production. 
 
 ## Migrations
 
-**Migration 1 is applied and verified in Production** (25 December 2026, `APPLIED AND VERIFIED`; ambiguous ownership 0). Do not run it again.
+| Order | Migration | Status | Check |
+| --- | --- | --- | --- |
+| 1 | `2026-12-24-personal-places-privacy.sql` | **Applied and verified**, 25 December 2026 | `personal-places-privacy-check.sql` |
+| 2 | `2026-12-27-home-discovery-draft-version-guard.sql` | **Applied and verified**, 25 December 2026 | `home-discovery-draft-version-guard-check.sql` |
+| 3 | `2026-12-25-no-garage-no-basement-match.sql` | Not applied | `no-garage-no-basement-match-check.sql` |
+| 4 | `2026-12-26-home-discovery-vision.sql` | Not applied | `home-discovery-vision-check.sql` |
+| 5 | Commute removal in Compare, Home to Buy only | Not written | |
+| 6 | Starting suggestions for co-buyers | Not written | |
 
-Migrations 2 and 3 have run only on local test databases. Each needs its own approval. Run its check before and after.
+Do not run 1 or 2 again. 3 and 4 have run only on local test databases, and each needs its own approval.
 
-| Order | Migration | Check |
-| --- | --- | --- |
-| 1 (done) | `2026-12-24-personal-places-privacy.sql` | `personal-places-privacy-check.sql` |
-| 2 | `2026-12-25-no-garage-no-basement-match.sql` | `no-garage-no-basement-match-check.sql` |
-| 3 | `2026-12-26-home-discovery-vision.sql` | `home-discovery-vision-check.sql` |
-| 4 | `2026-12-27-home-discovery-draft-version-guard.sql` (its own package; can go first) | `home-discovery-draft-version-guard-check.sql` |
-| 5 | Commute removal in Compare, Home to Buy only (not written) | |
-| 6 | Starting suggestions for co-buyers (not written) | |
+## Release order
 
-This code is safe before 2 and 3: no screen offers None or uses the storage. The one exception is a buyer who typed exactly "No Garage" or "No Basement" as their own priority. The None check counts them; if there are any, apply 2 first.
+Each step needs approval. Stop at any result other than the one shown.
 
-**Rollback:** 2, re-apply `2026-12-10-garage-capacity-match.sql`. 3, drop the six functions and leave the columns and sequence, so no one's answers are lost.
+1. **Check Production.** Run the four checks above. All are read-only.
+
+   | Check | Expect before 3 and 4 |
+   | --- | --- |
+   | Places privacy | First row `APPLIED AND VERIFIED` |
+   | Draft guard | All 11 preflight and verification rows true |
+   | None | 4 preflight rows true. Verification: "scorer body" false, "callable by signed-in users only" true. Note the two `info` counts |
+   | Private storage | 8 preflight rows true, 6 verification rows false |
+
+2. **Merge and deploy the code.** Nothing on screen changes, and the VNext flag stays unset. Check the deployment and the signed-out pages.
+3. **Apply None.** Run the None check again: all 6 preflight and verification rows true. Then places privacy: `APPLIED AND VERIFIED`.
+4. **Apply private storage.** Run its check again: all 14 preflight and verification rows true. Then places privacy and the draft guard, as in step 1.
+5. **Stop.** The flag stays unset until the rest of "Before the VNext flag can be turned on" is done.
+
+**Why this order.** The code is safe before 3 and 4, because no screen offers None or uses the storage. The one exception is a buyer who typed exactly "No Garage" or "No Basement" as their own priority: Match and Compare would differ until None is applied. The None check counts them. If a count is above 0, apply None right after the deployment.
+
+**While it runs.** Private storage adds columns to one small table and waits at most 5 seconds for it. If it reports a lock timeout, or any other error, nothing was changed. After a lock timeout it can be run again; after any other error, stop.
+
+Each migration is one transaction and can be run twice. `test/home-discovery-vnext-release-db.test.js` rehearses the whole sequence from Production's current state: every check at every step, every stored row and Compare score unchanged, the live Discovery still working, places still private, newer drafts still protected, and both rollbacks.
+
+**Rollback:** None, re-apply `2026-12-10-garage-capacity-match.sql`. Private storage, drop the six functions and leave the columns and sequence, so no one's answers are lost.
 
 ## Going back to the older Discovery
 
@@ -119,7 +139,7 @@ node scripts/build-preview-database-setup.mjs preview-setup.sql
 
 It connects to nothing. The file stops at once if the project already has FLH tables or accounts. Nothing has been created.
 
-Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage and home photos. Connecting Vercel Preview to it is a separate, approved step. The file also restores the table access that Supabase stopped giving new projects in May 2026; without it, the app could not read anything. `test/preview-database-setup-db.test.js` builds an empty project with Supabase's current defaults and compares every table, column, sequence and function grant, row security setting, policy, trigger and bucket with a database built the way Production's was.
+Use a separate free Supabase project. The person who creates it runs the file once in that project's SQL Editor, then the checks for places privacy (expect `APPLIED AND VERIFIED`), None, private storage, the draft guard, home photos and floor plans. Connecting Vercel Preview to it is a separate, approved step. The file also restores the table access that Supabase stopped giving new projects in May 2026; without it, the app could not read anything. `test/preview-database-setup-db.test.js` builds an empty project with Supabase's current defaults and compares every table, column, sequence and function grant, row security setting, policy, trigger and bucket with a database built the way Production's was.
 
 ## Safeguard review
 
@@ -133,4 +153,4 @@ The storage check now compares the exact text of every constraint, the exact lis
 | Every write on six kinds of rental and investment search, and on an unstated one, as organizer and co-buyer | Refused, nothing changed |
 | The live V9 confirmation on the same searches | Still works |
 | Explore First by organizer, Realtor, outsider, and a co-buyer with priorities | Refused |
-| 25 deliberate mistakes in grants, constraints, owners, policies, sequence and functions | Check fails each time |
+| 28 deliberate mistakes in grants, constraints, owners, policies, sequence, functions and the draft guard | Check fails each time |

@@ -25,6 +25,8 @@ A connected Realtor still reads current buyers' priorities, through
 
 **Closed on 25 December 2026.** The code went live with PR #234, and the migration is applied in Production. The founder's read-only Production check returned `APPLIED AND VERIFIED`: every required and post-migration check is true, ambiguous ownership is 0, no place belongs to a former owner, and no shared address is stored twice.
 
+It was run again the same day, after the draft version guard was applied, and returned `APPLIED AND VERIFIED` again.
+
 Do not run the migration again. No data cleanup is needed: the historical copies with no matching place are informational and stay as they are. The steps below are kept as a record.
 
 ## Release order

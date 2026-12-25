@@ -32,7 +32,7 @@ The exact conflicts are in `VNEXT_ABSENCES` (`src/lib/homeDiscoveryVNextCatalog.
 
 `supabase/migrations/2026-12-25-no-garage-no-basement-match.sql` replaces the Compare scorer's body: the 2026-12-10 body plus the two readings. Same signature, access check and grants. No table, column or row is touched. Re-runnable.
 
-**It has not been applied to any live database.** Order:
+**It has not been applied to any live database.** Its place in the release is in [foundations](home-discovery-vnext/foundations.md#release-order). Order:
 
 1. Run `supabase/no-garage-no-basement-match-check.sql`. Every `preflight` row must be ok.
 2. Apply the migration.

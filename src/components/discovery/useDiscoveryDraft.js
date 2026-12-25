@@ -13,12 +13,16 @@
 // is untouched until the buyer confirms.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { NEWER_DRAFT } from '@/lib/homeDiscoveryConfirmation';
 
 const SAVE_DELAY_MS = 600;
 
 export function useDiscoveryDraft(services) {
   const [state, setState] = useState({ status: 'idle', draft: null, confirmed: null, privateContext: null, error: null });
   const [saveState, setSaveState] = useState('idle');
+  // A later app version holds the draft: { lostChange } once known. Nothing here
+  // can be saved any more, so what was pending is let go and the buyer is told.
+  const [newer, setNewer] = useState(null);
   const draftRef = useRef(null);
   const pending = useRef([]);
   const inflight = useRef(null);
@@ -28,6 +32,16 @@ export function useDiscoveryDraft(services) {
   const show = useCallback((draft) => {
     draftRef.current = draft;
     setState((current) => ({ ...current, draft }));
+  }, []);
+
+  const noteNewer = useCallback((error) => {
+    if (error?.code !== NEWER_DRAFT) return false;
+    clearTimeout(timer.current);
+    const lostChange = pending.current.length > 0;
+    pending.current = [];
+    setSaveState('idle');
+    setNewer((current) => ({ lostChange: lostChange || Boolean(current?.lostChange) }));
+    return true;
   }, []);
 
   // Creates or resumes this participant's draft (openHomeDiscoveryDraft).
@@ -40,11 +54,12 @@ export function useDiscoveryDraft(services) {
       setState({ status: 'ready', draft: result.draft, confirmed: result.confirmed ?? null, privateContext: result.privateContext ?? null, error: null });
       return result.draft;
     }).catch((error) => {
+      noteNewer(error);
       setState((current) => ({ ...current, status: 'error', error }));
       throw error;
     }).finally(() => { opening.current = null; });
     return opening.current;
-  }, [services]);
+  }, [noteNewer, services]);
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
@@ -67,13 +82,14 @@ export function useDiscoveryDraft(services) {
       } catch (error) {
         pending.current = [...operations, ...pending.current];
         setSaveState('error');
+        if (noteNewer(error)) return false;
         if (typeof console !== 'undefined') console.warn('Discovery draft not saved', error?.code || error?.message);
         return false;
       }
     })();
     inflight.current = run;
     try { return await run; } finally { inflight.current = null; }
-  }, [services, show]);
+  }, [noteNewer, services, show]);
 
   // Applies one draft operation now and saves it soon. A refused operation
   // (HomeDiscoveryDraftError) throws to the caller and changes nothing.
@@ -99,11 +115,11 @@ export function useDiscoveryDraft(services) {
   // nothing is pending, so no unsaved change is ever dropped.
   const reload = useCallback(async () => {
     if (pending.current.length) return draftRef.current;
-    const result = await services.open();
+    const result = await services.open().catch((error) => { noteNewer(error); throw error; });
     draftRef.current = result.draft;
     setState((current) => ({ ...current, status: 'ready', draft: result.draft, confirmed: result.confirmed ?? null, privateContext: result.privateContext ?? current.privateContext, error: null }));
     return result.draft;
-  }, [services]);
+  }, [noteNewer, services]);
 
   // Leaving the page, or the app going to the background, saves what is pending.
   useEffect(() => {
@@ -118,5 +134,5 @@ export function useDiscoveryDraft(services) {
     };
   }, [flush]);
 
-  return { ...state, saveState, open, apply, flush, adopt, reload };
+  return { ...state, saveState, newer, noteNewer, open, apply, flush, adopt, reload };
 }

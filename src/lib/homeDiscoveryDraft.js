@@ -50,6 +50,12 @@ import { normalizeSearchAreas } from './searchAreas.js';
 // the earlier seven-screen numbering; their progress is mapped when read.
 export const HOME_DISCOVERY_DRAFT_VERSION = 2;
 
+// A draft saved by a later app version. normalizeHomeDiscoveryDraft would drop
+// what this version does not know, so such a draft is never opened, saved over
+// or confirmed here (homeDiscoveryDrafts.js). The database refuses it as well
+// (supabase/migrations/2026-12-27-home-discovery-draft-version-guard.sql).
+export const isNewerHomeDiscoveryDraft = (raw) => Number.isFinite(raw?.version) && raw.version > HOME_DISCOVERY_DRAFT_VERSION;
+
 // Draft version -> { old screen number: current screen number }. Version 1's
 // Screen 5 (Outdoor) and Screen 6 (Architectural) are both today's Step 5;
 // its Screen 7 (Final review) is today's Step 6. Screens 1–4 are unchanged.

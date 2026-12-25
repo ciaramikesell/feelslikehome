@@ -61,6 +61,9 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   // The single-statement 2026-12-14 form reaches the same definitions.
   { file: 'supabase/migrations/2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql' },
   { file: 'supabase/migrations/2026-12-24-personal-places-privacy.sql' },
+  // Applied in Production before the two below, whose file names are earlier.
+  // Either order gives the same database (test/home-discovery-vnext-release-db.test.js).
+  { file: 'supabase/migrations/2026-12-27-home-discovery-draft-version-guard.sql' },
   { file: 'supabase/migrations/2026-12-25-no-garage-no-basement-match.sql' },
   { file: 'supabase/migrations/2026-12-26-home-discovery-vision.sql' },
 ];

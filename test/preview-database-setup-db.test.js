@@ -65,7 +65,7 @@ dbTest('row security is on for every table, and signed-out visitors reach no pri
 
 dbTest('the operator checks pass, and the access check finds each kind of change', () => {
   assert.equal(preview.admin(read('personal-places-privacy-check.sql'))[0].detail, 'APPLIED AND VERIFIED');
-  for (const file of ['no-garage-no-basement-match-check.sql', 'home-discovery-vision-check.sql', 'home-photos-storage-check.sql', 'home-floor-plans-verification.sql']) {
+  for (const file of ['no-garage-no-basement-match-check.sql', 'home-discovery-vision-check.sql', 'home-discovery-draft-version-guard-check.sql', 'home-photos-storage-check.sql', 'home-floor-plans-verification.sql']) {
     assert.deepEqual(preview.admin(read(file)).filter((row) => row.ok === false), [], file);
   }
   const check = accessCheckSql(access(preview));

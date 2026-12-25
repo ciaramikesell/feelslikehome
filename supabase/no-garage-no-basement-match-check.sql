@@ -6,7 +6,7 @@
 -- ids, emails, addresses or preferences). Run it in the Supabase SQL Editor of
 -- the project:
 --   * before applying: every phase = 'preflight' row must show ok = true, and
---     the first 'verification' row shows ok = false (not applied yet);
+--     the 'scorer body' verification row shows ok = false (not applied yet);
 --   * after applying: every preflight and verification row must show ok = true.
 -- The 'info' rows count documents that already hold either criterion (expected
 -- 0 until Home Discovery VNext offers them).

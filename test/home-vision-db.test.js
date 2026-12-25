@@ -438,6 +438,9 @@ dbTest('the operator check fails for a wrong grant, constraint, owner, policy, s
     [`create policy extra on ${TABLE} for select using (true);`, /only their own row/],
     [`alter policy home_discovery_private_context_own_select on ${TABLE} to authenticated;`, /only their own row/],
     [`grant update on ${TABLE} to authenticated;`, /cannot write the table/],
+    ['drop trigger home_discovery_drafts_version_guard on public.home_discovery_drafts;', /version guard is on/],
+    ['alter table public.home_discovery_drafts disable trigger home_discovery_drafts_version_guard;', /version guard is on/],
+    [`create or replace function public.guard_home_discovery_draft_version() returns trigger language plpgsql set search_path = '' as 'begin return new; end';`, /version guard is on/],
   ];
   for (const [change, expected] of cases) assert.ok(failing(change).some((name) => expected.test(name)), change);
 });

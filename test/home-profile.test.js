@@ -469,7 +469,8 @@ test('persistence: compare-and-swap on the existing updated_at; no new table, co
   const migrations = readdirSync(new URL('supabase/migrations/', ROOT)).filter((name) => name > '2026-12-10-garage-capacity-match.sql');
   assert.deepEqual(migrations, ['2026-12-11-home-tour-reflections.sql', '2026-12-12-home-tour-reflections-guard-conflict-errcode.sql',
     '2026-12-13-home-discovery-drafts-conflict-errcode.sql', '2026-12-14-home-discovery-drafts-conflict-errcode-atomic.sql',
-    '2026-12-24-personal-places-privacy.sql', '2026-12-25-no-garage-no-basement-match.sql', '2026-12-26-home-discovery-vision.sql']);
+    '2026-12-24-personal-places-privacy.sql', '2026-12-25-no-garage-no-basement-match.sql', '2026-12-26-home-discovery-vision.sql',
+    '2026-12-27-home-discovery-draft-version-guard.sql']);
   // The drafts conflict fix (both forms) restates confirm_home_discovery_draft,
   // whose body writes the participant's own row exactly as before; neither
   // changes a table, policy, trigger or grant
