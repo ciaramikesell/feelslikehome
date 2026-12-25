@@ -3,15 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as E from '../src/lib/homeDiscoveryVNextDraft.js';
-import { PERSONALITY_ARCHETYPES, PERSONALITY_THEMES, calculateHomePersonality, homePersonalityView } from '../src/lib/homeDiscoveryVNextPersonality.js';
-import { VNEXT_FEATURES, VNEXT_LIFESTYLE } from '../src/lib/homeDiscoveryVNextCatalog.js';
+import { NEUTRAL_PERSONALITY, PERSONALITY_ARCHETYPES, PERSONALITY_THEMES, calculateHomePersonality, homePersonalityView } from '../src/lib/homeDiscoveryVNextPersonality.js';
+import { VNEXT_FEATURES, VNEXT_LIFESTYLE, VNEXT_MORE_OPTIONS, vnextFeature, vnextOption } from '../src/lib/homeDiscoveryVNextCatalog.js';
 import { normalizePriorities } from '../src/lib/constants.js';
 import { addCriterion } from '../src/lib/searchProfile.js';
 import { computeMatch } from '../src/lib/matching.js';
 import * as V9 from '../src/lib/homeDiscoveryDraft.js';
 
 const BUY = { searchType: 'purchase', onboardingSearchType: 'home_buy' };
-const FENCED = 'exterior:Fenced yard', UNFENCED = 'exterior:Unfenced Yard', GARAGE = 'exterior:Garage', NO_GARAGE = 'exterior:No Garage', FIREPLACE = 'features:Fireplace';
+const FENCED = 'exterior:Fenced yard', GARAGE = 'exterior:Garage', NO_GARAGE = 'exterior:No Garage', FIREPLACE = 'features:Fireplace';
 const doc = (levels = {}, extra = {}) => Object.entries(levels).reduce((d, [key, tier]) => addCriterion(d, { categoryKey: key.split(':')[0], label: key.slice(key.indexOf(':') + 1), kind: 'check' }, tier), normalizePriorities({ ...BUY, ...extra }));
 const tier = (d, key) => d[key.split(':')[0]].tiers[key.slice(key.indexOf(':') + 1)];
 const board = (draft) => Object.fromEntries(E.boardView(draft).columns.map((c) => [c.level, c.chips.map((chip) => chip.label)]));
@@ -116,10 +116,10 @@ test('a garage confirmed for either type survives Either, and an unneeded baseme
 });
 
 test('contradictory yards are asked about, never dropped silently', () => {
-  const draft = run(E.createVNextDraft(), feature('fenced-yard'), feature('exterior:Privacy Fencing'));
+  const draft = run(E.createVNextDraft(), feature('fenced-yard'), feature('privacy-fence'));
   assert.equal(E.boardView(draft).total, 2, 'a fenced yard and a privacy fence stand together');
-  assert.throws(() => E.setFeature(draft, UNFENCED, true), (error) => error.code === 'conflicting_choice' && error.details.conflicts.length === 2);
-  assert.deepEqual(board(E.setFeature(draft, UNFENCED, true, { replace: true })).important, ['Unfenced Yard']);
+  assert.throws(() => E.setFeature(draft, 'unfenced-yard', true), (error) => error.code === 'conflicting_choice' && error.details.conflicts.length === 2);
+  assert.deepEqual(board(E.setFeature(draft, 'unfenced-yard', true, { replace: true })).important, ['Unfenced Yard']);
 });
 
 test('add your own finds the existing feature first and keeps anything else as typed', () => {
@@ -128,8 +128,9 @@ test('add your own finds the existing feature first and keeps anything else as t
   assert.deepEqual(add('  walk-in CLOSET '), ['Walk-in Closet']);
   assert.deepEqual(add('primary ensuite'), ['Private Primary Bath']);
   assert.deepEqual(add('Reading nook'), ['Reading nook']);
-  assert.deepEqual(add('Hardwood Floors'), ['Hardwood Flooring'], 'by the name the app already uses');
-  refused(() => add('Natural Light'), 'retired_identity');
+  assert.deepEqual(add('Hardwood Floors'), ['Hardwood Floors']);
+  assert.deepEqual([add('breakfast nook'), add('Natural light'), add('gas stove')], [['Eat-in Kitchen'], ['Natural Light'], ['Gas Cooking']], 'other names for the same thing');
+  refused(() => add('Updated Bathrooms'), 'retired_identity');
   refused(() => add('commute'), 'invalid_value');
   refused(() => add('   '), 'invalid_value');
   refused(() => E.addOwnFeature(E.setGarageCapacity(start, '2'), 'No garage', 'indoor-outdoor'), 'conflicting_choice');
@@ -137,7 +138,7 @@ test('add your own finds the existing feature first and keeps anything else as t
   assert.equal(E.boardView(E.addOwnFeature(once, 'reading  NOOK', 'functionality')).total, 1);
   assert.equal(E.selectionsView(once).categories[4].others[0].label, 'Reading nook');
   assert.equal(E.planVNextConfirmation(once, null).priorities.features.customItems.find((i) => i.label === 'Reading nook').source, 'custom');
-  assert.deepEqual(E.matchingFeatures('pantry').map((m) => m.label), ['Walk-in Pantry']);
+  assert.deepEqual(E.matchingFeatures('pantry').map((m) => m.label), ['Walk-in Pantry', 'Butler’s Pantry']);
 });
 
 test('the board: a move changes one chip’s level only; undo restores that chip only', () => {
@@ -151,7 +152,7 @@ test('the board: a move changes one chip’s level only; undo restores that chip
   refused(() => E.moveChip(start, FENCED, 'must'), 'not_in_collection');
   refused(() => E.moveChip(start, FIREPLACE, 'dontcare'), 'invalid_bucket');
   const fence = E.setFeature(start, 'fenced-yard', true);
-  const swapped = E.setFeature(fence, UNFENCED, true, { replace: true });
+  const swapped = E.setFeature(fence, 'unfenced-yard', true, { replace: true });
   refused(() => E.restoreChip(swapped, E.chipSnapshot(fence, FENCED)), 'conflicting_choice');
 });
 
@@ -276,24 +277,94 @@ test('a malformed stored draft is cleaned, never trusted', () => {
   assert.ok(E.boardView(draft));
 });
 
-test('the personality is deterministic, mentions only what was chosen, and never reads a life stage as a type', () => {
-  const chosen = (ids) => ({ confirmed: E.planVNextConfirmation(ids.reduce((d, id) => E.setFeature(d, id, true), E.createVNextDraft()), null).priorities });
-  assert.equal(calculateHomePersonality().key, 'taking-shape');
-  assert.equal(calculateHomePersonality({ lifestyle: VNEXT_LIFESTYLE.filter((e) => e.group === 'family-future').map((e) => e.id) }).key, 'taking-shape', 'life stage answers alone describe no one');
-  assert.equal(calculateHomePersonality(chosen(['accessibility-features', 'no-hoa'])).key, 'taking-shape');
-  const garden = calculateHomePersonality({ lifestyle: ['gardening', 'wildlife-nature', 'aging-in-place'], ...chosen(['garden-space', 'accessibility-features']) });
-  assert.deepEqual(garden, { key: 'nature-seeker', themes: ['outdoors'], mentions: ['gardening', 'wildlife-nature', 'garden-space'], ruleVersion: 1 });
-  assert.equal(homePersonalityView(garden).narrative, 'Home feels right when the outdoors is close by. You chose Gardening, Enjoying wildlife & nature and Garden Space.');
-  assert.equal(homePersonalityView({ key: 'from-the-future' }), null);
-  for (const entry of PERSONALITY_ARCHETYPES) {
-    const lifestyle = [...entry.signals, ...entry.later].filter((id) => VNEXT_LIFESTYLE.some((l) => l.id === id));
-    const features = entry.signals.filter((id) => VNEXT_FEATURES.some((f) => f.id === id));
-    assert.equal(lifestyle.length + features.length, entry.signals.length + entry.later.length, `${entry.key} names real choices`);
-    const result = calculateHomePersonality({ lifestyle, ...chosen(features) });
-    assert.equal(result.key, entry.key, `${entry.key} can be reached`);
-    assert.ok(result.themes.length <= 4 && result.themes.every((key) => PERSONALITY_THEMES[key]) && result.mentions.length <= 8);
-    assert.ok(result.mentions.every((id) => [...lifestyle, ...features].includes(id) && !entry.later.includes(id)));
+test('More options: text only, on both paths, never chosen or suggested into place', () => {
+  const full = run(E.createVNextDraft(), (d) => E.choosePath(d, 'full'), (d) => E.setLifestyleAnswer(d, 'raising-a-family', true));
+  const all = (d) => E.selectionsView(d).categories.flatMap((c) => c.more);
+  assert.equal(all(full).length, 38);
+  assert.deepEqual(all(full).filter((o) => o.suggestedBy.length).map((o) => o.label), ['Mudroom', 'Playroom']);
+  assert.deepEqual(all(E.choosePath(full, 'quick')).filter((o) => o.suggestedBy.length), []);
+  assert.deepEqual([E.selectionsView(full).selectedCount, E.boardView(full).total], [0, 0]);
+  const every = VNEXT_MORE_OPTIONS.filter((o) => !['privacy-fence', 'defined-living-spaces'].includes(o.id)).reduce((d, { id }) => E.setFeature(d, id, true, { replace: true }), E.createVNextDraft());
+  assert.equal(E.selectionsView(every).selectedCount, 36);
+  assert.equal(computeMatch({ checks: {} }, E.planVNextConfirmation(every, null).priorities).selectedCount, 36, 'Match reads each one');
+  refused(() => E.setFeature(E.setFeature(E.createVNextDraft(), 'open-concept-living', true), 'defined-living-spaces', true), 'conflicting_choice');
+});
+
+test('something a buyer already has is never offered, or counted, twice', () => {
+  const own = addCriterion(doc(), { categoryKey: 'features', label: 'covered patio', kind: 'check', source: 'custom' }, 'must');
+  const draft = E.createVNextDraft(own);
+  const patio = E.selectionsView(draft).categories[3];
+  assert.deepEqual([patio.more.find((o) => o.id === 'covered-patio').selected, patio.others, E.selectionsView(draft).selectedCount], [true, [], 1]);
+  assert.equal(E.hasVNextChanges(E.setFeature(draft, 'covered-patio', true)), false);
+  assert.equal(E.boardView(E.setFeature(draft, 'covered-patio', false)).total, 0);
+  // Renovation Potential confirmed as the older home-condition choice.
+  const condition = doc({}, { homeCondition: { values: ['Renovation Potential'], tier: 'important' } });
+  const covered = E.createVNextDraft(condition);
+  assert.equal(E.selectionsView(covered).categories[4].more.some((o) => o.id === 'renovation-potential'), false);
+  assert.equal(E.hasVNextChanges(E.setFeature(covered, 'renovation-potential', true)), false);
+  assert.equal(E.hasVNextChanges(E.addOwnFeature(covered, 'Renovation potential', 'comfort-character')), false);
+});
+
+const personality = (lifestyle, features = {}) => {
+  const draft = Object.entries(features).reduce((d, [id, level]) => E.moveChip(E.setFeature(d, id, true), (vnextFeature(id) || vnextOption(id)).key, level), E.createVNextDraft());
+  return calculateHomePersonality({ lifestyle, confirmed: E.planVNextConfirmation(draft, null).priorities });
+};
+const title = (...args) => homePersonalityView(personality(...args)).title;
+
+test('Home Personality: the approved twelve, each reachable, none repeating the person back to themselves', () => {
+  assert.deepEqual(PERSONALITY_ARCHETYPES.map((a) => a.title), ['The Rooted Home', 'Creative Nest', 'Gathering Place', 'Nature Seeker', 'Quiet Retreat', 'Urban Explorer', 'The Visionary', 'Everyday Ease', 'Community Connector', 'Open-Air Host', 'Everyday Sanctuary', 'Next Chapter']);
+  const answers = new Set(VNEXT_LIFESTYLE.map((l) => l.id));
+  const features = new Set([...VNEXT_FEATURES, ...VNEXT_MORE_OPTIONS].map((f) => f.id));
+  for (const a of PERSONALITY_ARCHETYPES) {
+    const signals = [...a.core, ...a.support];
+    for (const id of [...signals, ...a.later]) assert.ok(answers.has(id) || features.has(id), `${a.key}: ${id}`);
+    const lifestyle = signals.filter((id) => answers.has(id));
+    const chosen = signals.filter((id) => features.has(id) && id !== 'open-concept-living');
+    const result = personality(lifestyle, Object.fromEntries(chosen.map((id) => [id, 'important'])));
+    assert.equal(result.key, a.key);
+    const view = homePersonalityView(result);
+    assert.ok(view.themes.length >= 1 && view.themes.length <= 4 && result.mentions.length <= 8);
+    assert.doesNotMatch(view.narrative, /you (chose|selected|picked)|undefined|\{/i);
+    assert.ok(result.mentions.every((id) => [...lifestyle, ...chosen].includes(id)), 'only what was chosen');
   }
+});
+
+test('Home Personality: neighboring types stay distinct', () => {
+  assert.equal(title(['quiet-secluded'], { 'low-traffic-street': 'must', 'wooded-lot': 'important' }), 'Quiet Retreat');
+  assert.equal(title(['peaceful-retreat', 'enjoying-time-alone'], { 'soaking-tub': 'important' }), 'Everyday Sanctuary');
+  assert.equal(title(['crafting-making'], { workshop: 'important' }), 'Creative Nest');
+  assert.equal(title(['home-improvement'], { 'renovation-potential': 'important', workshop: 'important' }), 'The Visionary');
+  assert.equal(title(['connected-community'], { sidewalks: 'important', 'walkable-neighborhood': 'important' }), 'Community Connector');
+  assert.equal(title(['active-downtown', 'walking-local-businesses'], { 'walkable-neighborhood': 'important' }), 'Urban Explorer');
+});
+
+test('Home Personality: strength decides, a few telling choices beat many loose ones, and mixed answers are both heard', () => {
+  const both = (dining, tub) => title([], { 'dedicated-dining-room': dining, 'guest-bedroom': dining, 'soaking-tub': tub, 'walk-in-closet': tub });
+  assert.deepEqual([both('must', 'nice'), both('nice', 'must')], ['Gathering Place', 'Everyday Sanctuary']);
+  const loose = Object.fromEntries(['main-floor-bedroom', 'ample-kitchen-cabinetry', 'central-air-conditioning', 'energy-efficient-home', 'linen-storage', 'no-hoa', 'double-vanity', 'mudroom'].map((id) => [id, 'nice']));
+  assert.equal(title(['wildlife-nature'], { ...loose, 'nearby-parks-trails': 'must' }), 'Nature Seeker');
+  const mixed = personality(['holidays-parties', 'peaceful-retreat'], { 'dedicated-dining-room': 'must', 'private-primary-bath': 'important' });
+  assert.equal(homePersonalityView(mixed).narrative, 'You picture a home where the door is open, with room for celebrations and quiet moments. A real dining room would make it easy to say “stay a little longer.” A private bath off the bedroom would round out the picture.');
+  assert.deepEqual(homePersonalityView(mixed).themes, ['Good company', 'Everyday comfort']);
+  assert.deepEqual(personality(['gardening', 'wildlife-nature']), personality(['wildlife-nature', 'gardening']), 'the order of answering does not matter');
+  const figma = homePersonalityView(personality(['working-from-home', 'crafting-making', 'gardening'], { 'dedicated-home-office': 'must', 'flexible-bonus-room': 'important', 'garden-space': 'important' }));
+  assert.deepEqual([figma.title, [...figma.themes].sort()], ['Creative Nest', ['Focus & recharge', 'Room to grow', 'Space to make']]);
+});
+
+test('Home Personality: little to go on, life stages and accessibility give the neutral result, never a guess', () => {
+  const later = VNEXT_LIFESTYLE.filter((l) => l.group === 'family-future').map((l) => l.id);
+  for (const result of [calculateHomePersonality(), personality(later), personality(['life-with-pets'], { 'fenced-yard': 'important' }), personality(later, { 'accessibility-features': 'must' })]) {
+    assert.deepEqual(result, { key: 'vision-in-the-making', themes: [], mentions: [], ruleVersion: 1 });
+    assert.deepEqual([homePersonalityView(result).title, homePersonalityView(result).neutral], ['A vision in the making', true]);
+  }
+  const next = personality(later, { 'flexible-bonus-room': 'important', 'main-floor-bedroom': 'important' });
+  assert.equal(next.key, 'next-chapter');
+  assert.ok(!next.mentions.some((id) => later.includes(id)));
+  const used = JSON.stringify([PERSONALITY_ARCHETYPES, PERSONALITY_THEMES]);
+  assert.doesNotMatch(used, /accessibility/);
+  assert.doesNotMatch(JSON.stringify(PERSONALITY_ARCHETYPES.map((a) => [a.lead, a.leadWith, a.close])), /famil|kids|child|aging|older|retire|parent|disab/i);
+  assert.equal(homePersonalityView({ key: 'from-the-future' }), null);
+  assert.equal(NEUTRAL_PERSONALITY.title, 'A vision in the making');
 });
 
 test('nothing on screen uses the engine, nothing in it logs, routes or reads a flag', () => {

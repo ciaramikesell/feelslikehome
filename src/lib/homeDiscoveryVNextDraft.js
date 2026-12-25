@@ -16,7 +16,8 @@
 // Places, answers and the Search Team never enter the confirmed document.
 
 import {
-  VNEXT_ABSENCES, VNEXT_FEATURE_CATEGORIES, VNEXT_FEATURES, VNEXT_LIFESTYLE, VNEXT_PATHS, vnextFeature, vnextLifestyle, vnextSuggestions,
+  VNEXT_ABSENCES, VNEXT_FEATURE_ALIASES, VNEXT_FEATURE_CATEGORIES, VNEXT_FEATURES, VNEXT_LIFESTYLE, VNEXT_MORE_OPTIONS, VNEXT_OPPOSITES, VNEXT_PATHS,
+  vnextFeature, vnextLifestyle, vnextOption, vnextSuggestions,
 } from './homeDiscoveryVNextCatalog.js';
 import {
   HomeDiscoveryDraftError, DRAFT_ERRORS, MAX_IMPORTANT_DESTINATIONS, RETIRED_CANONICAL_EQUIVALENTS, isProfileEditDraft, normalizeHomeDiscoveryDraft, normalizeLabel,
@@ -42,11 +43,13 @@ const fail = (code, message, details) => { throw new HomeDiscoveryDraftError(cod
 const GARAGE = 'exterior:Garage';
 const [NO_GARAGE, NO_BASEMENT] = ['no-garage', 'no-basement'].map((id) => VNEXT_ABSENCES.find((entry) => entry.id === id).key);
 const BASEMENT_KEYS = Object.freeze({ full: 'features:Full Basement', finished: 'features:Finished basement', walkout: 'features:Walkout basement' });
-const [FENCED, PRIVACY, UNFENCED] = ['fencedYard', 'privacyFence', 'unfencedYard'].map((id) => `${HOME_PREFERENCE_CRITERIA[id].categoryKey}:${HOME_PREFERENCE_CRITERIA[id].label}`);
 // The older Commute rating is travel, not a preference the board ranks. It is
 // kept as confirmed until its own approved removal from Match.
 const TRAVEL_KEYS = new Set(['location:Commute']);
 const RETIRED_KEYS = new Set(RETIRED_PURCHASE_BUILT_IN_KEYS);
+// Renovation Potential can also be confirmed as an older home-condition choice,
+// which Match already counts. It is not offered a second time then.
+const RENOVATION = vnextOption('renovation-potential').key;
 const FEATURE_BY_KEY = new Map(VNEXT_FEATURES.map((entry) => [entry.key, entry]));
 const CATEGORY_IDS = VNEXT_FEATURE_CATEGORIES.map((entry) => entry.id);
 const CRITERION_CATEGORIES = Object.freeze(['features', 'exterior', 'location', 'homeFeel']);
@@ -58,15 +61,11 @@ const cleanText = (text, max) => String(text ?? '').replace(/\s+/g, ' ').trim().
 const plain = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// Approved for More options (decision 8). The rest of that list needs founder
-// approval (engine.md); until then other features are added by name.
-export const VNEXT_MORE_OPTIONS = Object.freeze([
-  Object.freeze({ key: PRIVACY, label: 'Privacy Fence', category: 'indoor-outdoor' }),
-  Object.freeze({ key: UNFENCED, label: 'Unfenced Yard', category: 'indoor-outdoor' }),
-]);
+const CATALOG = [...VNEXT_FEATURES, ...VNEXT_MORE_OPTIONS];
+const CATALOG_BY_KEY = new Map(CATALOG.map((entry) => [entry.key, entry]));
 
 const LABELS = new Map([
-  ...VNEXT_FEATURES.map((entry) => [entry.key, entry.label]), ...VNEXT_ABSENCES.map((entry) => [entry.key, entry.label]), ...VNEXT_MORE_OPTIONS.map((entry) => [entry.key, entry.label]),
+  ...CATALOG.map((entry) => [entry.key, entry.label]), ...VNEXT_ABSENCES.map((entry) => [entry.key, entry.label]),
   [BASEMENT_KEYS.full, 'Full basement'], [BASEMENT_KEYS.finished, 'Finished basement'], [BASEMENT_KEYS.walkout, 'Walkout basement'],
 ]);
 const GARAGE_LABELS = Object.freeze({ any: 'Garage', attached: 'Attached garage', detached: 'Detached garage' });
@@ -77,7 +76,7 @@ const labelOf = (key, garageType = 'any') => {
 };
 const categoryOf = (key, chosen = null) => {
   if (CATEGORY_IDS.includes(chosen)) return chosen;
-  return FEATURE_BY_KEY.get(key)?.category || { exterior: 'indoor-outdoor', location: 'neighborhood', homeFeel: 'comfort-character' }[splitKey(key).categoryKey] || 'functionality';
+  return CATALOG_BY_KEY.get(key)?.category || { exterior: 'indoor-outdoor', location: 'neighborhood', homeFeel: 'comfort-character' }[splitKey(key).categoryKey] || 'functionality';
 };
 
 /* -------------------------------- essentials -------------------------------- */
@@ -169,6 +168,7 @@ function basisFrom(confirmedRaw, saved = {}) {
     retired: items.filter((item) => item.legacy).map((item) => item.key),
     garageType: garageTypeOf(priorities),
     essentials: Object.fromEntries(VNEXT_ESSENTIAL_FIELDS.map((field) => [field, essentialNow(priorities, field)])),
+    renovationCounted: isLevel(priorities.homeCondition?.tier) && (priorities.homeCondition.values || []).includes('Renovation Potential'),
     lifestyle: Array.isArray(saved?.lifestyle) ? lifestyleList(saved.lifestyle) : null,
     places: placeList(saved?.places),
   };
@@ -178,7 +178,7 @@ const emptyDraft = () => ({
   version: VNEXT_DRAFT_VERSION, experience: 'home_buy', path: null, seq: 0,
   progress: { stage: 'basics', visited: ['basics'], resume: null },
   essentials: {}, choices: {}, team: [], carried: {},
-  basis: { levels: {}, retired: [], garageType: 'any', essentials: {}, lifestyle: null, places: [] },
+  basis: { levels: {}, retired: [], garageType: 'any', essentials: {}, renovationCounted: false, lifestyle: null, places: [] },
 });
 
 export function createVNextDraft(confirmedRaw = null, saved = {}) {
@@ -229,6 +229,7 @@ export function normalizeVNextDraft(raw) {
     const entry = basis.essentials?.[field];
     draft.basis.essentials[field] = { value: typeof entry?.value === 'string' ? entry.value : '', tier: typeof entry?.tier === 'string' ? entry.tier : 'dontcare' };
   });
+  draft.basis.renovationCounted = basis.renovationCounted === true;
   draft.basis.lifestyle = Array.isArray(basis.lifestyle) ? lifestyleList(basis.lifestyle) : null;
   draft.basis.places = placeList(basis.places);
   // A retired criterion is never chosen again. A buyer's own feature that shares
@@ -329,8 +330,7 @@ export const isChosen = (rawDraft, key) => Boolean(levelNow(normalizeVNextDraft(
 export function choiceConflicts(rawDraft, key) {
   const draft = normalizeVNextDraft(rawDraft);
   const clashes = new Set();
-  if (key === UNFENCED) [FENCED, PRIVACY].forEach((other) => clashes.add(other));
-  if (key === FENCED || key === PRIVACY) clashes.add(UNFENCED);
+  VNEXT_OPPOSITES.forEach(([a, b]) => { if (key === a) clashes.add(b); if (key === b) clashes.add(a); });
   VNEXT_ABSENCES.forEach((absence) => {
     if (absence.key === key) absence.excludes.forEach((other) => clashes.add(other));
     if (absence.excludes.includes(key)) clashes.add(absence.key);
@@ -363,11 +363,22 @@ function chooseChecked(draft, key, { replace = false, ...extra } = {}) {
   return choose(conflicts.reduce((next, other) => (VNEXT_ESSENTIALS[other.key] ? clearEssential(next, other.key) : unchoose(next, other.key)), draft), key, extra);
 }
 
-// A featured card (`id`), or a More options entry (its key), on or off.
-export function setFeature(rawDraft, idOrKey, on, options = {}) {
-  const key = vnextFeature(idOrKey)?.key || VNEXT_MORE_OPTIONS.find((entry) => entry.key === idOrKey)?.key;
-  if (!key) fail(VNEXT_ERRORS.UNKNOWN_CHOICE, `Unknown feature ${idOrKey}`);
+// The buyer's own feature with the same name as a catalog one ("sunroom", typed
+// before VNext) is that choice: it is never offered, or counted, a second time.
+const chosenKeyFor = (draft, key) => {
+  if (levelNow(draft, key)) return key;
+  const names = new Set([labelOf(key), splitKey(key).label].map(normalizeLabel));
+  return criterionKeys(draft).find((other) => !CATALOG_BY_KEY.has(other) && names.has(normalizeLabel(splitKey(other).label))) || null;
+};
+const alreadyCounted = (draft, key) => key === RENOVATION && draft.basis.renovationCounted && !levelNow(draft, key);
+
+// A featured card or a More options entry, by id, on or off.
+export function setFeature(rawDraft, id, on, options = {}) {
+  const entry = vnextFeature(id) || vnextOption(id);
+  if (!entry) fail(VNEXT_ERRORS.UNKNOWN_CHOICE, `Unknown feature ${id}`);
   const draft = normalizeVNextDraft(rawDraft);
+  if (on && alreadyCounted(draft, entry.key)) return draft;
+  const key = chosenKeyFor(draft, entry.key) || entry.key;
   return on ? chooseChecked(draft, key, { replace: options.replace }) : unchoose(draft, key);
 }
 
@@ -377,6 +388,8 @@ const KNOWN_FEATURES = (() => {
   const known = new Map();
   const add = (text, key) => { const name = normalizeLabel(text); if (name && !known.has(name) && !RETIRED_KEYS.has(key) && !TRAVEL_KEYS.has(key)) known.set(name, key); };
   LABELS.forEach((label, key) => add(label, key));
+  VNEXT_MORE_OPTIONS.forEach((entry) => entry.aliases.forEach((alias) => add(alias, entry.key)));
+  Object.entries(VNEXT_FEATURE_ALIASES).forEach(([id, aliases]) => aliases.forEach((alias) => add(alias, vnextFeature(id).key)));
   [...LABELS.keys()].forEach((key) => add(splitKey(key).label, key));
   [...BUY_WHAT_MATTERS_GROUPS.flatMap(([, items]) => items), ...Object.values(HOME_PREFERENCE_CRITERIA)].forEach((entry) => {
     const key = `${entry.categoryKey}:${entry.label}`;
@@ -410,6 +423,7 @@ export function addOwnFeature(rawDraft, text, category, options = {}) {
   if (name === 'commute') fail(VNEXT_ERRORS.INVALID_VALUE, 'Add the places you travel to under Places Important to Me.');
   const mine = [...Object.keys(draft.choices), ...Object.keys(draft.basis.levels)].find((key) => !draft.basis.retired.includes(key) && normalizeLabel(splitKey(key).label) === name);
   const known = mine || KNOWN_FEATURES.get(name);
+  if (known && alreadyCounted(draft, known)) return draft;
   if (known) return chooseChecked(draft, known, { replace: options.replace, custom: Boolean(draft.choices[known]?.custom) });
   if (RETIRED_NAMES.has(name)) fail(VNEXT_ERRORS.RETIRED_IDENTITY, `“${label}” isn’t something Match can use. Try describing it another way.`);
   const categoryKey = { 'indoor-outdoor': 'exterior', neighborhood: 'location' }[category] || 'features';
@@ -515,24 +529,27 @@ export function setLifestyleAnswer(rawDraft, id, on) {
 /* -------------------------------- Selections ------------------------------- */
 
 // Six categories, the same 36 cards on both paths. Full adds `suggestedBy`: the
-// answers behind a "You might also like" mark, on cards not chosen yet. `others`
-// are the person's own and earlier features; The Basics' choices are not repeated.
+// answers behind a "You might also like" mark, on cards and More options not
+// chosen yet. `more` is text only. `others` are the person's own and earlier
+// features; The Basics' choices are not repeated.
 export function selectionsView(rawDraft) {
   const draft = normalizeVNextDraft(rawDraft);
   const suggested = new Map(draft.path === 'full' ? vnextSuggestions(lifestyleNow(draft)).map((entry) => [entry.id, entry.because]) : []);
-  const basics = new Set([GARAGE, NO_GARAGE, NO_BASEMENT, ...Object.values(BASEMENT_KEYS)]);
-  const offered = new Set([...FEATURE_BY_KEY.keys(), ...VNEXT_MORE_OPTIONS.map((entry) => entry.key), ...basics]);
-  const others = criterionKeys(draft).filter((key) => !offered.has(key));
-  const categories = VNEXT_FEATURE_CATEGORIES.map((category) => ({
+  const shown = new Set([GARAGE, NO_GARAGE, NO_BASEMENT, ...Object.values(BASEMENT_KEYS)]);
+  const choice = (entry) => {
+    const key = chosenKeyFor(draft, entry.key);
+    if (key) shown.add(key);
+    return { id: entry.id, label: entry.label, description: entry.description, selected: Boolean(key), suggestedBy: key ? [] : (suggested.get(entry.id) || []).map((id) => vnextLifestyle(id).label) };
+  };
+  const offered = VNEXT_FEATURE_CATEGORIES.map((category) => ({
     ...category,
-    cards: VNEXT_FEATURES.filter((entry) => entry.category === category.id).map((entry) => {
-      const selected = Boolean(levelNow(draft, entry.key));
-      return { id: entry.id, label: entry.label, description: entry.description, selected, suggestedBy: selected ? [] : (suggested.get(entry.id) || []).map((id) => vnextLifestyle(id).label) };
-    }),
-    more: VNEXT_MORE_OPTIONS.filter((entry) => entry.category === category.id).map((entry) => ({ key: entry.key, label: entry.label, selected: Boolean(levelNow(draft, entry.key)) })),
-    others: others.filter((key) => categoryOf(key, draft.choices[key]?.category) === category.id).map((key) => ({ key, label: labelOf(key) })),
+    cards: VNEXT_FEATURES.filter((entry) => entry.category === category.id).map(choice),
+    more: VNEXT_MORE_OPTIONS.filter((entry) => entry.category === category.id && !alreadyCounted(draft, entry.key)).map(choice),
   }));
-  return { categories, selectedCount: categories.reduce((sum, entry) => sum + entry.cards.filter((card) => card.selected).length + entry.more.filter((item) => item.selected).length + entry.others.length, 0) };
+  const others = criterionKeys(draft).filter((key) => !shown.has(key));
+  const categories = offered.map((category) => ({ ...category, others: others.filter((key) => categoryOf(key, draft.choices[key]?.category) === category.id).map((key) => ({ key, label: labelOf(key) })) }));
+  const count = (list) => list.filter((entry) => entry.selected).length;
+  return { categories, selectedCount: categories.reduce((sum, entry) => sum + count(entry.cards) + count(entry.more) + entry.others.length, 0) };
 }
 
 /* ------------------------------ the priority board ----------------------------- */
@@ -746,7 +763,7 @@ export function planVNextConfirmation(rawDraft, confirmedRaw, saved = {}) {
   // Only a contradiction this draft would create is raised.
   const result = basisFrom(priorities);
   const has = (state, key) => (VNEXT_ESSENTIALS[key] ? state.essentials[key].value !== '' : Boolean(state.levels[key]));
-  [...VNEXT_ABSENCES.map((entry) => [entry.key, entry.excludes]), [UNFENCED, [FENCED, PRIVACY]]].forEach(([key, others]) => others.forEach((other) => {
+  [...VNEXT_ABSENCES.map((entry) => [entry.key, entry.excludes]), ...VNEXT_OPPOSITES.map(([a, b]) => [a, [b]])].forEach(([key, others]) => others.forEach((other) => {
     if (!has(result, key) || !has(result, other) || (has(now, key) && has(now, other))) return;
     const [mine, theirs] = has(now, key) ? [other, key] : [key, other];
     if (conflicts.some((entry) => entry.key === mine)) return;

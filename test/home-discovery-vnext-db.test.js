@@ -9,7 +9,7 @@ import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
 
 register('./support/aliasHooks.mjs', import.meta.url);
-const { acceptInvitation, createInvitation } = await import('../src/lib/supabase/collaboration.js');
+const { acceptInvitation, createInvitation, resolveCoBuyerComparePerspectives, saveHomePersonalState } = await import('../src/lib/supabase/collaboration.js');
 const E = await import('../src/lib/homeDiscoveryVNextDraft.js');
 const S = await import('../src/lib/supabase/homeDiscoveryVNext.js');
 const V9 = await import('../src/lib/homeDiscoveryDraft.js');
@@ -17,6 +17,8 @@ const V9S = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
 const { runDiscoveryConfirmation } = await import('../src/lib/homeDiscoveryConfirmation.js');
 const { addCriterion } = await import('../src/lib/searchProfile.js');
 const { normalizePriorities } = await import('../src/lib/constants.js');
+const { VNEXT_MORE_OPTIONS } = await import('../src/lib/homeDiscoveryVNextCatalog.js');
+const { computeMatch } = await import('../src/lib/matching.js');
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 let db;
@@ -217,6 +219,27 @@ dbTest('Explore First: an eligible invited co-buyer only, no preferences saved, 
   assert.equal((await confirm(s)).outcome, 'confirmed');
   assert.equal(privateOf(p, p.coBuyer).discovery_path, 'quick');
   assert.equal(await explore(p.coBuyer, 'co_buyer'), false);
+});
+
+dbTest('More options count the same in Match and in the co-buyer comparison, and stay Unknown until answered', async () => {
+  const p = await household();
+  const chosen = VNEXT_MORE_OPTIONS.filter((o) => !['privacy-fence', 'defined-living-spaces'].includes(o.id));
+  await confirm(await discover(p, p.owner, 'quick', ...chosen.map((o) => pick(o.id))));
+  const priorities = confirmedOf(p, p.owner);
+  const home = (checks) => {
+    const id = randomUUID();
+    db.exec(`insert into public.homes (id, search_id, user_id, address) values ('${id}', '${p.search}', '${p.owner}', '${id} Test St')`);
+    return { id, checks };
+  };
+  const homes = [home({}), ...chosen.flatMap((o) => [home({ [o.key]: true }), home({ [o.key]: 'no' })])];
+  for (const { id, checks } of homes) if (Object.keys(checks).length) await saveHomePersonalState(db.clientFor(p.owner), { id, checks }, p.owner, p.search);
+  const projected = await resolveCoBuyerComparePerspectives(db.clientFor(p.coBuyer), { id: p.search }, homes.map((h) => h.id));
+  homes.forEach(({ id, checks }) => {
+    const own = computeMatch({ checks }, priorities);
+    const other = projected.get(id).match;
+    assert.equal(own.selectedCount, chosen.length);
+    assert.deepEqual([other?.pct ?? null, other?.evaluatedCount ?? 0], [own.pct, own.evaluatedCount], JSON.stringify(checks));
+  });
 });
 
 dbTest('confirmed preferences and answers can be edited without another Discovery', async () => {

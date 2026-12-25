@@ -5,7 +5,7 @@ The rules, drafts and saving behind Quick and Full Discovery. **There are no scr
 | File | What it does |
 | --- | --- |
 | `src/lib/homeDiscoveryVNextDraft.js` | Paths, stages, every choice, the board, the confirmation plan. Pure functions |
-| `src/lib/homeDiscoveryVNextPersonality.js` | Home Personality rules. **Provisional: the archetypes are not approved** |
+| `src/lib/homeDiscoveryVNextPersonality.js` | Home Personality rules ([personality.md](personality.md)) |
 | `src/lib/supabase/homeDiscoveryVNext.js` | Opens, saves and confirms, using the functions already in `foundations.md` |
 
 ## Paths
@@ -23,7 +23,8 @@ No path is chosen for anyone. Switching between Quick and Full keeps every answe
 - **Levels.** A new choice starts at Important. A confirmed one keeps its level until the person moves it.
 - **Uncounted numbers.** A number confirmed earlier but not counted in Match stays uncounted, and is listed beside the board until it is moved.
 - **Your Life only suggests.** A suggestion is a mark on a card, with its reason, and only on Full. No answer selects, ranks or scores anything, or enters the priorities document.
-- **Contradictions are asked about.** Fenced Yard or Privacy Fence against Unfenced Yard, and None against another basement preference, are refused until the person says which to keep. Inside one Basics control the last answer stands, so choosing None for garage clears the capacity and type (specification 3.1).
+- **Contradictions are asked about.** Fenced Yard or Privacy Fence against Unfenced Yard, Open-Concept Living against Defined Living Spaces, and None against another basement preference, are refused until the person says which to keep. Inside one Basics control the last answer stands, so choosing None for garage clears the capacity and type (specification 3.1).
+- **More options** are text only: 38 approved extras ([more-options.md](more-options.md)). Full can mark one as suggested, never choose it.
 - **Add your own** finds an existing feature by exact name first. Anything else is kept as typed.
 - **The board** has Must Have, Important and Nice to Have. One operation, `moveChip`, serves drag, tap and keyboard, and `restoreChip` undoes it.
 - **Kept but not shown:** the older Commute rating, property types and retired criteria stay exactly as confirmed.
@@ -48,8 +49,3 @@ Afterwards, preferences can be edited directly (`saveVNextPreferences`), as can 
 - For a co-buyer, pass `organizerHomeToBuy`, worked out on the server. Never send the organizer's preferences to a co-buyer's browser.
 - `open()` returns `available: false` when the private storage migration is missing. Show the live Discovery then.
 - `CONFLICTING_CHOICE` carries `details.conflicts`. Ask, then repeat with `replace: true`.
-
-## Needs founder approval
-
-1. **Home Personality:** the 12 archetypes from specification 9.1, their one-line descriptions, eight themes, and the rules at the top of the file.
-2. **More options:** only Unfenced Yard and Privacy Fence are offered now, because only those are approved. The rest of the list in specification section 7, and the names for returning features such as natural light, need approval.

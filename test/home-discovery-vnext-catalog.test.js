@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
 import {
-  VNEXT_ABSENCES, VNEXT_FEATURE_CATEGORIES, VNEXT_FEATURES, VNEXT_LIFESTYLE, VNEXT_LIFESTYLE_GROUPS, VNEXT_PATHS, vnextFeature, vnextLifestyle, vnextSuggestions,
+  VNEXT_ABSENCES, VNEXT_FEATURE_ALIASES, VNEXT_FEATURE_CATEGORIES, VNEXT_FEATURES, VNEXT_LIFESTYLE, VNEXT_LIFESTYLE_GROUPS, VNEXT_MORE_OPTIONS, VNEXT_OPPOSITES, VNEXT_PATHS, vnextFeature, vnextLifestyle, vnextOption, vnextSuggestions,
 } from '../src/lib/homeDiscoveryVNextCatalog.js';
 import { HOME_DISCOVERY_PRESETS, presetIdentityKey } from '../src/lib/homeDiscoveryCatalog.js';
 import { PRIORITY_CATEGORIES, normalizeFeatureKey } from '../src/lib/priorityCategories.js';
@@ -65,6 +65,44 @@ test('identities: 24 are criteria the app already stores, exactly as stored; 12 
   for (const { key } of [...VNEXT_FEATURES, ...VNEXT_ABSENCES]) assert.ok(!ignored.has(key), `${key} is one Match reads`);
 });
 
+test('More options: the 38 approved extras, in order, with no duplicate identity, name or alias', () => {
+  assert.deepEqual(grouped(VNEXT_FEATURE_CATEGORIES, VNEXT_MORE_OPTIONS, 'category'), {
+    'Functionality & Floor Plan': ['Open-Concept Living', 'Defined Living Spaces', 'Mudroom', 'Library', 'Workshop', 'Playroom', 'Dedicated Storage'],
+    'Bedrooms & Bathrooms': ['Guest Bedroom', 'Double Vanity', 'Soaking Tub', 'Walk-in Shower', 'Linen Storage'],
+    'Kitchen & Dining': ['Butler’s Pantry', 'Gas Cooking', 'Double Ovens', 'Countertop Seating', 'Abundant Counter Space'],
+    'Indoor-Outdoor Living': ['Unfenced Yard', 'Privacy Fence', 'Mature Trees', 'Wooded Lot', 'Screened Porch', 'Covered Patio', 'Garden Shed', 'Outbuilding'],
+    'Comfort & Character': ['Original Architectural Details', 'Hardwood Floors', 'Built-in Shelving', 'Arched Doorways', 'Updated Kitchen', 'Natural Light', 'Renovation Potential'],
+    'Neighborhood & Community': ['Nearby Parks and Trails', 'Nearby Dog Parks', 'Public Transportation Access', 'Sidewalks', 'Bike Paths', 'Nearby Local Businesses'],
+  });
+  const all = [...VNEXT_FEATURES, ...VNEXT_MORE_OPTIONS];
+  for (const field of ['id', 'key', 'label', 'description']) assert.equal(new Set(all.map((entry) => entry[field])).size, 74, field);
+  const meaning = new Map();
+  for (const entry of all) for (const name of [entry.label, ...(entry.aliases || VNEXT_FEATURE_ALIASES[entry.id] || [])]) {
+    assert.equal(meaning.get(normalizeFeatureKey(name)) ?? entry.id, entry.id, `${name} means one thing`);
+    meaning.set(normalizeFeatureKey(name), entry.id);
+  }
+  for (const id of Object.keys(VNEXT_FEATURE_ALIASES)) assert.ok(vnextFeature(id));
+  for (const key of VNEXT_OPPOSITES.flat()) assert.ok(all.some((entry) => entry.key === key), key);
+});
+
+test('More options: existing criteria are reused as stored, new ones collide with nothing, and none is one Match ignores', () => {
+  const stored = new Set([...HOME_DISCOVERY_PRESETS.map(presetIdentityKey), ...keysOf('purchase'), 'location:Parks nearby', 'features:Renovation Potential',
+    ...PRIORITY_CATEGORIES.flatMap((category) => [...(category.features || []), ...(category.suggestions || [])]).map((entry) => `${entry.categoryKey}:${entry.label}`)]);
+  const ignored = new Set([...RETIRED_PURCHASE_BUILT_IN_KEYS, ...PURCHASE_LEGACY_ALIAS_KEYS.map(([legacy]) => legacy)]);
+  for (const entry of VNEXT_MORE_OPTIONS) {
+    const { categoryKey, label } = split(entry.key);
+    assert.equal(stored.has(entry.key), entry.identity === 'existing', entry.key);
+    assert.ok(!ignored.has(entry.key), entry.key);
+    assert.ok(Boolean(entry.visitHint) !== Boolean(VISIT_HINTS[entry.key]), `${entry.label}: exactly one tour prompt`);
+    assert.equal(homeFactConcept(entry.key), null, `${entry.label}: answered by the buyer`);
+    assert.equal(entry.listingText, criterionConcept(categoryKey, label)?.concept || null, `${entry.label}: listing text`);
+    if (entry.subjective || entry.identity === 'new') assert.equal(entry.listingText, null, `${entry.label}: only the buyer can say`);
+    const priorities = addCriterion(normalizePriorities({ searchType: 'purchase', onboardingSearchType: 'home_buy' }), { categoryKey, label, kind: 'check' }, 'important');
+    const read = (checks) => { const match = computeMatch({ price: 1, checks }, priorities); return [match.selectedCount, match.evaluatedCount, match.pct]; };
+    assert.deepEqual([read({}), read({ [entry.key]: true }), read({ [entry.key]: 'no' })], [[1, 0, null], [1, 1, 100], [1, 1, 0]], entry.label);
+  }
+});
+
 test('every feature is complete: description, tour prompt, theme and evidence (one failure if any is missing)', () => {
   const themes = PROFILE_THEMES.map((theme) => theme.key);
   for (const entry of VNEXT_FEATURES) {
@@ -92,7 +130,7 @@ test('Match: each of the 36 is Unknown, never No, until the buyer answers', () =
 });
 
 test('Your Life only suggests: known cards, each once, nothing selected', () => {
-  for (const entry of VNEXT_LIFESTYLE) for (const id of entry.suggests) assert.ok(vnextFeature(id), `${entry.id} → ${id}`);
+  for (const entry of VNEXT_LIFESTYLE) for (const id of entry.suggests) assert.ok(vnextFeature(id) || vnextOption(id), `${entry.id} → ${id}`);
   assert.deepEqual(vnextLifestyle('preparing-for-empty-nest').suggests, ['single-floor-living', 'flexible-bonus-room']);
   assert.deepEqual(vnextSuggestions(['aging-in-place', 'multigenerational-living', 'crafting-making']), [
     { id: 'accessibility-features', because: ['multigenerational-living', 'aging-in-place'] },
@@ -127,6 +165,6 @@ test('nothing live uses it: off by default, no screen imports it, and no catalog
   assert.deepEqual(importers, []);
   for (const searchType of ['purchase', 'rental', 'investment']) {
     const offered = keysOf(searchType);
-    assert.deepEqual([...NEW_KEYS, ...VNEXT_ABSENCES.map((absence) => absence.key)].filter((key) => offered.has(key)), [], searchType);
+    assert.deepEqual([...NEW_KEYS, ...VNEXT_MORE_OPTIONS.filter((entry) => entry.identity === 'new').map((entry) => entry.key), ...VNEXT_ABSENCES.map((absence) => absence.key)].filter((key) => offered.has(key)), [], searchType);
   }
 });
