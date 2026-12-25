@@ -2,10 +2,10 @@
 
 24 December 2026. Companion to the [specification](specification.md). Where the two differ, the decisions in Part 1 apply. Based on main `7c68faf`, [PR #232](https://github.com/ciaramikesell/feelslikehome/pull/232) at `5c92f98` and [PR #233](https://github.com/ciaramikesell/feelslikehome/pull/233) at `a06bde3`.
 
-**Status, later on 24 December 2026**
+**Status, 25 December 2026**
 
 - The founder approved the Figma design direction, with seven refinements (below). Staged implementation may proceed.
-- Stage 0: the places privacy code is live ([PR #234](https://github.com/ciaramikesell/feelslikehome/pull/234)). Its migration workflow was reported complete, but no verification result is recorded, so its status is **unconfirmed**. Do not run it again; run its read-only check.
+- Stage 0 is complete: the places privacy code is live ([PR #234](https://github.com/ciaramikesell/feelslikehome/pull/234)). Its migration is **applied and verified** in Production (`APPLIED AND VERIFIED`, ambiguous ownership 0). Do not run it again.
 - Stages 2 and 4, and the None scoring: in draft [PR #236](https://github.com/ciaramikesell/feelslikehome/pull/236), not merged.
 - VNext private storage accepts Home to Buy searches only, and Explore First only for an invited co-buyer with no priorities yet.
 - Protection against older versions overwriting VNext drafts is its own package, draft PR #237. It is released before any VNext draft exists. VNext drafts are version 4.
@@ -220,7 +220,7 @@ Approved in principle. Options, estimated cost and the exact configuration are i
 
 | Order | Migration | Code order |
 | --- | --- | --- |
-| 1 | Personal places privacy | Code first, then migration |
+| 1 | Personal places privacy. **Applied and verified** | Code first, then migration |
 | 2 | "None" for garage and basement | Migration first |
 | 3 | Private lifestyle, path and personality columns; VNext confirmation | Migration before any screen uses it |
 | 4 | Draft version guard (PR #237). Independent of 2 and 3; proposed to go before them, and tested in that order | Either order; both before any VNext draft |
