@@ -56,10 +56,15 @@ const JOURNEYS = {
     const rooms = page.getByRole('region', { name: 'Functionality & Floor Plan' });
     await button(rooms, /More options.*2 suggested/).click();
     await rooms.getByLabel(/^Open-Concept Living/).check();
-    await rooms.getByLabel(/^Defined Living Spaces/).click();
+    await rooms.getByLabel(/^Defined Living Spaces/).check();
+    assert.ok(await rooms.getByLabel(/^Open-Concept Living/).isChecked(), 'one home can have both');
+    const yard = page.getByRole('region', { name: 'Indoor-Outdoor Living' });
+    await yard.getByLabel(/^Fenced Yard/).check();
+    await button(yard, /More options/).click();
+    await yard.getByLabel(/^Unfenced Yard/).click();
     await heading(page, 'These don’t go together');
-    await button(page, 'Switch, and remove Open-Concept Living').click();
-    assert.equal(await rooms.getByLabel(/^Open-Concept Living/).isChecked(), false);
+    await button(page, 'Switch, and remove Fenced Yard').click();
+    assert.equal(await yard.getByLabel(/^Fenced Yard/).isChecked(), false);
     const kitchen = page.getByRole('region', { name: 'Kitchen & Dining' });
     await button(kitchen, 'Add your own').click();
     await kitchen.getByLabel(/Add your own/).fill('breakfast nook');
@@ -69,11 +74,11 @@ const JOURNEYS = {
     await kitchen.getByLabel(/Add your own/).fill('Pizza oven');
     await page.keyboard.press('Enter');
     await button(kitchen, 'Remove Pizza oven').waitFor();
-    await page.getByText('5 selected').waitFor();
+    await page.getByText('7 selected').waitFor();
     await button(page, /Continue/).click();
 
     await heading(page, 'Rank your priorities');
-    assert.equal(await column(page, 'important').locator('.vn-chip').count(), 10, 'everything new starts in Important');
+    assert.equal(await column(page, 'important').locator('.vn-chip').count(), 12, 'everything new starts in Important');
     assert.equal(await page.locator('.vn-chip', { hasText: /Working|Raising|Work$/ }).count(), 0, 'no answer or place is ranked');
     // Keyboard: open the sheet, choose a level, and focus is not lost to the page.
     await button(page, /^Pizza oven/).focus();
