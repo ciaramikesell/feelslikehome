@@ -284,10 +284,13 @@ test('More options: text only, on both paths, never chosen or suggested into pla
   assert.deepEqual(all(full).filter((o) => o.suggestedBy.length).map((o) => o.label), ['Mudroom', 'Playroom']);
   assert.deepEqual(all(E.choosePath(full, 'quick')).filter((o) => o.suggestedBy.length), []);
   assert.deepEqual([E.selectionsView(full).selectedCount, E.boardView(full).total], [0, 0]);
-  const every = VNEXT_MORE_OPTIONS.filter((o) => !['privacy-fence', 'defined-living-spaces'].includes(o.id)).reduce((d, { id }) => E.setFeature(d, id, true, { replace: true }), E.createVNextDraft());
-  assert.equal(E.selectionsView(every).selectedCount, 36);
-  assert.equal(computeMatch({ checks: {} }, E.planVNextConfirmation(every, null).priorities).selectedCount, 36, 'Match reads each one');
-  refused(() => E.setFeature(E.setFeature(E.createVNextDraft(), 'open-concept-living', true), 'defined-living-spaces', true), 'conflicting_choice');
+  const every = VNEXT_MORE_OPTIONS.filter((o) => o.id !== 'privacy-fence').reduce((d, { id }) => E.setFeature(d, id, true, { replace: true }), E.createVNextDraft());
+  assert.equal(E.selectionsView(every).selectedCount, 37);
+  assert.equal(computeMatch({ checks: {} }, E.planVNextConfirmation(every, null).priorities).selectedCount, 37, 'Match reads each one');
+  // One home can have both, so nobody is made to choose; a yard can't be fenced and unfenced.
+  const living = E.setFeature(E.setFeature(E.createVNextDraft(), 'open-concept-living', true), 'defined-living-spaces', true);
+  assert.deepEqual([E.selectionsView(living).selectedCount, E.planVNextConfirmation(living, null).conflicts], [2, []]);
+  for (const fence of ['fenced-yard', 'privacy-fence']) refused(() => E.setFeature(E.setFeature(E.createVNextDraft(), fence, true), 'unfenced-yard', true), 'conflicting_choice');
 });
 
 test('something a buyer already has is never offered, or counted, twice', () => {
@@ -319,7 +322,7 @@ test('Home Personality: the approved twelve, each reachable, none repeating the 
     const signals = [...a.core, ...a.support];
     for (const id of [...signals, ...a.later]) assert.ok(answers.has(id) || features.has(id), `${a.key}: ${id}`);
     const lifestyle = signals.filter((id) => answers.has(id));
-    const chosen = signals.filter((id) => features.has(id) && id !== 'open-concept-living');
+    const chosen = signals.filter((id) => features.has(id));
     const result = personality(lifestyle, Object.fromEntries(chosen.map((id) => [id, 'important'])));
     assert.equal(result.key, a.key);
     const view = homePersonalityView(result);

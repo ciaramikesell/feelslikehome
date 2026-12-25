@@ -23,7 +23,7 @@ No path is chosen for anyone. Switching between Quick and Full keeps every answe
 - **Levels.** A new choice starts at Important. A confirmed one keeps its level until the person moves it.
 - **Uncounted numbers.** A number confirmed earlier but not counted in Match stays uncounted, and is listed beside the board until it is moved.
 - **Your Life only suggests.** A suggestion is a mark on a card, with its reason, and only on Full. No answer selects, ranks or scores anything, or enters the priorities document.
-- **Contradictions are asked about.** Fenced Yard or Privacy Fence against Unfenced Yard, Open-Concept Living against Defined Living Spaces, and None against another basement preference, are refused until the person says which to keep. Inside one Basics control the last answer stands, so choosing None for garage clears the capacity and type (specification 3.1).
+- **Contradictions are asked about.** Fenced Yard or Privacy Fence against Unfenced Yard, and None against another basement preference, are refused until the person says which to keep. Inside one Basics control the last answer stands, so choosing None for garage clears the capacity and type (specification 3.1).
 - **More options** are text only: 38 approved extras ([more-options.md](more-options.md)). Full can mark one as suggested, never choose it.
 - **Add your own** finds an existing feature by exact name first. Anything else is kept as typed.
 - **The board** has Must Have, Important and Nice to Have. One operation, `moveChip`, serves drag, tap and keyboard, and `restoreChip` undoes it.

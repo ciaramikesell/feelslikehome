@@ -11,7 +11,7 @@ The approved candidates for the text-only section under each category, checked a
 - **Renovation Potential** can also be confirmed as an older home-condition choice, which Match counts. When it is, the option is not offered.
 - **Mudroom** was held back until Production's scorer counted it. It does: the version verified before PR #236 includes that fix.
 - **Close, but separate:** Guest Bedroom and Guest Bedroom with Private Bathroom; Walk-in Shower and Separate Tub & Shower; Covered Patio and Patio or Deck; Butler's Pantry and Walk-in Pantry; Natural Light and Large Windows; Nearby Local Businesses (any distance you'd travel) and Walkable Neighborhood (on foot). Neither one is ever inferred from the other.
-- **Opposites are asked about:** Unfenced Yard with Fenced Yard or Privacy Fence, and Open-Concept Living with Defined Living Spaces.
+- **Opposites are asked about:** Unfenced Yard with Fenced Yard or Privacy Fence. Open-Concept Living and Defined Living Spaces can both be chosen: one home can have both.
 - **A buyer's own feature with the same name** shows as already chosen, and is never added twice.
 
 ## Evidence
