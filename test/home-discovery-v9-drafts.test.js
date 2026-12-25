@@ -484,6 +484,8 @@ test('flag: off by default, and only the flag-gated Discovery route (and its dev
     // Package 6: the commute route and the own-places loader read the flag
     // only to decide whether confirmed destinations are used at all.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
+    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    'lib/homeDiscoveryVNextDraft.js', 'lib/supabase/homeDiscoveryVNext.js',
   ].sort());
   // Neither foundation module reads the flag or the environment itself.
   for (const file of foundation.slice(1, 3)) assert.ok(!/process\.env|homeDiscoveryV9Enabled|featureFlags/.test(read(file)), file);

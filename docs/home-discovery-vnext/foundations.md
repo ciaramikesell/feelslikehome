@@ -1,5 +1,7 @@
 # Home Discovery VNext: foundations
 
+The Discovery engine built on this is described in [engine.md](engine.md).
+
 The first implementation package. It adds data, private storage and approved scoring rules. **No screen changes, and nothing reads the VNext flag yet.** The specification and technical plan are in [PR #235](https://github.com/ciaramikesell/feelslikehome/pull/235).
 
 ## What is here
