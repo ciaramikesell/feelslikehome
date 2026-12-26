@@ -1,7 +1,8 @@
 /* Home Discovery VNext (Figma Direction B). Everything is under .vn or a .vn-*
  * class, on the Design Foundation tokens, so no existing screen changes. */
 
-.vn { --vn-sage: #E8EEE6; --vn-peach: #F6E6D8; --vn-gutter: 12px; --brick: #B95332; --hh-ink: var(--flh-color-ink); min-height: 100dvh; font-size: 15px; }
+.vn:not([data-page]) { --brick: #B95332; } /* the logo's red */
+.vn { --vn-sage: #E8EEE6; --vn-gutter: 12px; --hh-ink: var(--flh-color-ink); min-height: 100dvh; font-size: 15px; }
 .vn :where(p, ul, ol, dl, dd, figure, fieldset, output) { margin: 0; padding: 0; }
 .vn :where(ul, ol) { list-style: none; }
 .vn :where(fieldset) { border: 0; min-width: 0; }
@@ -126,8 +127,10 @@
 .vn-path h3 { font-size: 18px; }
 .vn-path > div span { font-size: 12.5px; color: var(--flh-color-ink-soft); }
 .vn-path p { flex: 1; font-size: 14px; }
-.vn-paths .vn-explore { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 0; padding: 14px; border-radius: 12px; background: var(--vn-sage); color: inherit; }
-.vn-explore > span { flex: 1 1 240px; }
+.vn-explore, .vn-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--vn-sage); }
+.vn-start { background: var(--flh-color-honey-soft); }
+.vn :where(.vn-explore, .vn-start) > div { flex: 1 1 240px; }
+.vn :where(.vn-explore, .vn-start) h2 { font-size: 19px; }
 .vn-renting { display: grid; gap: 10px; justify-items: start; }
 
 /* ------------------------------ cards and options ---------------------------- */
@@ -162,9 +165,11 @@
 .vn-rank-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 14px; }
 .vn-board { display: grid; gap: 10px; }
 .vn-board > section { padding: 12px; border: 1px solid var(--flh-color-line); border-radius: 12px; min-width: 0; }
-.vn :where([data-level='must']) { background: var(--vn-sage); }
-.vn :where([data-level='important']) { background: var(--flh-color-powder); }
-.vn :where([data-level='nice']) { background: var(--vn-peach); }
+/* The same three colours on Rank Priorities, Home Profile and a Realtor's summary
+ * (--flh-color-level-* in src/styles/foundation.css). */
+.vn :where([data-level='must']) { background: var(--flh-color-level-must); }
+.vn :where([data-level='important']) { background: var(--flh-color-level-important); }
+.vn :where([data-level='nice']) { background: var(--flh-color-level-nice); }
 .vn-board > section[data-over] { outline: 2px dashed var(--flh-color-forest); outline-offset: -4px; }
 .vn-board h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
 .vn-board h2 span { width: 24px; height: 24px; border-radius: 50%; background: var(--flh-color-paper); display: grid; place-items: center; font: 600 12px/1 var(--flh-font-body); }
@@ -208,9 +213,9 @@
 .vn-personality .vn-themes { margin-top: 12px; }
 .vn-themes + p { margin-top: 10px; }
 .vn-personality .vn-button { margin-top: 14px; width: 100%; }
-.vn-profile-nav, .vn-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.vn :where(.vn-profile-nav, .vn-tabs) button { min-height: 44px; border: 0; border-radius: 7px; background: none; font-weight: 600; font-size: 14px; cursor: pointer; }
-.vn :where(.vn-profile-nav, .vn-tabs) button:where([aria-current], [aria-selected='true']) { background: var(--flh-color-powder); }
+.vn-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.vn .vn-tabs button { min-height: 44px; border: 0; border-radius: 7px; background: none; font-weight: 600; font-size: 14px; cursor: pointer; }
+.vn .vn-tabs button[aria-selected='true'] { background: var(--flh-color-powder); }
 .vn-profile-head h1 { font-size: clamp(30px, 3vw + 14px, 40px); margin: 2px 0 4px; }
 .vn-profile-head > p:last-child { color: var(--flh-color-ink-soft); }
 .vn-saved:empty { display: none; }
@@ -224,8 +229,6 @@
 .vn-facts dd { font-weight: 600; overflow-wrap: anywhere; }
 .vn-ranked { display: grid; gap: 8px; }
 .vn-ranked section { padding: 10px 12px; border-radius: 8px; }
-.vn .vn-ranked [data-level='important'] { background: var(--flh-color-cream); }
-.vn .vn-ranked [data-level='nice'] { background: var(--flh-color-honey); }
 .vn-ranked h3 { font: 700 15px/1.3 var(--flh-font-body); margin-bottom: 4px; }
 .vn-ranked li { padding: 3px 0; font-size: 14px; overflow-wrap: anywhere; }
 
@@ -272,5 +275,38 @@
   .vn-cards[data-columns='4'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .vn-cards[data-columns='6'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .vn-hero .vn-cottage { width: 150px; }
-  .vn-profile-nav { grid-template-columns: 1fr; }
 }
+@media (min-width: 1400px) {
+  .vn-content { max-width: 1240px; }
+  .vn-footer-row, .vn-footer .vn-notice { max-width: 1192px; }
+}
+
+/* Home Profile, inside the app's own header and navigation. */
+.vn[data-page] { display: block; min-height: 0; background: none; --vn-gutter: 0px; }
+.vn[data-page] .vn-content { max-width: none; padding-top: 12px; }
+@media (max-width: 700px) { :root:has(.vn[data-editing]) .hh-mobile-nav, :root:has(.vn[data-editing]) .beta-feedback { display: none; } }
+
+/* The reveal: one celebratory page, centred in the space beside the steps. */
+.vn-content:has(> .vn-personality[data-reveal-page]) { justify-content: center; }
+.vn-personality[data-reveal-page] { padding: 16px; gap: 20px; }
+.vn-personality[data-reveal-page] .vn-cottage { width: min(100%, 260px); }
+@media (min-width: 800px) {
+  .vn-personality[data-reveal-page] { grid-template-columns: minmax(280px, 1fr) minmax(0, 1.15fr); gap: 40px; padding: 36px; border-radius: 20px; }
+  .vn-personality[data-reveal-page] .vn-personality-art { align-self: stretch; padding: 28px; border-radius: 14px; }
+  .vn-personality[data-reveal-page] .vn-cottage { width: min(100%, 420px); }
+  .vn-personality[data-reveal-page] h1 { font-size: clamp(40px, 3.6vw, 60px); margin-bottom: 14px; }
+  .vn-personality[data-reveal-page] .vn-narrative { font-size: 17px; line-height: 1.6; }
+  .vn-personality[data-reveal-page] .vn-themes { margin-top: 18px; }
+  .vn-personality[data-reveal-page] .vn-button { margin-top: 24px; min-height: 50px; padding-inline: 24px; font-size: 15px; }
+}
+
+/* Search Team in Home Profile reuses My Search's people controls (globals.css). */
+.vn .flh-people-section { margin-top: 18px; padding-top: 18px; }
+.vn .flh-people-heading { margin-bottom: 10px; font-size: 17px; }
+.vn .flh-people-subheading { margin: 16px 0 8px; }
+.vn .flh-people-section > .flh-people-list + .flh-people-add, .vn .flh-people-section > .flh-people-list + .flh-people-buyer-actions { margin-top: 10px; }
+.vn .flh-people-access ul { padding-left: 16px; list-style: disc; }
+.vn .flh-people-label { margin-bottom: 6px; }
+.vn .flh-people-note { margin-top: 8px; }
+.vn .hh-privacy-split { margin-top: 18px; }
+.vn .hh-privacy-split > div { background: var(--flh-color-cream); }

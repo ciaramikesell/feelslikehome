@@ -18,7 +18,8 @@ const SEARCH_TYPES = [['home_buy', 'Home to buy', House], ['home_rent', 'Home to
 const GARAGE_CAPACITY = [['any', 'Any'], ['none', 'None'], ['1', '1'], ['1.5', '1.5'], ['2', '2'], ['2.5', '2.5'], ['3', '3+']];
 const GARAGE_TYPE = [['any', 'Either'], ['attached', 'Attached', HousePlus], ['detached', 'Detached', Warehouse]];
 const BASEMENT = [['any', 'Any'], ['none', 'None'], ['full', 'Full', Layers], ['finished', 'Finished', House], ['walkout', 'Walkout', Trees]];
-const TEAM = [['on_my_own', 'On my own'], ['with_co_buyer', 'With a co-buyer'], ['with_family', 'With family'], ['with_realtor', 'With a Realtor']];
+// An older draft may also hold 'with_family', which is no longer offered: it is kept as it is.
+const TEAM = [['on_my_own', 'On my own'], ['with_co_buyer', 'With a co-buyer'], ['with_realtor', 'With a Realtor']];
 
 export const Icon = ({ as: As, size = 20 }) => <As className="vn-icon" size={size} strokeWidth={1.75} aria-hidden="true" />;
 
@@ -218,6 +219,9 @@ export default function BasicsScreen({ draft, attempt, titleRef, searchType, onS
   return (
     <>
       <Hero eyebrow="Home Discovery / The Basics" title="Let’s start with the basics." lead="Fill in what you know. Leave anything open if you’re still deciding." stage={1} titleRef={titleRef} />
+      {onExploreFirst && (
+        <section className="vn-explore" aria-labelledby="vn-explore"><div><h2 id="vn-explore">Take a look around first</h2><p>Explore your shared homes now and build your own preferences when you’re ready.</p></div><Button variant="secondary" busy={busy} onClick={onExploreFirst}>Explore First</Button></section>
+      )}
       {onSearchType && (
         <fieldset className="vn-types" aria-describedby={missingType ? 'vn-type-error' : undefined}>
           <legend>What are you looking for?</legend>
@@ -249,9 +253,6 @@ export default function BasicsScreen({ draft, attempt, titleRef, searchType, onS
               {path('quick', 'Quick Discovery', 'About 2–3 minutes', 'Choose home features and rank what matters.', 'secondary')}
               {path('full', 'Full Discovery', 'About 5–8 minutes', 'Explore your lifestyle, get feature suggestions, and reveal your Home Personality.', 'primary')}
             </div>
-            {onExploreFirst && (
-              <p className="vn-explore"><span><strong>Take a look around first.</strong> Explore your shared homes and build your own preferences when you’re ready.</span><Button variant="secondary" busy={busy} onClick={onExploreFirst}>Explore First</Button></p>
-            )}
           </section>
         </>
       )}

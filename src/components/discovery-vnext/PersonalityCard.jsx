@@ -10,7 +10,7 @@ export default function PersonalityCard({ personality, reveal = false, titleRef,
   const view = homePersonalityView(personality);
   if (!view) return null;
   return (
-    <section className="vn-personality" data-neutral={view.neutral || undefined} data-reveal={reveal || undefined} aria-labelledby="vn-personality">
+    <section className="vn-personality" data-neutral={view.neutral || undefined} data-reveal={reveal || undefined} data-reveal-page={Title === 'h1' || undefined} aria-labelledby="vn-personality">
       <div className="vn-personality-art"><CottagePlaceholder stage={5} reveal={reveal} /></div>
       <div>
         <p className="vn-eyebrow">{view.neutral ? 'Your home vision' : 'Your home personality'}</p>
