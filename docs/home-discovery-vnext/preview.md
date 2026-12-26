@@ -9,7 +9,7 @@ involved: its database, settings and flags stay as they are.
 - Preview has no Production database settings and no paid keys (map, drive times,
   listing lookup). Drive times and listing lookup are therefore unavailable there.
 - **A Preview build stops** if a paid key is present, if the database is not the
-  one named in `FLH_PREVIEW_DATABASE`, or if the key is not a publishable one
+  one named in `FLH_PREVIEW_DATABASE` or is Production's, or if the key is not a publishable one
   (`src/lib/previewEnvironment.mjs`). Production builds are not affected.
 - Both SQL files below stop, changing nothing, if any account's email does not
   end in `@flh-preview.test`.
@@ -29,7 +29,8 @@ involved: its database, settings and flags stay as they are.
    ```sql
    select count(*) from auth.users where email like '%@flh-preview.test';
    ```
-5. **Vercel.** Settings → Environment Variables, each for **Preview only**:
+5. **Vercel.** First check the project name at the top of Supabase says the
+   Preview project, not Production. Settings → Environment Variables, each for **Preview only**:
 
    | Name | Value, from the Preview project |
    | --- | --- |

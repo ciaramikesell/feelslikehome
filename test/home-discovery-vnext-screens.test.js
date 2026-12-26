@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { CARD_WIDTHS } from '../src/lib/onboardingImages.js';
 import { homeDiscoveryEnabled, homeDiscoveryVNextEnabled } from '../src/lib/featureFlags.js';
-import { PAID_KEYS, assertPreviewEnvironment, previewProblems } from '../src/lib/previewEnvironment.mjs';
+import { PAID_KEYS, assertPreviewEnvironment, isProductionDatabase, previewProblems } from '../src/lib/previewEnvironment.mjs';
 import { VNEXT_FEATURE_PHOTOS, VNEXT_LIFESTYLE_PHOTOS, vnextCardImage } from '../src/lib/homeDiscoveryVNextImages.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -48,6 +48,10 @@ test('a Preview build stops unless it uses the Preview database and no paid key;
     assert.doesNotMatch(problems[0], new RegExp(`private-value|sb_other_x|${other}`), 'names what is wrong, never a value');
     assert.throws(() => assertPreviewEnvironment({ ...good, ...bad }), /was not built/);
   }
+  // The wrong project copied into both places still stops it.
+  assert.deepEqual(previewProblems(good, (project) => project === preview), ['This is the Production database. Copy the address and the key from the Preview project.']);
+  assert.equal(isProductionDatabase('abc', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'), true);
+  assert.equal(isProductionDatabase(preview), false);
   for (const env of ['production', 'development', undefined]) assert.deepEqual(previewProblems({ VERCEL_ENV: env, RENTCAST_API_KEY: 'x' }), []);
   assert.match(read('next.config.mjs'), /^assertPreviewEnvironment\(\);$/m);
 });
