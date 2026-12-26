@@ -1,3 +1,7 @@
+import { assertPreviewEnvironment } from './src/lib/previewEnvironment.mjs';
+
+assertPreviewEnvironment();
+
 /** @type {import('next').NextConfig} */
 // Files named `*.dev.js` (e.g. src/app/dev/home-facts/page.dev.js) are routes
 // only under `next dev`. A production build never sees them, so neither the

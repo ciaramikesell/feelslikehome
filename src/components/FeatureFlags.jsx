@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext } from 'react';
+import { searchHub } from '@/lib/searchHub';
 
 // Server release flags (src/lib/featureFlags.js) for client components deep
 // inside the signed-in app, without threading a prop through every page. The
@@ -16,3 +17,6 @@ export function FeatureFlagsProvider({ value, children }) {
 export function useFeatureFlag(name) {
   return Boolean(useContext(FeatureFlagsContext)[name]);
 }
+
+// My Search, or Home Profile for a Home Discovery VNext buyer: name and links.
+export const useSearchHub = () => searchHub(useFeatureFlag('homeProfileHub'));

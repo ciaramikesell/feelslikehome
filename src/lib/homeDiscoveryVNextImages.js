@@ -3,19 +3,22 @@
 // Exact file names in public/images/onboarding/, never renamed or overwritten.
 // `format` is what the file really contains, read from its bytes: many names end
 // in .webp or .jpg but hold something else (test/home-discovery-vnext-images.test.js
-// checks each one, and its size). NO screen uses this file yet. The 4:3 card
-// copies are made with the Selections package, by the existing pipeline
-// (scripts/visual/onboarding-card-images.mjs), from the real format.
+// checks each one, and its size). Screens show the 4:3 card copies
+// (vnextCardImage): the live onboarding's where it has one, else those made by
+// scripts/visual/vnext-card-images.mjs.
 //
 //   note   something for the founder to look at; the photo can still be used.
-//   hold   the photo must not be shown until its note is settled.
+//   shave  trims this many pixels off the sides and top/bottom of the CARD copy.
 //
 // The cottage artwork is not here: the founder is exporting it from Figma.
 
+import { CARD_WIDTHS, ONBOARDING_PHOTOS } from './onboardingImages.js';
+
 export const VNEXT_PHOTO_DIRECTORY = '/images/onboarding/';
+export const VNEXT_CARD_DIRECTORY = '/images/onboarding/vnext-cards/';
 export const VNEXT_PHOTO_MIN_WIDTH = 800;
 
-const photo = (file, format, width, height, alt, note = null, hold = false) => Object.freeze({ file, format, width, height, alt, note, hold });
+const photo = (file, format, width, height, alt, note = null) => Object.freeze({ file, format, width, height, alt, note });
 
 export const VNEXT_FEATURE_PHOTOS = Object.freeze({
   'single-floor-living': photo('single-floor-living.jpg', 'avif', 1200, 800, 'A one-story home with a front lawn and a two-car garage'),
@@ -68,13 +71,23 @@ export const VNEXT_LIFESTYLE_PHOTOS = Object.freeze({
   'raising-a-family': photo('lifestyle-raising-a-family.jpg', 'jpeg', 1000, 667, 'A wooden playset in a fenced backyard'),
   'multigenerational-living': photo('lifestyle-multigenerational-living.jpg', 'jpeg', 1024, 691, 'Grandparents, parents and children together in a kitchen'),
   'aging-in-place': photo('lifestyle-aging-in-place.jpg', 'jpeg', 950, 633, 'An older couple holding a small model house'),
-  'preparing-for-empty-nest': photo('lifestyle-preparing-for-empty-nest.jpg', 'jpeg', 640, 480, 'A couple relaxing together on a sofa', 'Has black bars at the top and bottom.'),
+  'preparing-for-empty-nest': Object.freeze({ ...photo('lifestyle-preparing-for-empty-nest.jpg', 'jpeg', 640, 480, 'A couple relaxing together on a sofa', 'Has black bars at the top and bottom.'), shave: '0x62' }),
   'outdoor-get-togethers': photo('lifestyle-outdoor-get-togethers.jpg', 'jpeg', 1500, 1000, 'A long table set for a meal under trees, with bunting above'),
   'weekend-guests': photo('lifestyle-weekend-guests.jpg', 'jpeg', 1900, 1267, 'White suitcases waiting by an open door'),
   'holidays-parties': photo('lifestyle-holidays-parties.jpeg', 'jpeg', 1920, 1280, 'People raising glasses over a table full of food'),
   'peaceful-retreat': photo('lifestyle-peaceful-retreat.jpg', 'jpeg', 1440, 1080, 'A window seat with a view over water'),
   'connected-community': photo('lifestyle-connected-community.png', 'png', 420, 290, 'Neighbors talking at an outdoor gathering'),
-  'quiet-secluded': photo('lifestyle-quiet-secluded.jpg', 'jpeg', 1536, 1152, 'A log cabin surrounded by forest', 'Has a Northwest Multiple Listing Service watermark: replace it, or confirm the right to use it, before any screen shows it.', true),
+  'quiet-secluded': photo('lifestyle-quiet-secluded.jpg', 'jpeg', 3430, 1960, 'A small wood cabin with a front porch, among trees and garden beds'),
   'active-downtown': photo('lifestyle-active-downtown.jpg', 'jpeg', 2000, 1200, 'People walking along a busy downtown street'),
   'walking-local-businesses': photo('lifestyle-walking-local-businesses.avif', 'avif', 1200, 636, 'A main street with shops lit up at dusk'),
 });
+
+// { src, srcSet, alt } for a card, or null when there is no photo.
+const LIVE_CARD_BY_FILE = new Map(Object.entries(ONBOARDING_PHOTOS).map(([key, entry]) => [entry.file, key]));
+export function vnextCardImage(id) {
+  const entry = VNEXT_FEATURE_PHOTOS[id] || VNEXT_LIFESTYLE_PHOTOS[id];
+  if (!entry) return null;
+  const live = LIVE_CARD_BY_FILE.get(entry.file);
+  const base = live ? `${VNEXT_PHOTO_DIRECTORY}cards/${live}` : `${VNEXT_CARD_DIRECTORY}${id}`;
+  return { src: `${base}-400.webp`, srcSet: CARD_WIDTHS.map((width) => `${base}-${width}.webp ${width}w`).join(', '), alt: entry.alt };
+}

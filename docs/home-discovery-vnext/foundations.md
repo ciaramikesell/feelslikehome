@@ -49,7 +49,7 @@ Lifestyle answers, the chosen path and the saved Home Personality are new column
 
 All 56 choices have a photo, mapped by exact file name. Formats are recorded from the file itself: `single-floor-living.jpg` is really AVIF, and many older `.webp` files are JPEG or PNG. No upload was renamed, changed or removed.
 
-**On hold:** `lifestyle-quiet-secluded.jpg` has a visible Northwest Multiple Listing Service watermark. Replace it, or confirm the right to use it, before any screen shows it.
+`lifestyle-quiet-secluded.jpg` was replaced by the founder on 26 December 2026 and is in use.
 
 **To look at**
 

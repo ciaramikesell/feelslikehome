@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Smartphone } from 'lucide-react';
+import { useSearchHub } from '@/components/FeatureFlags';
 import HomePhoto from '@/components/HomePhoto';
 import { createClient } from '@/lib/supabase/client';
 import { evaluateDestinations } from '@/lib/personalDestinations';
@@ -52,13 +53,14 @@ export function TourUnavailable() {
 }
 
 function PreparationList({ preparation, headingLevel = 'h2' }) {
+  const hub = useSearchHub();
   const H = headingLevel;
   if (preparation.status === 'no_priorities') {
     return (
       <div className="tx-empty">
         <p className="tx-empty-title">Tell us what matters to you first.</p>
         <p>Once you’ve set your priorities, we’ll point out what’s worth a closer look in person.</p>
-        <Link href="/search" className="tx-inline-link">Set my priorities</Link>
+        <Link href={hub.href} className="tx-inline-link">Set my priorities</Link>
       </div>
     );
   }

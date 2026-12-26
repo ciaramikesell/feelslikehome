@@ -1,0 +1,67 @@
+/* The approved Home Discovery VNext look for the existing signed-in screens.
+ *
+ * It applies only while a page carries data-flh-look="vnext": AppShell sets it
+ * for a VNext Home to Buy buyer and for Realtors, and the invitation page when
+ * the flag is on (src/lib/vnextExperience.js). Everything else, and every page
+ * while FLH_HOME_DISCOVERY_VNEXT is off, keeps the existing look.
+ *
+ * It changes values, not rules. globals.css reads its usual names (--brick, --ink…)
+ * and, where one old colour did several jobs, var(--look-*, the old value). This
+ * file is the only place that sets a --look-* name, so without it every rule
+ * resolves to exactly what it was. :has() on :root also reaches dialogs and
+ * sheets, which React puts at the end of <body>.
+ */
+
+:root:has([data-flh-look='vnext']) {
+  --ink: var(--flh-color-ink); --ink-soft: var(--flh-color-ink-soft);
+  --paper: var(--flh-color-cream); --paper-raised: var(--flh-color-paper); --line: var(--flh-color-line);
+  --brick: var(--flh-color-forest); --brick-deep: var(--flh-color-forest-hover); --peach: var(--flh-color-honey-soft);
+  --moss: var(--flh-color-positive); --positive: var(--flh-color-positive); --sage: var(--flh-color-sage);
+  --negative: var(--flh-color-negative); --unknown: var(--flh-color-unknown); --blue: var(--flh-color-ink);
+  --shadow-soft: 0 18px 48px -34px rgba(24, 63, 51, .35); --focus-ring: rgba(24, 63, 51, .45);
+  --font-serif: var(--flh-font-display); --font-sans: var(--flh-font-body); --font-ui: var(--flh-font-body);
+  --font-wordmark: 'Fraunces', Georgia, serif;
+
+  /* The logo and Match keep their own colours. */
+  --look-logo-red: #B95332; --look-logo-check: #68795F; --look-logo-ink: #2E2621; --look-logo-knockout: #FFFFFF; --look-logo-ring: #FAF6EF;
+  --look-match-high: #68795F; --look-match-low: #B95332;
+
+  /* What one old colour stood for, by job. */
+  --look-rgb-forest: 24, 63, 51; --look-rgb-green: 31, 90, 68; --look-rgb-line: 126, 119, 102; --look-rgb-line-soft: 221, 214, 198;
+  --look-rgb-negative: 163, 53, 42; --look-rgb-honey: 240, 198, 129; --look-rgb-paper: 255, 253, 248; --look-rgb-cream: 250, 245, 234; --look-rgb-surface: 241, 236, 224;
+  --look-forest: var(--flh-color-forest); --look-ink: var(--flh-color-ink); --look-ink-muted: var(--flh-color-ink-muted);
+  --look-powder: var(--flh-color-powder); --look-sage: var(--flh-color-sage); --look-honey: var(--flh-color-honey); --look-tomato: var(--flh-color-tomato);
+  --look-paper: var(--flh-color-paper); --look-surface: var(--flh-color-surface); --look-surface-strong: var(--flh-color-surface-strong);
+  --look-line: var(--flh-color-line); --look-line-strong: var(--flh-color-line-strong);
+  --look-positive: var(--flh-color-positive); --look-warning: var(--flh-color-warning);
+  --look-negative: var(--flh-color-negative); --look-negative-soft: var(--flh-color-negative-soft);
+  --look-font-heading: var(--flh-font-display); --look-font-body: var(--flh-font-body); --look-font-address: var(--flh-font-body);
+
+  /* Shared names globals.css sets once, further down its file. */
+  --flh-card: var(--flh-color-paper); --flh-card-line: var(--flh-color-line); --flh-control-line: var(--flh-color-control-border);
+  --flh-warm: var(--flh-color-honey-soft); --flh-warm-line: rgba(126, 119, 102, .2); --flh-quiet: var(--flh-color-sage); --flh-accent-bg: var(--flh-color-powder);
+  --flh-sage-bg: var(--flh-color-sage); --flh-sage-line: rgba(31, 90, 68, .24); --flh-sage-ink: var(--flh-color-positive); --flh-sage-strong: var(--flh-color-positive);
+  --flh-level-must: var(--flh-color-forest); --flh-level-important: #3C6785; --flh-level-nice: var(--flh-color-warning);
+  --flh-level-must-bg: var(--flh-color-level-must); --flh-level-important-bg: var(--flh-color-level-important); --flh-level-nice-bg: var(--flh-color-level-nice);
+  --flh-negative-bg: var(--flh-color-negative-soft); --flh-unknown-bg: var(--flh-color-unknown-soft);
+  --flh-radius-card: 12px;
+}
+
+/* The logo's own lettering. */
+:root:has([data-flh-look='vnext']) .flh-wordmark { font-family: 'Fraunces', serif; }
+
+/* The shared pieces: one button, field, card and selected state. */
+:root:has([data-flh-look='vnext']) :is(.hh-btn, .flh-button, .flh-people-action, .hh-homes-add.hh-btn) { border-radius: 7px; }
+:root:has([data-flh-look='vnext']) :is(.hh-input, .hh-select, .hh-textarea, .hh-homes-search, .hh-homes-sort, .hh-homes-sort select) { border-radius: 7px; }
+:root:has([data-flh-look='vnext']) :is(.flh-people-person, .flh-people-invitation, .flh-people-empty, .flh-people-add, .hh-realtor-person, .hh-realtor-summary-card, .hh-realtor-home-card) { border-radius: 12px; }
+:root:has([data-flh-look='vnext']) :is(.hh-chip, .hh-refine-chip).on { background: var(--flh-color-powder); border-color: var(--flh-color-forest); color: var(--flh-color-ink); }
+:root:has([data-flh-look='vnext']) .hh-app-header .hh-shell-action.active { background: var(--flh-color-powder); }
+:root:has([data-flh-look='vnext']) .hh-mobile-nav-item.active .hh-mobile-nav-icon { background: var(--flh-color-powder); }
+:root:has([data-flh-look='vnext']) .hh-compare-picker-chip { font-family: var(--flh-font-body); }
+:root:has([data-flh-look='vnext']) .flh-workspace-nav nav button.is-active { background: var(--flh-color-powder); }
+@media (max-width: 900px) { :root:has([data-flh-look='vnext']) .flh-workspace-nav nav button.is-active { background: transparent; } }
+:root:has([data-flh-look='vnext']) a.hh-btn { text-decoration: none; white-space: nowrap; }
+/* Between phone and desktop the shared-search line takes its own row, not the filters'. */
+:root:has([data-flh-look='vnext']) .hh-homes-toolbar-row.is-secondary { flex-wrap: wrap; }
+:root:has([data-flh-look='vnext']) .hh-cobuyer-line { min-width: max-content; }
+@media (max-width: 760px) { :root:has([data-flh-look='vnext']) .hh-cobuyer-line { min-width: 0; } }

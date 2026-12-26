@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getRealtorConnectionTarget, previewInvitation } from '@/lib/supabase/collaboration';
 import ClientSearchSetup from '@/components/ClientSearchSetup';
+import { homeDiscoveryVNextEnabled } from '@/lib/featureFlags';
 import KeepPrioritiesClaim from './KeepPrioritiesClaim';
 
 // A Realtor started this buyer's search. It is claimed into the search the
@@ -22,6 +23,6 @@ export default async function ConfirmStartedSearchPage({ params }) {
     .eq('search_id', target.searchId).eq('user_id', user.id).maybeSingle();
   const inviterName = preview.inviter_display_name || 'Your Realtor';
   const searchLabel = target.partnerName ? `the search you share with ${target.partnerName}` : 'your home search';
-  if (existing) return <KeepPrioritiesClaim token={token} searchId={target.searchId} inviterName={inviterName} searchLabel={searchLabel} />;
+  if (existing) return <KeepPrioritiesClaim token={token} searchId={target.searchId} inviterName={inviterName} searchLabel={searchLabel} vnext={homeDiscoveryVNextEnabled()} />;
   return <ClientSearchSetup mode="buyer" token={token} targetSearchId={target.searchId} inviterName={inviterName} initialDraft={{ draftPriorities: preview.draft_priorities || {} }} />;
 }

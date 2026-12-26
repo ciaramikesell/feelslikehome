@@ -1,5 +1,6 @@
 'use client';
 
+import { useFeatureFlag, useSearchHub } from '@/components/FeatureFlags';
 import HomePhoto from '@/components/HomePhoto';
 
 import { useState, useMemo, Fragment } from 'react';
@@ -149,10 +150,15 @@ function CollaboratorState({ state }) {
   return choices.length ? <div className="hh-collaborator-state">{choices.join(' · ')}</div> : null;
 }
 
-function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchType, priorities, basePath = '/homes', vocabulary, isCollaborative, readOnly = false }) {
+function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchType, priorities, basePath = '/homes', vocabulary, isCollaborative, readOnly = false, names = null, placesInMatch = true }) {
+  const hub = useSearchHub();
+  const exploringFirst = useFeatureFlag('exploringFirst');
   // A read-only view computes the buyer's Match without the buyer's private
-  // places, so it says so (Package 6).
-  const ownNote = readOnly ? PRIVATE_DRIVE_TIMES_NOTE : null;
+  // places, so it says so (Package 6). Where places never count, nothing is left out.
+  const ownNote = readOnly && placesInMatch ? PRIVATE_DRIVE_TIMES_NOTE : null;
+  const otherNote = placesInMatch ? PRIVATE_DRIVE_TIMES_NOTE : null;
+  // Someone helping two buyers reads both, so each is named rather than "You".
+  const unsetCopy = names ? `${names.own} hasn’t confirmed preferences yet` : exploringFirst ? 'No personal Match yet' : `Set priorities in ${hub.name} to see Match`;
   const showPhoto = Boolean(home.photoUrl);
   const overallRating = home.ratings?.[TOUR_RATING_KEY] || 0;
 
@@ -169,7 +175,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
         )}
         {isFavorite && (
           <span style={{ position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: '50%', background: 'rgba(255,255,255,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Heart size={13} color="var(--brick)" fill="var(--brick)" />
+            <Heart size={13} color="var(--look-tomato, var(--brick))" fill="var(--look-tomato, var(--brick))" />
           </span>
         )}
       </div>
@@ -178,7 +184,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
       {home.suggestedBy && <span className="hh-provenance">Suggested by {home.suggestedBy}</span>}
       <Link href={`${basePath}/${encodeURIComponent(home.id)}`} className="hh-address hh-compare-address hh-home-identity-link">{homeIdentity(home, priorities).primary}</Link>{homeIdentity(home, priorities).option && <div className="hh-compare-option">{homeIdentity(home, priorities).option}</div>}{homeIdentity(home, priorities).supporting && <div className="hh-compare-supporting">{homeIdentity(home, priorities).supporting}</div>}
       <div className="hh-mono hh-compare-facts">
-        {[home.beds ? `${home.beds} bd` : null, home.baths ? `${home.baths} ba` : null, home.sqft ? `${Number(home.sqft).toLocaleString()} sqft` : null]
+        {[home.beds ? `${home.beds} bd` : null, home.baths ? `${home.baths} ba` : null, parseNum(home.sqft) ? `${parseNum(home.sqft).toLocaleString()} sqft` : null]
           .filter(Boolean).join(' · ') || '—'}
       </div>
       {/* Existing lifecycle state, never invented for the card -- Saved is
@@ -191,11 +197,11 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
 
       {coBuyerPerspective ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <Perspective label="You" match={match} feeling={overallRating} emptyCopy="Set priorities in My Search to see Match" note={ownNote} />
+          <Perspective label={names?.own || 'You'} match={match} feeling={overallRating} emptyCopy={unsetCopy} note={ownNote} />
           {/* Package 6: another participant's Match is computed without their
               private places (never shared, never routed for anyone else). The
               note is the same for everyone, so it reveals nothing about them. */}
-          <Perspective label="Collaborator" match={coBuyerPerspective.match} feeling={coBuyerPerspective.overallFeeling} emptyCopy="Your collaborator hasn't set relevant priorities yet" note={PRIVATE_DRIVE_TIMES_NOTE} />
+          <Perspective label={names?.other || 'Collaborator'} match={coBuyerPerspective.match} feeling={coBuyerPerspective.overallFeeling} emptyCopy={names ? `${names.other} hasn’t confirmed preferences yet` : "Your collaborator hasn't set relevant priorities yet"} note={otherNote} />
           <CollaboratorState state={coBuyerPerspective.state} />
         </div>
       ) : match ? (
@@ -211,13 +217,13 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
           <div style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontStyle: 'italic', marginBottom: 4 }}>Not enough information yet</div>
         )
       ) : (
-        <div style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontStyle: 'italic', marginBottom: 4 }}>Set priorities in My Search to see Match</div>
+        <div style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontStyle: 'italic', marginBottom: 4 }}>{unsetCopy}</div>
       )}
 
       {!coBuyerPerspective && overallRating > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <MiniStars value={overallRating} />
-          <span style={{ fontSize: 11, color: 'var(--ink-soft)' }}>Your overall feeling</span>
+          <span style={{ fontSize: 11, color: 'var(--ink-soft)' }}>{names ? 'Overall feeling' : 'Your overall feeling'}</span>
         </div>
       )}
 
@@ -250,7 +256,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
 // the comment on pickerMatches/commuteIsSelectedPriority below for why: this
 // component itself has no opinion on trust, it just doesn't render a number
 // it wasn't told to trust.
-function PickerChip({ home, priorities, match, matchTrustworthy, isSelected, disabled, onToggle }) {
+function PickerChip({ home, priorities, match, matchTrustworthy, matchOwner = null, isSelected, disabled, onToggle }) {
   const identity = homeIdentity(home, priorities);
   const showPhoto = Boolean(home.photoUrl);
   return (
@@ -272,7 +278,7 @@ function PickerChip({ home, priorities, match, matchTrustworthy, isSelected, dis
       <span className="hh-compare-picker-text">
         <span className="hh-compare-picker-name">{identity.primary}</span>
         {matchTrustworthy && match?.pct != null ? (
-          <span className="hh-compare-picker-match" style={{ color: matchColor(match.pct) }}>{match.pct}% Match</span>
+          <span className="hh-compare-picker-match" style={{ color: matchColor(match.pct) }}>{matchOwner ? `${matchOwner}: ` : ''}{match.pct}% Match</span>
         ) : matchTrustworthy ? (
           <span className="hh-compare-picker-match is-unset">Match unavailable</span>
         ) : (
@@ -292,13 +298,14 @@ function CommuteValue({ result, destination, emphasized }) {
   return (
     <div className="hh-commute-value" style={{ color: emphasized ? 'var(--moss)' : 'var(--ink)', fontWeight: emphasized ? 700 : 500 }}>
       <div className="hh-mono">{text}</div>
-      {overBy > 0 && <div style={{ color: 'var(--brick)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
+      {overBy > 0 && <div style={{ color: 'var(--look-negative, var(--brick))', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
       {known && destination.maxDriveMinutes != null && overBy <= 0 && <div style={{ color: 'var(--positive)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Within {destination.maxDriveMinutes} min</div>}
     </div>
   );
 }
 
 function CommuteSection({ homes, destinations, diffsOnly, getResult, priorities }) {
+  const hub = useSearchHub();
   const rows = destinations.map((destination) => {
     const results = homes.map((home) => getResult(home, destination));
     return { destination, results, shortest: uniqueShortestIndex(results) };
@@ -307,7 +314,7 @@ function CommuteSection({ homes, destinations, diffsOnly, getResult, priorities 
   if (!rows.length) return null;
   return (
     <section className="hh-commute-section">
-      <h3 className="hh-serif" style={{ fontSize: 16, fontWeight: 600, marginBottom: 4, color: 'var(--ink)' }}>Commute</h3>
+      <h3 className="hh-serif" style={{ fontSize: 16, fontWeight: 600, marginBottom: 4, color: 'var(--ink)' }}>{hub.driveTimes}</h3>
       <p style={{ fontSize: 11.5, color: 'var(--ink-soft)', margin: '0 0 10px' }}>Your drive times from each home.</p>
       <div className="hh-commute-desktop hh-scrollx">
         <div style={{ display: 'grid', gridTemplateColumns: `200px repeat(${homes.length}, minmax(120px, 1fr))`, minWidth: 200 + homes.length * 120 }}>
@@ -380,7 +387,7 @@ function CompareRowsSection({ title, legend, rows, homes, priorities, renderValu
   );
 }
 
-export default function CompareBoard({ homes: serverHomes, userId = null, priorities, coBuyerPerspectives = {}, commuteDestinations = [], readOnly = false, basePath = '/homes' }) {
+export default function CompareBoard({ homes: serverHomes, userId = null, priorities, coBuyerPerspectives = {}, commuteDestinations = [], readOnly = false, basePath = '/homes', perspectiveNames = null, placesInMatch = true }) {
   // The buyer's own Compare gets every home they can read, archived ones
   // included. A page restored from the client Router Cache can predate an
   // archive, restore or other save made since: a confirmed save newer than the
@@ -496,6 +503,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
                 priorities={priorities}
                 match={pickerMatches.get(h.id)}
                 matchTrustworthy={pickerMatchTrustworthy}
+                matchOwner={perspectiveNames?.own}
                 isSelected={isSelected}
                 disabled={disabled}
                 onToggle={() => toggle(h.id)}
@@ -516,7 +524,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
           <div className="hh-compare-identity-scroll">
             <div className="hh-compare-identity-grid" data-count={selected.length} style={{ '--compare-count': selected.length }}>
               {selected.map((h, i) => (
-                <HomeHeaderCard key={h.id} home={h} match={matches[i]} isFavorite={h.isFavorite} coBuyerPerspective={coBuyerPerspectives[h.id]} searchType={priorities.searchType} priorities={priorities} basePath={basePath} vocabulary={vocabulary} isCollaborative={isCollaborative} readOnly={readOnly} />
+                <HomeHeaderCard key={h.id} home={h} match={matches[i]} isFavorite={h.isFavorite} coBuyerPerspective={coBuyerPerspectives[h.id]} searchType={priorities.searchType} priorities={priorities} basePath={basePath} vocabulary={vocabulary} isCollaborative={isCollaborative} readOnly={readOnly} names={perspectiveNames} placesInMatch={placesInMatch} />
               ))}
             </div>
           </div>
@@ -530,7 +538,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
 
           {/* Must-Haves */}
           <CompareRowsSection
-            title="Must-Haves"
+            title={perspectiveNames ? `Must-Haves for ${perspectiveNames.own}` : 'Must-Haves'}
             legend={<p className="hh-compare-legend"><span className="is-met">✓ Meets preference</span><span className="is-missed">— Doesn't meet</span><span className="is-unknown">? Not evaluated</span></p>}
             rows={mustRows.map((row) => ({ key: row.key, label: rowDisplayLabel(row), values: row.perHome }))}
             homes={selected}
@@ -542,7 +550,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
 
           {/* What Matters to You */}
           <CompareRowsSection
-            title="What Matters to You"
+            title={perspectiveNames ? `What matters to ${perspectiveNames.own}` : 'What Matters to You'}
             rows={otherRows.map((row) => ({ key: row.key, label: rowDisplayLabel(row), values: row.perHome }))}
             homes={selected}
             priorities={priorities}
@@ -550,7 +558,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
           />
 
           {mustRows.length === 0 && otherRows.length === 0 && diffsOnly && (
-            <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontStyle: 'italic' }}>These homes look the same on everything you've told us matters — toggle to "show all" to see the full picture.</p>
+            <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontStyle: 'italic' }}>These homes look the same on everything {perspectiveNames ? `${perspectiveNames.own} said` : "you've told us"} matters — toggle to "show all" to see the full picture.</p>
           )}
 
           {/* Participant-specific context returned by the secure perspective boundary. */}
@@ -603,7 +611,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
                       <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)', marginBottom: 6 }}><strong style={{ color: 'var(--moss)' }}>Liked: </strong>{liked}</div>
                     )}
                     {disliked && (
-                      <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)' }}><strong style={{ color: 'var(--brick)' }}>Didn't like: </strong>{disliked}</div>
+                      <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)' }}><strong style={{ color: 'var(--look-negative, var(--brick))' }}>Didn't like: </strong>{disliked}</div>
                     )}
                     {!liked && !disliked && <div style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic' }}>Nothing noted yet.</div>}
                   </div>

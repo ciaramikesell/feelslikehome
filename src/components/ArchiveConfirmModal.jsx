@@ -14,7 +14,7 @@ export default function ArchiveConfirmModal({ home, onCancel, onConfirm }) {
       <textarea className="hh-textarea" style={{ minHeight: 70, width: '100%' }} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Too expensive, wrong location, missing a must-have" />
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
         <button className="hh-btn hh-btn-ghost" onClick={onCancel}>Cancel</button>
-        <button className="hh-btn" style={{ background: 'var(--brick)', borderColor: 'var(--brick)' }} onClick={() => onConfirm(reason.trim())}>Archive home</button>
+        <button className="hh-btn" style={{ background: 'var(--look-negative, var(--brick))', borderColor: 'var(--look-negative, var(--brick))' }} onClick={() => onConfirm(reason.trim())}>Archive home</button>
       </div>
     </Sheet>
   );

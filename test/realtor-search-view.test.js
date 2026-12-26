@@ -40,7 +40,7 @@ test('Realtor context hides buyer navigation without changing dual-role permissi
   assert.match(shell, /hasBuyerSearch && <nav className="hh-tabs"/);
   assert.match(shell, /hasBuyerSearch && <MobileNav/);
   assert.match(shell, /\(isRealtorWorkspace \|\| hasRealtorRelationships\).*My Clients/);
-  assert.match(shell, /hasBuyerSearch && <Link[\s\S]*?My Search/);
+  assert.match(shell, /hasBuyerSearch && !hub\.isHomeProfile && <Link[\s\S]*?My Search/);
 });
 
 test('URL access fails closed before any client context is returned', () => {
@@ -56,8 +56,8 @@ test('URL access fails closed before any client context is returned', () => {
 });
 
 test('priorities preserve tiers and participant attribution rather than consensus', () => {
-  assert.match(workspace, /\['must', 'important', 'nice'\]/);
-  assert.match(workspace, /context\.people\.map\(\(person\)/);
+  assert.match(workspace, /const buckets = prioritySummary\(priorities\);/);
+  assert.match(workspace, /buyersOf\(context\)\.map\(\(person\)/);
   assert.match(workspace, /person\.display_name/);
   assert.doesNotMatch(workspace, /average|combined score|consensus/i);
 });

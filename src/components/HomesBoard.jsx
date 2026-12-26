@@ -11,7 +11,8 @@ import {
   Pencil, LayoutPanelTop,
 } from 'lucide-react';
 import { CriteriaDisclosure, MatchSummary } from '@/components/ui';
-import { useFeatureFlag } from '@/components/FeatureFlags';
+import { useFeatureFlag, useSearchHub } from '@/components/FeatureFlags';
+import ExploreFirstBanner from '@/components/ExploreFirstBanner';
 import { useCommuteObserver, readCommuteResult, useCommuteCacheVersion } from '@/lib/useCommuteObserver';
 import { evaluateDestinations } from '@/lib/personalDestinations';
 import HomeModal from '@/components/HomeModal';
@@ -70,7 +71,7 @@ function ConfirmModal({ title, body, cancelLabel = 'Cancel', confirmLabel, confi
         <button className="hh-btn hh-btn-ghost" onClick={onCancel}>{cancelLabel}</button>
         <button
           className="hh-btn"
-          style={confirmTone === 'danger' ? { background: 'var(--brick)', borderColor: 'var(--brick)' } : undefined}
+          style={confirmTone === 'danger' ? { background: 'var(--look-negative, var(--brick))', borderColor: 'var(--look-negative, var(--brick))' } : undefined}
           onClick={onConfirm}
         >
           {confirmLabel}
@@ -109,6 +110,8 @@ function commuteRouteParts(destination, state) {
 // presentation changed.
 function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = null, onEdit, onOpen, onArchiveRequest, onWantToTour, onOpenPostTour, onRemoveFromTour, onRestore, onRequestDelete, floorPlans = null, tourStrip = null }) {
   const guidedPriorities = useFeatureFlag('guidedPriorities');
+  const hub = useSearchHub();
+  const exploringFirst = useFeatureFlag('exploringFirst');
   const styleSummary = homeStyleSummary(home);
   const showPhoto = Boolean(home.photoUrl);
   const identity = homeIdentity(home, priorities);
@@ -187,7 +190,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
               <HomePhoto src={home.photoUrl} alt={`${identity.accessible} ${vocabulary.singularLower} photo`} />
             ) : (
               <div className="hh-home-card-photo-fallback">
-                <HomeIcon size={34} color="rgba(46,38,33,0.22)" strokeWidth={1.5} aria-hidden="true" />
+                <HomeIcon size={34} color="rgba(var(--look-rgb-forest, 46,38,33),0.22)" strokeWidth={1.5} aria-hidden="true" />
                 <span>No photo yet</span>
               </div>
             )}
@@ -297,12 +300,13 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
                 </div>
               )}
             </section>
-          ) : (
+          ) : !exploringFirst && (
+            // After Explore First one banner above the homes says this instead.
             guidedPriorities
               // Milestone 2 (FLH_ONBOARDING_V3): nothing chosen yet is not a poor fit —
               // no number, just the way in. Flag off: the line is unchanged.
-              ? <p className="hh-match-empty">No Match yet—it starts once you tell FLH what matters. <Link href="/search/explore">Explore My Priorities</Link></p>
-              : <p className="hh-match-empty">Set your priorities in <em>My Search</em> to see a match score.</p>
+              ? <p className="hh-match-empty">No Match yet—it starts once you tell FLH what matters. {hub.isHomeProfile ? <Link href={hub.href}>Set your priorities</Link> : <Link href="/search/explore">Explore My Priorities</Link>}</p>
+              : <p className="hh-match-empty">Set your priorities in <em>{hub.name}</em> to see a match score.</p>
           )}
 
           {propertyFacts.length > 0 && (
@@ -322,7 +326,7 @@ function HomeCard({ home, priorities, commuteDestinations, mode, filterResult = 
               {/* Every saved place, in the participant's stored order — never only the
                   first. A pending or failed route keeps its row with an honest status. */}
               <div className="hh-card-commute">
-                <div className="hh-card-commute-label"><Car size={13} aria-hidden="true" /> Commute</div>
+                <div className="hh-card-commute-label"><Car size={13} aria-hidden="true" /> {hub.driveTimes}</div>
                 <ul className="hh-card-commute-routes">
                   {commuteDestinations.map((d) => {
                     const { name, value, quiet, tone, limitText } = commuteRouteParts(d, getCommuteState(d));
@@ -445,8 +449,12 @@ function EmptyLifecycleState({ icon: Icon, title, body, children }) {
 // touring (FLH_TOURING_EXPERIENCE, eligible Home to Buy participants only):
 // { records } — the caller's own tour records by home id. null (the default,
 // and always with the flag off) leaves the board exactly as it was.
-export default function HomesBoard({ mode, userId, searchId, initialHomes, initialPriorities, initialCommuteDestinations = [], sharedFactAwareness, isCollaborative = false, collaborationSlot = null, floorPlans = null, touring = null }) {
+const NEEDS_MATCH = ['match90', 'noMustMissing', 'matchDesc', 'matchAsc'];
+
+export default function HomesBoard({ mode, userId, searchId, initialHomes, initialPriorities, initialCommuteDestinations = [], sharedFactAwareness, isCollaborative = false, collaborationSlot = null, floorPlans = null, touring = null, placesInMatch = true }) {
   const router = useRouter();
+  const hub = useSearchHub();
+  const exploringFirst = useFeatureFlag('exploringFirst');
   const searchParams = useSearchParams();
   // The Touring Experience: Saved Homes views (personal), on My Homes only.
   const touringBoard = Boolean(touring) && mode === 'homes';
@@ -954,10 +962,13 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
     { key: 'wantToTour', label: 'Want to Tour' },
   ];
   // With the touring views, Want to Tour is a view of its own, not a chip.
-  const visibleChips = touringBoard ? chips.filter((chip) => chip.key !== 'wantToTour') : chips;
+  // Someone exploring first has no Match, so nothing here filters or sorts by one.
+  const visibleChips = chips.filter((chip) => !(touringBoard && chip.key === 'wantToTour') && !(exploringFirst && NEEDS_MATCH.includes(chip.key)));
+  const sortOptions = exploringFirst ? SORT_MENU.filter((option) => !NEEDS_MATCH.includes(option.key)) : SORT_MENU;
 
   return (
     <>
+      {exploringFirst && <ExploreFirstBanner />}
       {mode === 'homes' && <section className="hh-native-homes-toolbar" aria-label={`My ${vocabulary.plural}`}>
         <div className="hh-native-homes-heading">
           <h2>My {vocabulary.plural}</h2>
@@ -1035,9 +1046,9 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
           </div>
         )}
         <Sheet open={matchHelpOpen} onClose={() => setMatchHelpOpen(false)} title="How Match works" size="compact" className="hh-native-match-help">
-          <p>Each {vocabulary.singularLower} is measured against your own Must Haves, Important features, Nice to Haves, and places that matter. Unknown details don’t count against a {vocabulary.singularLower}.</p>
+          <p>Each {vocabulary.singularLower} is measured against your own Must Haves, Important features{placesInMatch ? ', Nice to Haves, and places that matter' : ' and Nice to Haves'}. Unknown details don’t count against a {vocabulary.singularLower}.</p>
           {isCollaborative && <p>Searching together, each person keeps their own Match.</p>}
-          <Link href="/search" className="hh-btn hh-btn-ghost" onClick={() => setMatchHelpOpen(false)}>Review My Search</Link>
+          {!exploringFirst && <Link href={hub.href} className="hh-btn hh-btn-ghost" onClick={() => setMatchHelpOpen(false)}>Review {hub.name}</Link>}
         </Sheet>
       </section>}
       {mode === 'homes' && (
@@ -1051,7 +1062,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
             <label className="hh-homes-sort">
               <span className="hh-homes-sort-prefix">Sort By:</span>
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label={`Sort ${vocabulary.pluralLower}`}>
-                {SORT_MENU.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+                {sortOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
               </select>
               <ChevronDown size={15} aria-hidden="true" />
             </label>
@@ -1173,13 +1184,13 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
 
       {mode === 'homes' && (
         <HomeFiltersSheet
-          open={filtersOpen} initial={homeFilters} criteria={filterCriteria} vocabulary={vocabulary} rental={isRental} showLot={!vocabulary.apartment}
+          open={filtersOpen} initial={homeFilters} criteria={filterCriteria} vocabulary={vocabulary} rental={isRental} showLot={!vocabulary.apartment} showCriteria={!exploringFirst}
           preview={previewHomeFilters} onApply={(next, extras) => {
             setHomeFilters(next);
             if (extras) { setSortBy(extras.sortBy); setFilters(extras.quickFilters); selectionHaptic(); }
             setFiltersOpen(false);
           }} onClose={() => setFiltersOpen(false)}
-          compact={compactNative ? { sortBy, sortOptions: SORT_MENU, quickFilters: filters, quickOptions: visibleChips.filter((chip) => chip.key !== 'all'), quickCounts: filterCounts } : null}
+          compact={compactNative ? { sortBy, sortOptions, quickFilters: filters, quickOptions: visibleChips.filter((chip) => chip.key !== 'all'), quickCounts: filterCounts } : null}
         />
       )}
 

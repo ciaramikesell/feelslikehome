@@ -315,7 +315,7 @@ test('photos: an explicit manifest maps every card to the founder’s upload; de
   // entry), reserved, retired, held (test/support/onboardingUploads.mjs) or mapped for
   // VNext (homeDiscoveryVNextImages.js) by exact name: never two of these, never none. A new upload fails here until
   // it is mapped or listed.
-  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => !['README.md', 'cards'].includes(file));
+  const uploads = readdirSync(new URL('../public/images/onboarding/', import.meta.url)).filter((file) => !['README.md', 'cards', 'vnext-cards'].includes(file));
   const active = Object.values(ONBOARDING_PHOTOS).map((photo) => photo.file);
   const pending = Object.keys(PENDING_ONBOARDING_PHOTOS);
   const retired = Object.keys(RETIRED_ONBOARDING_PHOTOS);

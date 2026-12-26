@@ -24,7 +24,7 @@ test('solo owner: Your People shows the solo state and both invitations, not a c
   assert.match(people, /Invite a co-buyer or your Realtor →/);
   // Co-buyer invitations stay the existing owner flow; Realtor invitations are available to either buyer, solo or not.
   assert.match(people, /\{isOwner && solo && \(/);
-  assert.match(people, /<InviteCoBuyer searchId=\{search\.id\} userId=\{userId\} embedded coBuyerOnly onClose=/);
+  assert.match(people, /<InviteCoBuyer searchId=\{search\.id\} userId=\{userId\} embedded coBuyerOnly onCreated=\{inline \? onCoBuyerInvited : undefined\} onClose=/);
   assert.match(people, /Working with a Realtor\?/);
   assert.doesNotMatch(people, /solo && <InviteRealtor|isOwner && <InviteRealtor/);
 });
@@ -155,7 +155,7 @@ test('the permanent How Match Scores Work section no longer lives on My Search; 
   assert.doesNotMatch(panel, /Review My Search/);
   // The underlying explanation still lives in How it works.
   assert.match(shell, /Match on paper/);
-  assert.match(homes, /href="\/search">Review My Search<\/a>/);
+  assert.match(homes, /href=\{hub\.href\}>Review \{hub\.name\}<\/a>/);
 });
 
 test('page identity copy matches the approved spec', async () => {

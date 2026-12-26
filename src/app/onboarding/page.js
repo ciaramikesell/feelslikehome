@@ -5,7 +5,7 @@ import { normalizePriorities } from '@/lib/constants';
 import { getCommuteDestinations, getSearchPeopleRows, needsSharedSearchSetup, resolveCollaboratorSearchContext, resolveOnboardingSearch, resolvePriorities } from '@/lib/supabase/collaboration';
 import { emptyPeople, peopleFromRows } from '@/lib/onboardingPeople';
 import { CURRENT_ONBOARDING_VERSION, beginOnboarding, onboardingStepsFor } from '@/lib/onboardingFlow';
-import { homeDiscoveryV9Enabled, onboardingV3Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryEnabled, onboardingV3Enabled } from '@/lib/featureFlags';
 import { isDiscoveryHandoff } from '@/lib/homeDiscoveryFlow';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 import Onboarding from '@/components/onboarding/Onboarding';
@@ -59,13 +59,13 @@ export default async function OnboardingPage({ searchParams }) {
   if (sharedSetup && !(await needsSharedSearchSetup(supabase, user.id, search, role === 'owner'))) redirect('/homes');
   const priorities = await resolvePriorities(supabase, search, user.id);
 
-  // Home Discovery V9 (FLH_HOME_DISCOVERY_V9, off in Production): account
+  // Home Discovery (V9, or VNext where FLH_HOME_DISCOVERY_VNEXT is on): account
   // onboarding for Home to Buy starts at the Discovery Welcome instead, and so
   // does a co-buyer's setup on a shared Home to Buy search. A search set to
   // renting, and anyone sent here from Discovery (?from=discovery), continue
   // in this onboarding exactly as before.
   // Discovery itself sends renters back here with ?from=discovery.
-  if (homeDiscoveryV9Enabled() && !isDiscoveryHandoff((await searchParams)?.from)) {
+  if (homeDiscoveryEnabled() && !isDiscoveryHandoff((await searchParams)?.from)) {
     if (!sharedSetup) {
       const intent = normalizeSearchIntent(normalizePriorities(priorities).searchType);
       if (!intent || intent === 'purchase') redirect('/discovery');

@@ -2,13 +2,16 @@
 
 import { useState } from 'react';
 import { Users } from 'lucide-react';
+import CollaborationPrivacy from '@/components/CollaborationPrivacy';
+import { useSearchHub } from '@/components/FeatureFlags';
 import Sheet from '@/components/Sheet';
 import { createClient } from '@/lib/supabase/client';
 import { createInvitation } from '@/lib/supabase/collaboration';
 
 // coBuyerOnly: My Search → Your People invites Realtors through its own flow
 // (either buyer may), so there this sheet only invites a co-buyer.
-export default function InviteCoBuyer({ searchId, userId, embedded = false, onClose, coBuyerOnly = false }) {
+export default function InviteCoBuyer({ searchId, userId, embedded = false, onClose, onCreated, coBuyerOnly = false }) {
+  const { isHomeProfile } = useSearchHub();
   const [open, setOpen] = useState(embedded);
   const [email, setEmail] = useState('');
   const [relationshipType, setRelationshipType] = useState('co_buyer');
@@ -31,6 +34,7 @@ export default function InviteCoBuyer({ searchId, userId, embedded = false, onCl
       const invitation = await createInvitation(supabase, searchId, userId, email, relationshipType);
       const link = `${window.location.origin}/invite/${invitation.token}`;
       setInviteLink(link);
+      onCreated?.(invitation);
     } catch (err) {
       console.error('Could not create invitation', err);
       setError("We couldn't create that invite. Please try again.");
@@ -64,10 +68,10 @@ export default function InviteCoBuyer({ searchId, userId, embedded = false, onCl
       <p>Invite someone as a co-buyer who is choosing with you, or as the Realtor professionally helping with your search.</p>
       <div className="hh-collaboration-disclosure">
         <strong>Your opinions stay yours, but they aren&apos;t hidden from the people in this search.</strong>
-        <p>People you search with may see your priorities, Match, Favorites, Want to Tour choices, commute destinations, notes, Overall Feeling, and how you rated a home after touring.</p>
+        <CollaborationPrivacy vnext={isHomeProfile} />
         <p>Feels Like Home keeps each person&apos;s opinions separate—we don&apos;t combine them into one score or let another person change your preferences or ratings.</p>
       </div>
-      <p className="hh-detail-context">Only people you invite to this search can see its shared-search activity.</p>
+      <p className="hh-detail-context">Only people who accept an invitation to this search can see what’s shared.</p>
       {!inviteLink ? (
         <>
           <label className="hh-label" style={{ marginBottom: 6, display: 'block' }}>Collaborator email</label>
@@ -90,7 +94,7 @@ export default function InviteCoBuyer({ searchId, userId, embedded = false, onCl
               <strong>Realtor</strong> — They&apos;re helping with my home search professionally.
             </label>
           </fieldset>}
-          {error && <p style={{ fontSize: 12, color: 'var(--brick)', margin: '8px 0 0' }}>{error}</p>}
+          {error && <p style={{ fontSize: 12, color: 'var(--look-negative, var(--brick))', margin: '8px 0 0' }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button type="button" className="hh-btn hh-btn-ghost" style={{ fontSize: 12 }} onClick={close}>Cancel</button>
             <button type="button" className="hh-btn" style={{ fontSize: 12 }} onClick={submit} disabled={!email.trim() || sending}>

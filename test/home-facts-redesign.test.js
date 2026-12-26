@@ -320,7 +320,7 @@ test('the workspace reads Home Facts / Match Criteria / Tour Feedback', () => {
   assert.match(panel('facts'), /<HomeFacts /);
   assert.doesNotMatch(panel('facts'), /pros|cons|PostTour|RealtorContributions/);
   assert.match(panel('match'), /<MatchCriteria /);
-  assert.match(panel('match'), /title="Location & Commute"/);
+  assert.match(panel('match'), /hub\.isHomeProfile \? 'Location & Drive Times' : 'Location & Commute'/);
   // Tour Feedback is the redesigned panel carried over from #151; it never answers Match criteria.
   assert.match(panel('tour'), /<TourFeedback/);
   assert.match(panel('tour'), /onSaveNotes=\{\(draft\) => saveWhole\(\{ \.\.\.home, \.\.\.draft \}\)\}/);

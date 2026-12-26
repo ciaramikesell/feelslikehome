@@ -7,6 +7,7 @@ import { acceptInvitation, approveRealtorConnection, setActiveSearch } from '@/l
 import { ANALYTICS_EVENTS, track } from '@/lib/analytics';
 import { REALTOR_WORKSPACE_PATH, invitationAcceptance, rememberRealtorWorkspace, remembersRealtorFromFailedInvitation } from '@/lib/realtorEntry';
 import { BrandMark, Wordmark } from '@/components/ui';
+import { SHARED_ACTIVITY, privateToEach } from '@/lib/collaborationPrivacy';
 
 const REASON_COPY = {
   not_found: "This invite link doesn't look right. Double-check the link, or ask for a new one.",
@@ -32,7 +33,7 @@ const REASON_COPY = {
 // page.js) — no client-side fetch, no loading state needed for it, and no
 // exposure to the session-propagation race that caused this to fail right
 // after a fresh sign-up.
-export default function AcceptInvitationClient({ token, initialPreview, onboardingComplete = false, approvalTarget = null }) {
+export default function AcceptInvitationClient({ token, initialPreview, onboardingComplete = false, approvalTarget = null, vnext = false }) {
   const router = useRouter();
   const [state, setState] = useState(initialPreview.valid ? 'valid' : 'invalid'); // valid | invalid | accepting | done
   const [reason, setReason] = useState(initialPreview.reason || '');
@@ -124,7 +125,7 @@ export default function AcceptInvitationClient({ token, initialPreview, onboardi
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'var(--paper)' }}>
+    <div data-flh-look={vnext ? 'vnext' : undefined} style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'var(--paper)' }}>
       <div style={{ maxWidth: 420, width: '100%', background: 'var(--paper-raised)', border: '1px solid var(--line)', borderRadius: 20, padding: '32px 28px', textAlign: 'center' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}>
           <BrandMark size={38} />
@@ -143,10 +144,11 @@ export default function AcceptInvitationClient({ token, initialPreview, onboardi
               ) : requiresConfirmation ? (
                 <>Keep the homes you&apos;re considering in one place, see how each one matches what matters to you, and make it easier for {inviterName} to understand what you&apos;re looking for. This remains your search.{approvalTarget?.id && <span className="hh-invite-target"><strong>{approvalTarget.label}</strong>{approvalTarget.homeCount} saved {approvalTarget.homeCount === 1 ? 'home' : 'homes'}</span>}</>
               ) : (
-                <>{inviterName} will be able to see your search, priorities, and homes so they can help — nothing changes about your search itself, and you can remove them anytime from My Search → Your People.{approvalTarget?.id && <span className="hh-invite-target"><strong>{approvalTarget.label}</strong>{approvalTarget.homeCount} saved {approvalTarget.homeCount === 1 ? 'home' : 'homes'}</span>}</>
+                <>{inviterName} will be able to see your search, priorities, and homes so they can help — nothing changes about your search itself, and you can remove them anytime from {vnext ? 'Home Profile → Search Team' : 'My Search → Your People'}.{approvalTarget?.id && <span className="hh-invite-target"><strong>{approvalTarget.label}</strong>{approvalTarget.homeCount} saved {approvalTarget.homeCount === 1 ? 'home' : 'homes'}</span>}</>
               )}
             </p>
-            <p className="hh-collaboration-consent">{isBuyerInvite ? `${inviterName} will only see your search after you accept. You own the search and every decision in it.` : 'This includes priorities, Match, Favorites, Want to Tour choices, commute destinations, notes, Overall Feeling, and post-tour ratings. Only participants in this search can see its activity.'}</p>
+            <p className="hh-collaboration-consent">{isBuyerInvite ? `${inviterName} will only see your search after you accept. You own the search and every decision in it.` : `This includes each buyer’s ${SHARED_ACTIVITY}. Only participants in this search can see its activity.`}</p>
+            <p className="hh-collaboration-consent"><strong>Stays private:</strong> {isRealtorInvite || isBuyerInvite ? 'each buyer’s' : 'each person’s'} {privateToEach(vnext)}{isBuyerInvite ? `. ${inviterName} can’t see these.` : '.'}</p>
             {needsTarget ? (
               <div className="hh-invite-choose" role="group" aria-labelledby="invite-choose-title">
                 <p id="invite-choose-title" className="hh-invite-choose-title">Which home search should {inviterName} help with?</p>
@@ -155,7 +157,7 @@ export default function AcceptInvitationClient({ token, initialPreview, onboardi
                   <button key={option.id} type="button" className="hh-btn hh-btn-ghost" style={{ width: '100%', justifyContent: 'center' }} onClick={() => useSearch(option.id)} disabled={Boolean(choosing)}>
                     {choosing === option.id ? 'Opening…' : `Use ${option.label === 'Your search' ? 'my own search' : option.label}`}
                   </button>
-                )) : <a className="hh-btn" style={{ width: '100%', justifyContent: 'center' }} href="/search">Open My Search</a>}
+                )) : <a className="hh-btn" style={{ width: '100%', justifyContent: 'center' }} href="/search">Open {vnext ? 'Home Profile' : 'My Search'}</a>}
               </div>
             ) : isBuyerInvite ? (
               <button type="button" className="hh-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={accept}>{requiresConfirmation ? 'Review my search' : 'Approve access'}</button>

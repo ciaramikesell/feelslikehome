@@ -1,6 +1,6 @@
 // Home Discovery VNext: a person's private Your Life answers, chosen path and
 // saved Home Personality (supabase/migrations/2026-12-26-home-discovery-vision.sql).
-// NO screen calls this yet (docs/home-discovery-vnext/foundations.md).
+// Used only while FLH_HOME_DISCOVERY_VNEXT is on.
 //
 // Read and written only for the signed-in person's own row. Never put any of
 // it in priorities, logs, analytics or a URL, and never pass it to another

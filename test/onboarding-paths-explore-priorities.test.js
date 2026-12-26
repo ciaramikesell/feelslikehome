@@ -231,11 +231,11 @@ test('quick start finishes onboarding through the existing services and opens Ad
 
 test('Match empty states point to Explore only when the flag is on; flag off is byte-for-byte the old copy', () => {
   const board = read('src/components/HomesBoard.jsx');
-  assert.match(board, /<p className="hh-match-empty">Set your priorities in <em>My Search<\/em> to see a match score\.<\/p>/);
-  assert.match(board, /guidedPriorities\n[\s\S]*?\? <p className="hh-match-empty">No Match yet—it starts once you tell FLH what matters\. <Link href="\/search\/explore">Explore My Priorities<\/Link><\/p>/);
+  assert.match(board, /<p className="hh-match-empty">Set your priorities in <em>\{hub\.name\}<\/em> to see a match score\.<\/p>/);
+  assert.match(board, /guidedPriorities\n[\s\S]*?\? <p className="hh-match-empty">No Match yet—it starts once you tell FLH what matters\. \{hub\.isHomeProfile \? [^\n]+ : <Link href="\/search\/explore">Explore My Priorities<\/Link>\}<\/p>/);
   const overlay = read('src/components/HomeOverlay.jsx');
-  assert.match(overlay, /No priorities are set for this search yet\. <a href="\/search">Set them in My Search<\/a>\./);
-  assert.match(overlay, /<a href="\/search\/explore">Explore My Priorities<\/a>/);
+  assert.match(overlay, /No priorities are set for this search yet\. <a href=\{hub\.href\}>Set them in \{hub\.name\}<\/a>\./);
+  assert.match(overlay, /\{ href: '\/search\/explore', label: 'Explore My Priorities' \}/);
   assert.match(read('src/app/(app)/layout.js'), /const features = \{ guidedPriorities: onboardingV3Enabled\(\) \};/);
   assert.match(read('src/components/FeatureFlags.jsx'), /createContext\(Object\.freeze\(\{\}\)\)/, 'outside the provider every flag is off');
 });

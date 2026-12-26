@@ -33,7 +33,7 @@ test('a brand-new home awaits the revalidating refreshMyHomes before it opens; n
 test('saved confirmation: with no priorities yet (flag on) it doesn’t promise a fit; otherwise unchanged', () => {
   assert.match(modal, /noPrioritiesYet=\{guidedPriorities && computeMatch\(\{\}, priorities\) === null\}/);
   assert.match(modal, /const guidedPriorities = useFeatureFlag\('guidedPriorities'\);/);
-  assert.match(modal, /Your Match starts once you tell FLH what matters—anytime, in My Search\./);
+  assert.match(modal, /Your Match starts once you tell FLH what matters—anytime, in \{hub\.name\}\./);
   assert.match(modal, /: <p className="flh-saved-hint">Next, when you’re ready: View \{vocabulary\.singularLower\} shows what FLH found and how it fits your priorities\. Nothing else is required\.<\/p>\}/, 'flag off / with priorities: byte-for-byte the old line');
   // The condition really means "nothing to match against yet".
   const empty = switchPrioritySearchType(normalizePriorities({}), 'home_buy').priorities;
