@@ -210,7 +210,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
 
       {section === 'match' && <>
         {match ? <div className="flh-match-summary">
-          {match?.pct != null && <button type="button" className="hh-detail-match-card" onClick={scrollToMatch} aria-label={`View why this home is a ${match.pct}% Match`}><span className="hh-detail-match-ring">{match.pct}%</span><span><strong>Your Match</strong><small>{factualSummary?.mustClause || 'Based on your known priorities'}{factualSummary?.importantSentence ? ` · ${factualSummary.importantSentence}` : ''}</small></span><ChevronRight size={20} aria-hidden="true" /></button>}
+          {match?.pct != null && <button type="button" className="hh-detail-match-card" onClick={scrollToMatch} aria-label={`View why this home is a ${match.pct}% Match`}><span className="hh-detail-match-ring">{match.pct}%</span><span><strong>{readOnly ? `${perspectiveName || 'The buyer'}’s Match` : 'Your Match'}</strong><small>{factualSummary?.mustClause || 'Based on your known priorities'}{factualSummary?.importantSentence ? ` · ${factualSummary.importantSentence}` : ''}</small></span><ChevronRight size={20} aria-hidden="true" /></button>}
         {/* A concise, deterministic readout of the same aggregate counts computeMatch
             already produced — never a qualitative claim like "Great fit for your
             family," and a missing/unknown Must-Have is always named, never smoothed
@@ -221,7 +221,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
             {factualSummary.importantSentence && <span> {factualSummary.importantSentence}</span>}
           </p>
         )}
-        </div> : <p className="hh-detail-context">No priorities are set for this search yet, so there’s nothing to match against.</p>}
+        </div> : <p className="hh-detail-context">{readOnly && perspectiveName ? `${perspectiveName} hasn’t confirmed preferences yet, so there’s no Match for them.` : 'No priorities are set for this search yet, so there’s nothing to match against.'}</p>}
     {/* Must-Haves / Important / Nice to Have, answered Yes / No / Unknown.
         Same allSelected rows the Match % is scored from (no second path). */}
     {match && <div ref={matchSection} tabIndex={-1} className="hh-detail-match-anchor">
@@ -243,6 +243,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
 
     {/* Their Match, from their own priorities and answers. Their take (overall
         feeling, where you see it differently) lives in Tour Feedback. */}
+    {readOnly && coBuyerPerspective && coBuyerPerspective.match?.pct == null && <Section eyebrow="Co-buyer perspective" title={`${coBuyerName || 'Their co-buyer'}’s Match`}><p className="hh-detail-context">{coBuyerPerspective.status === 'not_enough' ? 'Not enough is known about this home to score their priorities yet.' : 'No Match yet: they haven’t confirmed preferences of their own.'}</p></Section>}
     {coBuyerPerspective?.match?.pct != null && <Section eyebrow="Co-buyer perspective" title={coBuyerName ? `${coBuyerName}’s Match` : 'How your co-buyer sees this home'}><div className="hh-detail-cobuyer"><div><strong>{coBuyerPerspective.match.pct}% Match</strong><small>Based on their priorities and their own answers.</small></div></div></Section>}
       </>}
 

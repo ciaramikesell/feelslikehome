@@ -56,8 +56,8 @@ test('URL access fails closed before any client context is returned', () => {
 });
 
 test('priorities preserve tiers and participant attribution rather than consensus', () => {
-  assert.match(workspace, /\['must', 'important', 'nice'\]/);
-  assert.match(workspace, /context\.people\.map\(\(person\)/);
+  assert.match(workspace, /const buckets = prioritySummary\(priorities\);/);
+  assert.match(workspace, /buyersOf\(context\)\.map\(\(person\)/);
   assert.match(workspace, /person\.display_name/);
   assert.doesNotMatch(workspace, /average|combined score|consensus/i);
 });

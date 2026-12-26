@@ -24,7 +24,7 @@ test('page identity: exact mandated title/subtitle, nav label untouched', async 
 test('selector is unchanged: same picker, same thumbnail+identity+Match+selected-state chip, same existing comparison maximum', async () => {
   const board = await source('src/components/CompareBoard.jsx');
   assert.match(board, /const MAX_COMPARE = 4;/);
-  assert.match(board, /function PickerChip\(\{ home, priorities, match, matchTrustworthy, isSelected, disabled, onToggle \}\)/);
+  assert.match(board, /function PickerChip\(\{ home, priorities, match, matchTrustworthy, matchOwner = null, isSelected, disabled, onToggle \}\)/);
   assert.match(board, /className=\{`hh-compare-picker-chip/);
   assert.match(board, /hh-compare-picker-thumb/);
   assert.match(board, /hh-compare-picker-match/);
@@ -51,8 +51,8 @@ test('contender cards: photo, price, address, beds/baths/sqft, participant-speci
 
 test('Match on contender cards stays participant-specific: unchanged computeMatch/Perspective wiring, unknown stays unknown, no averaging', async () => {
   const board = await source('src/components/CompareBoard.jsx');
-  assert.match(board, /label="You" match=\{match\}/);
-  assert.match(board, /label="Collaborator" match=\{coBuyerPerspective\.match\}/);
+  assert.match(board, /label=\{names\?\.own \|\| 'You'\} match=\{match\}/);
+  assert.match(board, /label=\{names\?\.other \|\| 'Collaborator'\} match=\{coBuyerPerspective\.match\}/);
   assert.match(board, /Not enough information yet/);
   assert.doesNotMatch(board, /average.*match|blended.*match|household.*match/i);
 });
@@ -105,8 +105,8 @@ test('Differences Only control: two-state toggle with the actual current count, 
 
 test('What Matters to You is the exact mandated heading; Must-Haves stays its own distinct, differently-weighted section', async () => {
   const board = await source('src/components/CompareBoard.jsx');
-  assert.match(board, /title="What Matters to You"/);
-  assert.match(board, /title="Must-Haves"/);
+  assert.match(board, /title=\{perspectiveNames \? .* : 'What Matters to You'\}/);
+  assert.match(board, /title=\{perspectiveNames \? .* : 'Must-Haves'\}/);
   const usages = board.match(/<CompareRowsSection[\s\S]*?\/>/g) || [];
   assert.equal(usages.length, 3, 'expected exactly three CompareRowsSection usages (Must-Haves, What Matters to You, Facts)');
 });

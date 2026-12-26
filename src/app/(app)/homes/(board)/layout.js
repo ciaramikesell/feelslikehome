@@ -5,8 +5,8 @@ import HomesWorkspace from '@/components/HomesWorkspace';
 import CoBuyerHomesLine from '@/components/CoBuyerHomesLine';
 import { homeVocabulary } from '@/lib/homePresentation';
 import { normalizePriorities } from '@/lib/constants';
-import { floorPlansEnabled, homeDiscoveryVNextEnabled } from '@/lib/featureFlags';
-import { normalizeSearchIntent } from '@/lib/searchIntent';
+import { floorPlansEnabled } from '@/lib/featureFlags';
+import { vnextHomeToBuy } from '@/lib/vnextExperience';
 import { loadFloorPlanCardState } from '@/lib/homeFloorPlans';
 import { loadBoardTourRecords, resolveTouringAccess } from '@/lib/supabase/touringAccess';
 import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getSuggestions, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
@@ -46,7 +46,7 @@ export default async function HomesLayout({ children }) {
     const homesWithSignal = addCoBuyerPersonalSignals(homes, statusesByHome, user.id);
     const normalizedPriorities = normalizePriorities(priorities);
     // Places Important to Me never count with Home Discovery VNext (getPersonalDestinations).
-    const placesInMatch = !(homeDiscoveryVNextEnabled() && normalizeSearchIntent(normalizedPriorities.searchType) === 'purchase');
+    const placesInMatch = !vnextHomeToBuy(normalizedPriorities.searchType);
     // The Touring Experience (FLH_TOURING_EXPERIENCE, off by default): null
     // unless the flag is on and this is a Home to Buy owner or co-buyer, in
     // which case the board gets its personal views and card strips.
