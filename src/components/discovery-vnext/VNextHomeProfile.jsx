@@ -21,7 +21,7 @@ import CottagePlaceholder from './CottagePlaceholder';
 import PersonalityCard from './PersonalityCard';
 import { PriorityBoard } from './RankScreen';
 import { useAttempt } from './useAttempt';
-import { Button, Footer, VNextFrame } from './VNextShell';
+import { Button, Footer, VNextPage } from './VNextShell';
 
 const TABS = [['vision', 'My Vision', 'Your vision and your priorities, in one place.'], ['priorities', 'My Priorities', 'Your criteria guide your personal Match.']];
 const EDITORS = {
@@ -63,19 +63,15 @@ function Editor({ kind, data, services, onDone }) {
   const problem = state.error || error;
   const [title, lead] = EDITORS[kind];
   return (
-    <VNextFrame aside={<ProfileNav services={services} />} footer={<Footer onBack={() => onDone(null)} backLabel="Cancel" onNext={save} nextLabel="Save" busy={state.busy}>{problem && <p className="vn-notice" role="alert">{problem}</p>}</Footer>}>
+    <VNextPage editing footer={<Footer onBack={() => onDone(null)} backLabel="Cancel" onNext={save} nextLabel="Save" busy={state.busy}>{problem && <p className="vn-notice" role="alert">{problem}</p>}</Footer>}>
       <header className="vn-profile-head"><p className="vn-eyebrow">Home Profile</p><h1 ref={titleRef} tabIndex={-1}>{title}</h1><p>{lead}</p></header>
       {kind === 'basics' && <BasicsFields draft={draft} attempt={attempt} />}
       {kind === 'features' && <><PriorityBoard draft={draft} attempt={attempt} /><SelectionCategories draft={draft} attempt={attempt} /></>}
       {kind === 'lifestyle' && <LifestyleCards answers={lifestyleAnswers(draft)} onToggle={(id, on) => attempt((current) => setLifestyleAnswer(current, id, on))} />}
       {kind === 'places' && <section className="vn-panel"><PlacesFields places={places} onChange={setPlaces} /></section>}
       {dialog}
-    </VNextFrame>
+    </VNextPage>
   );
-}
-
-function ProfileNav({ services }) {
-  return <nav className="vn-profile-nav" aria-label="Main"><button type="button" onClick={() => services.leave('/homes')}>My Homes</button><button type="button" aria-current="page">Home Profile</button></nav>;
 }
 
 function Vision({ data, services, onEdit, onChanged }) {
@@ -119,7 +115,7 @@ function Vision({ data, services, onEdit, onChanged }) {
   );
 }
 
-function Priorities({ data, onEdit }) {
+function Priorities({ data, onEdit, team }) {
   const draft = createVNextDraft(data.confirmed, data.saved);
   const basics = basicsView(draft);
   const board = boardView(draft);
@@ -148,21 +144,40 @@ function Priorities({ data, onEdit }) {
         {data.saved.places.length > 0 && <ul className="vn-themes">{data.saved.places.map((place) => <li key={place.label}>{place.label}{place.maxDriveMinutes ? ` · within ${place.maxDriveMinutes} min` : ''}</li>)}</ul>}
         <p>Private travel context. These places never affect your Match.</p>
       </Card>
-      <Card id="vn-team" title={<><UsersRound className="vn-icon" size={22} aria-hidden="true" /> Search Team</>}><p>Search Team is informational and never affects Match.</p></Card>
+      <TeamCard>{team}</TeamCard>
     </>
   );
 }
 
-export default function VNextHomeProfile({ services, initialTab = 'vision' }) {
+const TeamCard = ({ children }) => <Card id="vn-team" title={<><UsersRound className="vn-icon" size={22} aria-hidden="true" /> Search Team</>}>{children}</Card>;
+
+export default function VNextHomeProfile({ services, team = null, exploring = false, initialTab }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState(initialTab === 'priorities' ? 'priorities' : 'vision');
   const [editing, setEditing] = useState(null);
   const [status, setStatus] = useState('');
   const load = async () => { setFailed(false); try { setData(await services.load()); } catch { setFailed(true); } };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!exploring) load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A link to one part of the page (/profile?tab=priorities#vn-team) finds it
+  // once the page has loaded.
+  const ready = exploring || Boolean(data);
+  useEffect(() => {
+    const target = ready && /^#vn-[\w-]+$/.test(window.location.hash) && document.querySelector(window.location.hash);
+    if (target) target.closest('.vn-panel').scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [ready]);
   const edit = (kind) => { setStatus(''); setEditing(kind); };
   if (editing && data) return <Editor kind={editing} data={data} services={services} onDone={async (kind) => { await load(); setEditing(null); setStatus(kind ? 'Saved.' : ''); }} />;
+  // After Explore First there is nothing to show yet but who they search with.
+  if (exploring) {
+    return (
+      <VNextPage>
+        <header className="vn-profile-head"><p className="vn-eyebrow">Your home identity</p><h1>Home Profile</h1><p>Your vision and priorities will live here once you’ve finished Home Discovery.</p></header>
+        <section className="vn-start"><div><h2>No personal Match yet</h2><p>Tell us what matters to you and every shared home gets a Match of your own.</p></div><Button onClick={() => services.leave('/discovery')}>Start my Discovery<span aria-hidden="true"> →</span></Button></section>
+        <TeamCard>{team}</TeamCard>
+      </VNextPage>
+    );
+  }
   const onKeyDown = (event) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     const next = tab === 'vision' ? 'priorities' : 'vision';
@@ -170,7 +185,7 @@ export default function VNextHomeProfile({ services, initialTab = 'vision' }) {
     document.getElementById(`vn-tab-${next}`)?.focus();
   };
   return (
-    <VNextFrame aside={<ProfileNav services={services} />}>
+    <VNextPage>
       <header className="vn-profile-head"><p className="vn-eyebrow">Your home identity</p><h1>Home Profile</h1><p>{TABS.find(([key]) => key === tab)[2]}</p></header>
       <div className="vn-tabs" role="tablist" aria-label="Home Profile" onKeyDown={onKeyDown}>
         {TABS.map(([key, label]) => <button key={key} type="button" role="tab" id={`vn-tab-${key}`} aria-selected={tab === key} aria-controls="vn-tabpanel" tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{label}</button>)}
@@ -179,8 +194,8 @@ export default function VNextHomeProfile({ services, initialTab = 'vision' }) {
       <div id="vn-tabpanel" className="vn-stack" role="tabpanel" aria-labelledby={`vn-tab-${tab}`}>
         {failed && <p className="vn-notice" role="alert">We couldn’t load your Home Profile. <Button variant="text" onClick={load}>Try again</Button></p>}
         {!data && !failed && <p className="vn-loading" role="status">Opening your Home Profile…</p>}
-        {data && (tab === 'vision' ? <Vision data={data} services={services} onEdit={edit} onChanged={load} /> : <Priorities data={data} onEdit={edit} />)}
+        {data && (tab === 'vision' ? <Vision data={data} services={services} onEdit={edit} onChanged={load} /> : <Priorities data={data} onEdit={edit} team={team} />)}
       </div>
-    </VNextFrame>
+    </VNextPage>
   );
 }

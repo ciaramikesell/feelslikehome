@@ -47,8 +47,8 @@ involved: its database, settings and flags stay as they are.
 | Sign in as | Try |
 | --- | --- |
 | Organizer | Quick or Full, then My Homes: each sample home's Match follows the answers. Home Profile: change something and look again |
-| Co-buyer | Invite them from My Search, open the invitation link as them (a private window), then Explore First. The homes show no Match until they finish their own Discovery |
-| Realtor | Invite them as a Realtor. They see the homes, never the places, lifestyle answers or personality |
+| Co-buyer | Invite them from Home Profile → My Priorities → Search Team, open the invitation link as them (a private window), then Explore First, above the questions. The homes show no Match, and one Start my Discovery banner, until they finish their own Discovery |
+| Realtor | Invite them as a Realtor. They see the homes and each buyer's own Match, never the places, lifestyle answers or personality |
 | Outsider | A separate search. Nothing of the household's |
 
 To start a person again, delete their account and repeat steps 1 and 2.

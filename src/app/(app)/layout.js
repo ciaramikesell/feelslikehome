@@ -5,8 +5,10 @@ import { getProfile } from '@/lib/supabase/data';
 import { resolveActiveSearch, getAccessibleSearches, resolvePriorities, sharedSearchSetupState, getSearchParticipantIds, hasRealtorRelationship } from '@/lib/supabase/collaboration';
 import { entersAsRealtor } from '@/lib/realtorEntry';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
+import { vnextLook } from '@/lib/vnextExperience';
 import AppShell from '@/components/AppShell';
 import { homeDiscoveryEnabled, onboardingV3Enabled, tourReflectionsEnabled } from '@/lib/featureFlags';
+import { homeProfileIsHub } from '@/lib/supabase/vnextBuyer';
 import { resolveTouringAccess } from '@/lib/supabase/touringAccess';
 
 export default async function AppGroupLayout({ children }) {
@@ -46,7 +48,7 @@ export default async function AppGroupLayout({ children }) {
       const { search } = storedProfile?.onboarding_complete ? await resolveActiveSearch(supabase, user.id) : { search: null };
       if (!search) {
         return (
-          <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="account">
+          <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="account" look={vnextLook(true)}>
             {children}
           </AppShell>
         );
@@ -59,7 +61,7 @@ export default async function AppGroupLayout({ children }) {
     // buyer search.
     if (isRealtorWorkspace) {
       return (
-        <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="realtor">
+        <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="realtor" look={vnextLook(true)}>
           {children}
         </AppShell>
       );
@@ -77,6 +79,7 @@ export default async function AppGroupLayout({ children }) {
       resolvePriorities(supabase, search, user.id),
       getSearchParticipantIds(supabase, search),
     ]);
+    const homeProfileHub = await homeProfileIsHub(supabase, { searchId: search.id, userId: user.id, searchType: priorities?.searchType, setup: sharedSetup });
     // D2 tutorial copy: only when both touring flags are on AND this buyer
     // search is touring-eligible (no extra query otherwise).
     const tourReflections = tourReflectionsEnabled()
@@ -84,7 +87,7 @@ export default async function AppGroupLayout({ children }) {
       : false;
 
     return (
-      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={features} homeProfileEnabled={homeProfileEnabled} exploringFirst={sharedSetup === 'exploring'} tourReflections={tourReflections}>
+      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={{ ...features, homeProfileHub, exploringFirst: sharedSetup === 'exploring' }} homeProfileEnabled={homeProfileEnabled} exploringFirst={sharedSetup === 'exploring'} tourReflections={tourReflections} look={vnextLook(homeProfileHub)}>
         {children}
       </AppShell>
     );

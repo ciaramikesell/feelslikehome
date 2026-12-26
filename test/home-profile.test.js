@@ -441,7 +441,7 @@ test('flag: off by default; the route is a 404 while it is off, and entry points
   assert.match(read('src/app/dev/profile/page.js'), /if \(process\.env\.NODE_ENV === 'production'\) notFound\(\);/);
   const shell = read('src/components/AppShell.jsx');
   assert.match(shell, /const showHomeProfile = homeProfileEnabled && workspace === 'buyer' && searchIntent === 'purchase';/);
-  assert.match(shell, /homeProfileEnabled = false, exploringFirst = false \}\) \{/, 'off unless the layout passes it');
+  assert.match(shell, /homeProfileEnabled = false, exploringFirst = false, look = null \}\) \{/, 'off unless the layout passes it');
   assert.match(read('src/app/(app)/layout.js'), /const homeProfileEnabled = homeDiscoveryEnabled\(\);/);
   const mySearch = read('src/components/MySearchPanel.jsx');
   assert.match(mySearch, /homeProfileEnabled = false \}\) \{/);

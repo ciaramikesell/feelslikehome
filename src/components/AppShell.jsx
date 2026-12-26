@@ -15,6 +15,8 @@ import BetaFeedback from '@/components/BetaFeedback';
 import Sheet from '@/components/Sheet';
 import { FeatureFlagsProvider } from '@/components/FeatureFlags';
 import { REFLECTION_TUTORIAL_LINE } from '@/lib/touringLifecycle';
+import { searchHub } from '@/lib/searchHub';
+import { privateToEach } from '@/lib/collaborationPrivacy';
 
 const TAB_ICONS = {
   homes: HomeIcon,
@@ -32,10 +34,12 @@ const TAB_ICONS = {
 // even while drilled into a detail screen. `highlightKey` lights up one item
 // during the first-run tour (see MobileFirstRunTour) — undefined/no match
 // the rest of the time.
-function MobileNav({ pathname, vocabulary, highlightKey }) {
+function MobileNav({ pathname, vocabulary, highlightKey, hub }) {
   return (
     <nav className="hh-mobile-nav" aria-label="Primary navigation">
-      {MOBILE_PRIMARY_TABS.map(({ key, label, href }) => {
+      {MOBILE_PRIMARY_TABS.map((tab) => {
+        // A Home Discovery VNext buyer's priorities live in Home Profile.
+        const { key, label, href } = tab.key === 'search' && hub.isHomeProfile ? { key: 'search', label: 'Profile', href: '/profile' } : tab;
         const Icon = TAB_ICONS[key];
         const presentationLabel = key === 'homes' ? vocabulary.plural : label;
         const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -66,12 +70,12 @@ const MOBILE_TOUR_DISMISS_KEY = 'flh-mobile-tour-dismissed';
 // intentionally excluded per product direction. Vocabulary-adaptive copy
 // mirrors how the rest of the app never hardcodes "home" for apartment
 // search types.
-function mobileTourSteps(vocabulary) {
+function mobileTourSteps(vocabulary, hub) {
   return [
     { key: 'homes', label: vocabulary.plural, body: `Your contenders live here. Add ${vocabulary.pluralLower} as you find them and keep everything in one place.` },
     { key: 'tour', label: 'Tour', body: `Keep track of the ${vocabulary.pluralLower} you want to see.` },
     { key: 'compare', label: 'Compare', body: 'See where your strongest contenders differ.' },
-    { key: 'search', label: 'Search', body: 'This is where what matters to you lives. Change it anytime.' },
+    { key: 'search', label: hub.isHomeProfile ? 'Profile' : 'Search', body: 'This is where what matters to you lives. Change it anytime.' },
   ];
 }
 
@@ -87,8 +91,8 @@ function mobileTourSteps(vocabulary) {
 // Structured so a future "Replay mobile tour" control (e.g. from How to Use)
 // only needs to clear MOBILE_TOUR_DISMISS_KEY and reset step to 0 — not
 // built here, per scope, but nothing here stands in the way of it.
-function MobileFirstRunTour({ vocabulary, step, onNext, onFinish }) {
-  const steps = mobileTourSteps(vocabulary);
+function MobileFirstRunTour({ vocabulary, hub, step, onNext, onFinish }) {
+  const steps = mobileTourSteps(vocabulary, hub);
   const isFinal = step >= steps.length;
   const current = steps[step];
 
@@ -145,7 +149,7 @@ export function howToSteps({ tourReflections = false } = {}) {
   return HOW_TO_STEPS.map((step) => (REFLECTION_STEP_COPY[step.title] ? { ...step, body: REFLECTION_STEP_COPY[step.title] } : step));
 }
 
-function HowToUseModal({ onClose, tourReflections = false }) {
+function HowToUseModal({ onClose, hub, tourReflections = false }) {
   return (
     <Sheet open onClose={onClose} title="How Feels Like Home works" size="journey" className="hh-how-to">
       <div className="hh-how-to-intro">
@@ -180,7 +184,7 @@ function HowToUseModal({ onClose, tourReflections = false }) {
         <section className="hh-how-to-note hh-how-to-together">
           <h3>Searching together</h3>
           <p>
-            <strong>The house is ours. The opinion is mine. The conversation is shared.</strong> People in a shared search can see each other&apos;s search-specific priorities and opinions, but only their author can change them. Each person keeps an independent Match and Overall Feeling — there is no combined score or winner.
+            <strong>The house is ours. The opinion is mine. The conversation is shared.</strong> People in a shared search can see each other&apos;s search-specific priorities and opinions, but only their author can change them. Each person keeps an independent Match and Overall Feeling — there is no combined score or winner. Your {privateToEach(hub.isHomeProfile)} stay private to you.
           </p>
         </section>
       </div>
@@ -198,7 +202,7 @@ function HowToUseModal({ onClose, tourReflections = false }) {
 // header shows as text links: who this search is with, search switching,
 // invitations, Account & Settings, Realtor links and Sign out. Nothing here is
 // new behavior; each row reuses the existing destination or component.
-function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut, showHomeProfile = false, exploringFirst = false }) {
+function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut, showHomeProfile = false, exploringFirst = false, hub }) {
   const [inviting, setInviting] = useState(false);
   const active = accessibleSearches?.find((search) => search.id === activeSearchId) || accessibleSearches?.[0] || null;
   const isOwner = active?.relationshipType === 'owner';
@@ -224,7 +228,7 @@ function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, a
             <li><button type="button" onClick={() => setInviting(true)} aria-haspopup="dialog"><UserPlus size={18} aria-hidden="true" /><span>Invite someone to search with you</span><ChevronRight size={16} aria-hidden="true" /></button></li>
           )}
           {isCollaborative && (
-            <li><Link href="/search" onClick={onClose}><Users size={18} aria-hidden="true" /><span>People in this search</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
+            <li><Link href={hub.peopleHref} onClick={onClose}><Users size={18} aria-hidden="true" /><span>People in this search</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           )}
           {showHomeProfile && <li><Link href="/profile" onClick={onClose}><HomeIcon size={18} aria-hidden="true" /><span>My Home Profile</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           {exploringFirst && <li><Link href="/discovery" onClick={onClose}><HomeIcon size={18} aria-hidden="true" /><span>Start Home Discovery</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
@@ -299,7 +303,7 @@ function NameCompletionPrompt({ userId, onSaved }) {
   );
 }
 
-export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, tourReflections = false, homeProfileEnabled = false, exploringFirst = false }) {
+export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, tourReflections = false, homeProfileEnabled = false, exploringFirst = false, look = null }) {
   const pathname = usePathname();
   const router = useRouter();
   const [howToOpen, setHowToOpen] = useState(false);
@@ -314,6 +318,8 @@ export default function AppShell({ children, userEmail, userId, firstName = null
   // The Home Profile (Home Discovery V9, off in Production) for a Home to Buy
   // search. With the flag off nothing here changes.
   const showHomeProfile = homeProfileEnabled && workspace === 'buyer' && searchIntent === 'purchase';
+  // With Home Discovery VNext it replaces My Search instead of joining it.
+  const hub = searchHub(features?.homeProfileHub);
   // Search-scoped chrome (tabs, switcher, My Search) only renders with a buyer
   // search; Realtor workspaces and a search-less Account page have none.
   const hasBuyerSearch = workspace === 'buyer';
@@ -361,7 +367,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
   };
 
   return (
-    <div className={`hh-root ${native ? 'hh-native' : ''} ${pathname === '/homes' ? 'hh-homes-route' : ''} ${FOCUSED_MOBILE_ROUTES.includes(pathname) ? 'hh-focused-route' : ''}`}>
+    <div data-flh-look={look || undefined} className={`hh-root ${native ? 'hh-native' : ''} ${pathname === '/homes' ? 'hh-homes-route' : ''} ${FOCUSED_MOBILE_ROUTES.includes(pathname) ? 'hh-focused-route' : ''}`}>
       <div className={`hh-app-frame ${pathname === '/map' ? 'hh-map-frame' : ''}`}>
         {/* Approved My Homes header (Phase 1): a quiet utility row, the centered
             editorial wordmark (no house mark), then the centered primary
@@ -370,16 +376,17 @@ export default function AppShell({ children, userEmail, userId, firstName = null
         <header className="hh-app-header">
           <nav className="hh-utility-nav" aria-label="Account and search">
             <div className="hh-utility-group">
-              {hasBuyerSearch && <Link
+              {hasBuyerSearch && !hub.isHomeProfile && <Link
                 href="/search"
                 className={`hh-shell-action hh-shell-action-primary ${pathname === '/search' || pathname.startsWith('/search/') ? 'active' : ''}`}
                 aria-current={pathname === '/search' ? 'page' : undefined}
               >
                 My Search
               </Link>}
-              {showHomeProfile && <Link
+              {(showHomeProfile || (hasBuyerSearch && hub.isHomeProfile)) && <Link
                 href="/profile"
-                className="hh-shell-action hh-shell-action-primary"
+                className={`hh-shell-action hh-shell-action-primary ${pathname === '/profile' ? 'active' : ''}`}
+                aria-current={pathname === '/profile' ? 'page' : undefined}
               >
                 Home Profile
               </Link>}
@@ -443,21 +450,22 @@ export default function AppShell({ children, userEmail, userId, firstName = null
         <FeatureFlagsProvider value={features}><Fragment key={activeSearchId || workspace}>{children}</Fragment></FeatureFlagsProvider>
       </div>
 
-      {hasBuyerSearch && <MobileNav pathname={pathname} vocabulary={vocabulary} highlightKey={tourOpen ? mobileTourSteps(vocabulary)[tourStep]?.key : undefined} />}
+      {hasBuyerSearch && <MobileNav pathname={pathname} vocabulary={vocabulary} hub={hub} highlightKey={tourOpen ? mobileTourSteps(vocabulary, hub)[tourStep]?.key : undefined} />}
 
       {tourOpen && (
         <MobileFirstRunTour
           vocabulary={vocabulary}
+          hub={hub}
           step={tourStep}
           onNext={() => setTourStep((s) => s + 1)}
           onFinish={finishTour}
         />
       )}
-      {howToOpen && <HowToUseModal onClose={() => setHowToOpen(false)} tourReflections={tourReflections} />}
+      {howToOpen && <HowToUseModal hub={hub} onClose={() => setHowToOpen(false)} tourReflections={tourReflections} />}
       {hasBuyerSearch && pathname === '/homes' && (
         <NativeSearchContextSheet
           open={contextOpen} onClose={() => setContextOpen(false)} userId={userId} accessibleSearches={accessibleSearches}
-          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut} showHomeProfile={showHomeProfile} exploringFirst={exploringFirst}
+          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut} showHomeProfile={showHomeProfile} exploringFirst={exploringFirst} hub={hub}
         />
       )}
       <BetaFeedback userId={userId} searchId={activeSearchId || undefined} searchType={searchIntent || undefined} appVersion={appVersion} />

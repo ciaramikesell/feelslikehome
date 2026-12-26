@@ -361,7 +361,7 @@ test('My Homes: a Filter action, live counts, removable pills, both display mode
   assert.match(sheet, /role="radiogroup"/);
   assert.match(sheet, /aria-pressed=\{on\}/);
   assert.match(sheet, /htmlFor=\{id\}/);
-  assert.match(sheet, /they don’t change My Search, your priorities, or any Match score/);
+  assert.match(sheet, /they don’t change \{hub\.name\}, your priorities, or any Match score/);
   assert.match(sheet, /never as a No/);
 });
 

@@ -42,11 +42,16 @@ function Steps({ path, progress }) {
   );
 }
 
-// `aside` replaces the steps (Home Profile's own navigation).
-export function VNextFrame({ path = null, progress = null, aside = null, footer = null, children }) {
+// Home Profile sits inside the app's own header and navigation (AppShell), so it
+// has no sidebar. While it is being edited the phone navigation steps aside.
+export function VNextPage({ footer = null, editing = false, children }) {
+  return <div className="vn flh-foundation" data-page data-editing={editing || undefined}><main className="vn-main"><div className="vn-content">{children}</div>{footer}</main></div>;
+}
+
+export function VNextFrame({ path = null, progress = null, footer = null, children }) {
   return (
     <div className="vn flh-foundation">
-      <header className="vn-side"><Logo />{aside || <Steps path={path} progress={progress} />}</header>
+      <header className="vn-side"><Logo /><Steps path={path} progress={progress} /></header>
       <main className="vn-main"><div className="vn-content">{children}</div>{footer}</main>
     </div>
   );

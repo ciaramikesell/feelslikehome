@@ -199,7 +199,7 @@ test('single canonical photo degrades gracefully without fake thumbnails or coun
 });
 
 test('Location and Commute reuses trusted coordinates and the existing Google Maps loader without fabricating route geometry', () => {
-  assert.match(detail, /title="Location & Commute"/);
+  assert.match(detail, /hub\.isHomeProfile \? 'Location & Drive Times' : 'Location & Commute'/);
   assert.match(detailLocation, /currentHomeCoordinates\(home\)/);
   assert.match(detailLocation, /currentDestinationCoordinates\(destination\)/);
   assert.match(detailLocation, /loadGoogleMaps\(key\)/);

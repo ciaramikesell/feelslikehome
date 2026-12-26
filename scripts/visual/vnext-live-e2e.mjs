@@ -41,7 +41,8 @@ async function signIn(name) {
   page.setDefaultTimeout(45000); // next dev compiles each page on its first visit
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
-  page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()); });
+  // Moving on while drive times load cancels that request; the server's own failures still count.
+  page.on('console', (m) => { if (m.type() === 'error' && !/^Commute batch request failed TypeError: Failed to fetch/.test(m.text())) page.errors.push(m.text()); });
   await page.goto(`${base}/auth/sign-in`);
   await page.getByLabel('Email').fill(`${name}@flh-preview.test`);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -57,6 +58,7 @@ async function matches(page) {
   // A card asks for its drive times once it is near the screen.
   for (const card of await page.locator('.hh-home-card').all()) await card.scrollIntoViewIfNeeded();
   await page.waitForTimeout(1500);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   return page.locator('.hh-home-card').evaluateAll((cards) => Object.fromEntries(cards.map((card) => [card.querySelector('.hh-address').textContent, /(\d+)% ?Match/i.exec(card.innerText.replace(/\s+/g, ' '))?.[1] ?? card.innerText.match(/(\d+)%/)?.[1] ?? null])));
 }
 const invite = (who, type) => db.runAs(ids.organizer, `insert into public.search_invitations (search_id, invited_by, invited_email, relationship_type) values ('${search}', '${ids.organizer}', '${who}@flh-preview.test', '${type}') returning json_build_array(json_build_object('token', token))`).data[0].token;
@@ -108,8 +110,49 @@ const JOURNEYS = {
     assert.equal(Object.keys(now).length, 6);
     assert.ok(new Set(Object.values(now)).size >= 4, 'homes differ');
     assert.ok(Number(now['12 Sample Lane']) > Number(now['34 Example Court']), 'the home that fits scores higher');
-    await page.getByRole('link', { name: 'Home Profile' }).click();
+    // One app: the same header, navigation and look on My Homes and Home Profile,
+    // and no second place for priorities.
+    const nav = page.getByRole('navigation', { name: 'Primary navigation' }).first();
+    const chrome = async () => ({ look: await page.locator('.hh-root').getAttribute('data-flh-look'), tabs: await nav.innerText(), search: await page.getByRole('link', { name: 'My Search', exact: true }).count(), body: await page.locator('body').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).fontFamily].join()) });
+    const homes = await chrome();
+    assert.deepEqual([homes.look, homes.search], ['vnext', 0]);
+    await page.getByRole('link', { name: 'Home Profile', exact: true }).click();
     await heading(page, 'Home Profile');
+    assert.deepEqual(await chrome(), homes);
+    for (const old of ['/search', '/search/priorities', '/search/places']) { await page.goto(`${base}${old}`); await at(page, '/profile'); await heading(page, 'Search essentials'); }
+    for (const other of ['/compare', '/map', '/account']) { await page.goto(`${base}${other}`); assert.equal(await page.locator('.hh-root').getAttribute('data-flh-look'), 'vnext', other); }
+  },
+  async 'Search Team: a co-buyer and a Realtor link are made, listed, copied and revoked in Home Profile'() {
+    const page = people.organizer;
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`${base}/profile?tab=priorities#vn-team`);
+    const team = page.locator('.vn-panel', { has: page.locator('#vn-team') });
+    await team.getByText('You started this search.').waitFor();
+    await page.waitForFunction(() => document.querySelector('#vn-team').getBoundingClientRect().top < window.innerHeight);
+    await team.getByRole('button', { name: /Invite a co-buyer/ }).click();
+    const sheet = page.getByRole('dialog');
+    const copy = await sheet.innerText();
+    assert.doesNotMatch(copy, /commute destinations/i);
+    assert.match(copy, /Private to you\s+Your personal places and drive times, lifestyle answers, and Home Personality/);
+    await shot(page, 'live-invite');
+    await page.getByPlaceholder('their@email.com').fill('someone@flh-preview.test');
+    await button(page, 'Create invite').click();
+    await button(page, 'Done').click();
+    await team.getByLabel(/Your Realtor’s email/).fill('agent@flh-preview.test');
+    await button(page, /Create private link/).click();
+    await team.getByText('agent@flh-preview.test').first().waitFor();
+    await page.reload();
+    await team.getByText('someone@flh-preview.test').waitFor();
+    await shot(page, 'live-team');
+    const row = team.locator('.flh-people-invitation', { hasText: 'someone@flh-preview.test' });
+    await row.getByRole('button', { name: 'Copy link' }).click();
+    const token = db.admin(`select token from public.search_invitations where invited_email = 'someone@flh-preview.test'`)[0].token;
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `${base}/invite/${token}`);
+    await row.getByRole('button', { name: 'Revoke' }).click();
+    await row.waitFor({ state: 'detached' });
+    await team.locator('.flh-people-invitation', { hasText: 'agent@' }).getByRole('button', { name: 'Revoke' }).click();
+    await team.getByText('Private link · Revoked').waitFor();
+    assert.deepEqual(db.admin(`select distinct status from public.search_invitations where invited_email in ('someone@flh-preview.test', 'agent@flh-preview.test')`), [{ status: 'revoked' }]);
   },
   async 'Places Important to Me change no Match, even with a limit no home can meet'() {
     const page = people.organizer;
@@ -161,8 +204,15 @@ const JOURNEYS = {
     const token = invite('cobuyer', 'co_buyer');
     const page = await signIn('cobuyer');
     await page.goto(`${base}/invite/${token}`);
+    await button(page, /Accept|Join/).waitFor();
+    const offer = await page.locator('body').innerText();
+    assert.doesNotMatch(offer, /commute destinations/i);
+    assert.match(offer, /Stays private: each person’s personal places and drive times, lifestyle answers, and Home Personality/);
+    await shot(page, 'live-accept');
     await button(page, /Accept|Join/).click();
     await heading(page, 'Let’s start with the basics.');
+    assert.ok(await button(page, 'Explore First').evaluate((el) => el.getBoundingClientRect().bottom < document.querySelector('.vn-basics').getBoundingClientRect().top), 'above the questions');
+    await shot(page, 'live-cobuyer-basics');
     assert.equal(await page.getByText('What are you looking for?').count(), 0, 'they join the organizer’s search');
     await button(page, 'Explore First').click();
     await at(page, '/homes');
@@ -170,12 +220,23 @@ const JOURNEYS = {
     assert.equal(Object.keys(looking).length, 6, 'they see the shared homes');
     assert.deepEqual(new Set(Object.values(looking)), new Set([null]), 'no Match before they have preferences');
     await shot(page, 'live-explore-first');
-    await page.getByRole('link', { name: 'Explore My Priorities' }).first().click();
+    assert.equal(await page.getByRole('link', { name: 'Start my Discovery' }).count(), 1, 'one invitation, not one per home');
+    assert.equal(await page.getByRole('heading', { name: 'No personal Match yet' }).count(), 1);
+    assert.equal(await page.locator('.hh-home-card').getByText(/priorities|Discovery/i).count(), 0);
+    assert.equal(await page.locator('.hh-homes-toolbar .hh-chip').getByText(/Match|Must-Have/).count(), 0, 'nothing to filter or sort by');
+    assert.deepEqual(await page.locator('.hh-homes-sort option').evaluateAll((all) => all.filter((o) => /match/i.test(o.textContent)).length), 0);
+    assert.doesNotMatch(await page.locator('.hh-match-editorial').innerText(), /places/i);
+    await page.getByRole('link', { name: 'Start my Discovery' }).click();
     await heading(page, 'Let’s start with the basics.');
     assert.equal(row('home_discovery_private_context', 'cobuyer').discovery_path, 'explore_first');
     assert.equal(row('search_member_priorities', 'cobuyer'), null);
-    await page.goto(`${base}/profile`);
-    await heading(page, 'Let’s start with the basics.');
+    // Before any preferences, Home Profile is who they search with, and a way to start.
+    await page.goto(`${base}/search`);
+    await at(page, '/profile');
+    await button(page, /Start my Discovery/).waitFor();
+    await button(page, 'Leave this search').waitFor();
+    assert.equal(await button(page, /Edit basics/).count(), 0);
+    await shot(page, 'live-explore-profile');
     const theirs = JSON.stringify(row('search_member_priorities', 'organizer'));
     await page.goto(`${base}/homes`);
     await page.getByRole('link', { name: 'Home Discovery' }).click();
@@ -201,6 +262,8 @@ const JOURNEYS = {
     const token = invite('realtor', 'realtor');
     const page = await signIn('realtor');
     await page.goto(`${base}/invite/${token}`);
+    await button(page, /Accept|Join/).waitFor();
+    assert.match(await page.locator('body').innerText(), /Stays private: each buyer’s personal places and drive times/);
     await button(page, /Accept|Join/).click();
     await page.waitForURL((url) => !url.pathname.startsWith('/invite'));
     await page.waitForLoadState('networkidle');
@@ -209,6 +272,8 @@ const JOURNEYS = {
       await page.waitForLoadState('networkidle');
       const html = await page.content();
       assert.match(html, /Sample Lane/, path);
+      assert.equal(await page.locator('.hh-root').getAttribute('data-flh-look'), 'vnext');
+      await shot(page, `live-realtor${path.endsWith('compare') ? '-compare' : ''}`);
       for (const secret of ['Faraway', 'Anchorage', 'working-from-home', row('home_discovery_private_context', 'organizer').home_personality.key]) assert.ok(!html.includes(secret), `${path}: ${secret}`);
     }
     await page.goto(`${base}/discovery`);
@@ -216,6 +281,27 @@ const JOURNEYS = {
     assert.equal(row('home_discovery_drafts', 'realtor'), null);
     for (const table of ['home_discovery_drafts', 'home_discovery_private_context']) assert.deepEqual(db.runAs(ids.realtor, `select coalesce(json_agg(t), '[]') from public.${table} t where user_id <> '${ids.realtor}'`).data, []);
     assert.equal(row('home_discovery_private_context', 'realtor'), null);
+  },
+  async 'Every width: phone, tablet and desktop show each screen whole, in one look'() {
+    const id = db.admin(`select id from public.homes where search_id = '${search}' and address like '12 Sample%'`)[0].id;
+    const screens = [['organizer', 'homes', '/homes'], ['organizer', 'home', `/homes/${id}`], ['organizer', 'compare', '/compare'], ['organizer', 'profile', '/profile'], ['organizer', 'team', '/profile?tab=priorities#vn-team'],
+      ['realtor', 'realtor', `/people/${search}`], ['realtor', 'realtor-home', `/people/${search}/homes/${id}`], ['realtor', 'realtor-compare', `/people/${search}/compare`], ['realtor', 'clients', '/people']];
+    await Promise.all(['organizer', 'realtor'].map(async (who) => {
+      const page = people[who];
+      for (const [, name, path] of screens.filter(([person]) => person === who)) {
+        await page.goto(`${base}${path}`);
+        await page.waitForLoadState('networkidle');
+        for (const [size, width, height] of [['phone', 390, 844], ['tablet', 820, 1180], ['desktop', 1536, 960]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(250);
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          assert.ok(over <= 0, `${name} is ${over}px too wide at ${width}`);
+          assert.equal(await page.locator('.hh-mobile-nav').isVisible().catch(() => false), who === 'organizer' && size === 'phone', `${name} ${size}`);
+          await shot(page, `w-${name}-${size}`);
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }));
   },
   async 'Outsider: their own Discovery, and nothing of this household'() {
     const page = await signIn('outsider');

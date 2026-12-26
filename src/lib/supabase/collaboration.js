@@ -1173,6 +1173,16 @@ export async function listRealtorInvitations(supabase, searchId) {
   }));
 }
 
+// The owner's co-buyer links still waiting for an answer, in the same shape. RLS
+// lets only a search's owner read its invitations, so a co-buyer gets none.
+export async function listCoBuyerInvitations(supabase, searchId) {
+  const { data, error } = await supabase.from('search_invitations').select('id,invited_email,status,expires_at,created_at,token')
+    .eq('search_id', searchId).eq('relationship_type', 'co_buyer').eq('status', 'pending').gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data || []).map((row) => ({ id: row.id, direction: 'buyer_to_co_buyer', email: row.invited_email, status: row.status, createdAt: row.created_at, expiresAt: row.expires_at, token: row.token }));
+}
+
 // Either buyer may invite a Realtor to the search they are using. Returns the
 // pending invitation for that email if one already exists.
 export async function createRealtorInvitation(supabase, searchId, invitedEmail) {

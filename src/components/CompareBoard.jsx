@@ -1,5 +1,6 @@
 'use client';
 
+import { useFeatureFlag, useSearchHub } from '@/components/FeatureFlags';
 import HomePhoto from '@/components/HomePhoto';
 
 import { useState, useMemo, Fragment } from 'react';
@@ -150,12 +151,14 @@ function CollaboratorState({ state }) {
 }
 
 function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchType, priorities, basePath = '/homes', vocabulary, isCollaborative, readOnly = false, names = null, placesInMatch = true }) {
+  const hub = useSearchHub();
+  const exploringFirst = useFeatureFlag('exploringFirst');
   // A read-only view computes the buyer's Match without the buyer's private
   // places, so it says so (Package 6). Where places never count, nothing is left out.
   const ownNote = readOnly && placesInMatch ? PRIVATE_DRIVE_TIMES_NOTE : null;
   const otherNote = placesInMatch ? PRIVATE_DRIVE_TIMES_NOTE : null;
   // Someone helping two buyers reads both, so each is named rather than "You".
-  const unsetCopy = names ? `${names.own} hasn’t confirmed preferences yet` : 'Set priorities in My Search to see Match';
+  const unsetCopy = names ? `${names.own} hasn’t confirmed preferences yet` : exploringFirst ? 'No personal Match yet' : `Set priorities in ${hub.name} to see Match`;
   const showPhoto = Boolean(home.photoUrl);
   const overallRating = home.ratings?.[TOUR_RATING_KEY] || 0;
 
@@ -172,7 +175,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
         )}
         {isFavorite && (
           <span style={{ position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: '50%', background: 'rgba(255,255,255,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Heart size={13} color="var(--brick)" fill="var(--brick)" />
+            <Heart size={13} color="var(--look-tomato, var(--brick))" fill="var(--look-tomato, var(--brick))" />
           </span>
         )}
       </div>
@@ -181,7 +184,7 @@ function HomeHeaderCard({ home, match, isFavorite, coBuyerPerspective, searchTyp
       {home.suggestedBy && <span className="hh-provenance">Suggested by {home.suggestedBy}</span>}
       <Link href={`${basePath}/${encodeURIComponent(home.id)}`} className="hh-address hh-compare-address hh-home-identity-link">{homeIdentity(home, priorities).primary}</Link>{homeIdentity(home, priorities).option && <div className="hh-compare-option">{homeIdentity(home, priorities).option}</div>}{homeIdentity(home, priorities).supporting && <div className="hh-compare-supporting">{homeIdentity(home, priorities).supporting}</div>}
       <div className="hh-mono hh-compare-facts">
-        {[home.beds ? `${home.beds} bd` : null, home.baths ? `${home.baths} ba` : null, home.sqft ? `${Number(home.sqft).toLocaleString()} sqft` : null]
+        {[home.beds ? `${home.beds} bd` : null, home.baths ? `${home.baths} ba` : null, parseNum(home.sqft) ? `${parseNum(home.sqft).toLocaleString()} sqft` : null]
           .filter(Boolean).join(' · ') || '—'}
       </div>
       {/* Existing lifecycle state, never invented for the card -- Saved is
@@ -295,13 +298,14 @@ function CommuteValue({ result, destination, emphasized }) {
   return (
     <div className="hh-commute-value" style={{ color: emphasized ? 'var(--moss)' : 'var(--ink)', fontWeight: emphasized ? 700 : 500 }}>
       <div className="hh-mono">{text}</div>
-      {overBy > 0 && <div style={{ color: 'var(--brick)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
+      {overBy > 0 && <div style={{ color: 'var(--look-negative, var(--brick))', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Over by {overBy} min</div>}
       {known && destination.maxDriveMinutes != null && overBy <= 0 && <div style={{ color: 'var(--positive)', fontSize: 11, fontWeight: 600, marginTop: 2 }}>Within {destination.maxDriveMinutes} min</div>}
     </div>
   );
 }
 
 function CommuteSection({ homes, destinations, diffsOnly, getResult, priorities }) {
+  const hub = useSearchHub();
   const rows = destinations.map((destination) => {
     const results = homes.map((home) => getResult(home, destination));
     return { destination, results, shortest: uniqueShortestIndex(results) };
@@ -310,7 +314,7 @@ function CommuteSection({ homes, destinations, diffsOnly, getResult, priorities 
   if (!rows.length) return null;
   return (
     <section className="hh-commute-section">
-      <h3 className="hh-serif" style={{ fontSize: 16, fontWeight: 600, marginBottom: 4, color: 'var(--ink)' }}>Commute</h3>
+      <h3 className="hh-serif" style={{ fontSize: 16, fontWeight: 600, marginBottom: 4, color: 'var(--ink)' }}>{hub.driveTimes}</h3>
       <p style={{ fontSize: 11.5, color: 'var(--ink-soft)', margin: '0 0 10px' }}>Your drive times from each home.</p>
       <div className="hh-commute-desktop hh-scrollx">
         <div style={{ display: 'grid', gridTemplateColumns: `200px repeat(${homes.length}, minmax(120px, 1fr))`, minWidth: 200 + homes.length * 120 }}>
@@ -607,7 +611,7 @@ export default function CompareBoard({ homes: serverHomes, userId = null, priori
                       <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)', marginBottom: 6 }}><strong style={{ color: 'var(--moss)' }}>Liked: </strong>{liked}</div>
                     )}
                     {disliked && (
-                      <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)' }}><strong style={{ color: 'var(--brick)' }}>Didn't like: </strong>{disliked}</div>
+                      <div className="hh-compare-freeform" style={{ fontSize: 12, color: 'var(--ink)' }}><strong style={{ color: 'var(--look-negative, var(--brick))' }}>Didn't like: </strong>{disliked}</div>
                     )}
                     {!liked && !disliked && <div style={{ fontSize: 12, color: 'var(--ink-soft)', fontStyle: 'italic' }}>Nothing noted yet.</div>}
                   </div>

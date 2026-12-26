@@ -17,6 +17,7 @@ import {
 import { HOME_VISION_CONFLICT } from '@/lib/supabase/homeVision';
 import VNextDiscovery from './VNextDiscovery';
 import VNextHomeProfile from './VNextHomeProfile';
+import SearchTeam from './SearchTeam';
 
 const HOMES = '/homes';
 // A full load, so the next page reads what was just saved.
@@ -76,7 +77,7 @@ export function VNextDiscoveryApp({ searchId, userId, isCoBuyer, organizerHomeTo
   return <VNextDiscovery services={services} isCoBuyer={isCoBuyer} />;
 }
 
-export function VNextProfileApp({ searchId, userId }) {
+export function VNextProfileApp({ searchId, userId, team, exploring = false, initialTab }) {
   const services = useMemo(() => profileServices(createClient(), { searchId, userId }, createProfileServices({ searchId, userId })), [searchId, userId]);
-  return <VNextHomeProfile services={services} />;
+  return <VNextHomeProfile services={services} exploring={exploring} initialTab={initialTab} team={<SearchTeam team={team} />} />;
 }

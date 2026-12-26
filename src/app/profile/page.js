@@ -3,14 +3,15 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import { getProfile } from '@/lib/supabase/data';
 import {
-  getAccessibleSearches, getSearchParticipantIds, getSearchPeople, listRealtorInvitations, needsSharedSearchSetup,
-  resolveActiveSearch, resolveCollaboratorSearchContext,
+  getAccessibleSearches, getSearchParticipantIds, getSearchPeople, listCoBuyerInvitations, listRealtorInvitations, needsSharedSearchSetup,
+  resolveActiveSearch, resolveCollaboratorSearchContext, sharedSearchSetupState,
 } from '@/lib/supabase/collaboration';
 import { loadHomeProfileState } from '@/lib/supabase/homeProfile';
 import { loadHomeVision } from '@/lib/supabase/homeVision';
 import { homeDiscoveryEnabled, homeDiscoveryV9Enabled, homeDiscoveryVNextEnabled, touringExperienceEnabled } from '@/lib/featureFlags';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 import { PROFILE_REVEAL_PARAM } from '@/lib/homeProfile';
+import AppLayout from '@/app/(app)/layout';
 import ProfileApp from '@/components/profile/ProfileApp';
 import { VNextProfileApp } from '@/components/discovery-vnext/VNextApp';
 import { loadProfileVisits, resolveTouringAccess } from '@/lib/supabase/touringAccess';
@@ -63,19 +64,34 @@ export default async function ProfilePage({ searchParams }) {
     }
     if (intent && intent !== 'purchase') redirect('/search');
 
+    // Who is on this search and which invitations are waiting, as the database
+    // lets this person see them.
+    const loadTeam = async () => {
+      const [participantIds, people, realtorInvitations, coBuyerInvitations] = await Promise.all([
+        getSearchParticipantIds(supabase, search),
+        getSearchPeople(supabase, search.id).catch(() => null),
+        listRealtorInvitations(supabase, search.id).catch(() => []),
+        isOwner ? listCoBuyerInvitations(supabase, search.id).catch(() => []) : [],
+      ]);
+      return {
+        search, userId: user.id, isOwner, participantCount: participantIds.length,
+        memberUserId: participantIds.find((id) => id !== search.user_id) || null,
+        people, realtorInvitations, coBuyerInvitations,
+      };
+    };
+
     if (homeDiscoveryVNextEnabled() && (await loadHomeVision(supabase, search.id, user.id)).available) {
-      // Nothing confirmed yet, as after Explore First: Discovery comes first.
-      if (!state.confirmed) redirect('/discovery');
-      return <VNextProfileApp searchId={search.id} userId={user.id} />;
+      // Nothing confirmed yet: Discovery comes first. Someone who chose Explore
+      // First can still see their Search Team here, and leave the search.
+      const exploring = !state.confirmed && await sharedSearchSetupState(supabase, user.id, search, isOwner) === 'exploring';
+      if (!state.confirmed && !exploring) redirect('/discovery');
+      const { search: { id }, ...team } = await loadTeam();
+      // Inside the app's own header and navigation, like My Homes.
+      return <AppLayout><VNextProfileApp searchId={search.id} userId={user.id} exploring={exploring} initialTab={params?.tab} team={{ ...team, search: { id } }} /></AppLayout>;
     }
     if (!homeDiscoveryV9Enabled()) redirect('/search');
 
-    const [searches, participantIds, people, realtorInvitations] = await Promise.all([
-      getAccessibleSearches(supabase, user.id).catch(() => []),
-      getSearchParticipantIds(supabase, search),
-      getSearchPeople(supabase, search.id).catch(() => null),
-      listRealtorInvitations(supabase, search.id).catch(() => []),
-    ]);
+    const [searches, team] = await Promise.all([getAccessibleSearches(supabase, user.id).catch(() => []), loadTeam()]);
     // The Touring Experience (off by default): "Before your visit" replaces the
     // "My touring guide" placeholder; null keeps the placeholder exactly as is.
     const touringVisits = touringExperienceEnabled() && await resolveTouringAccess(supabase, { userId: user.id, search, isOwner, priorities: { searchType: intent } })
@@ -95,11 +111,7 @@ export default async function ProfilePage({ searchParams }) {
         initial={state}
         reveal={params?.[PROFILE_REVEAL_PARAM] === '1'}
         touringVisits={touringVisits}
-        team={{
-          search, userId: user.id, isOwner, participantCount: participantIds.length,
-          memberUserId: participantIds.find((id) => id !== search.user_id) || null,
-          people, realtorInvitations,
-        }}
+        team={team}
       />
     );
   });

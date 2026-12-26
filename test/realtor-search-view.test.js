@@ -40,7 +40,7 @@ test('Realtor context hides buyer navigation without changing dual-role permissi
   assert.match(shell, /hasBuyerSearch && <nav className="hh-tabs"/);
   assert.match(shell, /hasBuyerSearch && <MobileNav/);
   assert.match(shell, /\(isRealtorWorkspace \|\| hasRealtorRelationships\).*My Clients/);
-  assert.match(shell, /hasBuyerSearch && <Link[\s\S]*?My Search/);
+  assert.match(shell, /hasBuyerSearch && !hub\.isHomeProfile && <Link[\s\S]*?My Search/);
 });
 
 test('URL access fails closed before any client context is returned', () => {
