@@ -10,6 +10,8 @@
 import { PRE_FULFILLMENT_FACT_RULES } from '@/lib/homeFactCriteria';
 import { defaultPriorities } from '@/lib/constants';
 import { deriveSharedFactPriorityAwareness } from '@/lib/sharedFactPriorityAwareness';
+import { homeDiscoveryVNextEnabled } from '@/lib/featureFlags';
+import { loadHomeVision } from '@/lib/supabase/homeVision';
 import { hasOutstandingWantToTour } from '@/lib/lifecycle';
 import { prioritiesForExplicitSave } from '@/lib/searchIntent';
 import { withoutPersonalPlaces } from '@/lib/personalPlacesPrivacy';
@@ -165,16 +167,23 @@ export async function resolveOnboardingSearch(supabase, userId) {
 // The (app) layout gate and the onboarding page both use this one predicate,
 // so they always agree (no redirect loop) and no other "which search needs
 // setup" rule exists. Owners and Realtor memberships are never affected.
-export async function needsSharedSearchSetup(supabase, userId, search, isOwner) {
-  if (!search || isOwner) return false;
+//
+// 'needed'; 'exploring' when they chose Explore First (Home Discovery VNext
+// only): they may look around with no preferences and no Match of their own
+// until they start Discovery; otherwise 'none'.
+export async function sharedSearchSetupState(supabase, userId, search, isOwner) {
+  if (!search || isOwner) return 'none';
   const [{ data: membership, error: membershipError }, { data: ownPriorities, error: prioritiesError }] = await Promise.all([
     supabase.from('search_members').select('role').eq('search_id', search.id).eq('user_id', userId).maybeSingle(),
     supabase.from('search_member_priorities').select('id').eq('search_id', search.id).eq('user_id', userId).maybeSingle(),
   ]);
   if (membershipError) throw membershipError;
   if (prioritiesError) throw prioritiesError;
-  return membership?.role === 'co_buyer' && !ownPriorities;
+  if (membership?.role !== 'co_buyer' || ownPriorities) return 'none';
+  if (!homeDiscoveryVNextEnabled()) return 'needed';
+  return (await loadHomeVision(supabase, search.id, userId)).path === 'explore_first' ? 'exploring' : 'needed';
 }
+export const needsSharedSearchSetup = async (...args) => (await sharedSearchSetupState(...args)) === 'needed';
 
 // Every search the current user can access, for the search switcher: the
 // one they own plus each search they are a member of. Reading this list never

@@ -445,7 +445,7 @@ function EmptyLifecycleState({ icon: Icon, title, body, children }) {
 // touring (FLH_TOURING_EXPERIENCE, eligible Home to Buy participants only):
 // { records } — the caller's own tour records by home id. null (the default,
 // and always with the flag off) leaves the board exactly as it was.
-export default function HomesBoard({ mode, userId, searchId, initialHomes, initialPriorities, initialCommuteDestinations = [], sharedFactAwareness, isCollaborative = false, collaborationSlot = null, floorPlans = null, touring = null }) {
+export default function HomesBoard({ mode, userId, searchId, initialHomes, initialPriorities, initialCommuteDestinations = [], sharedFactAwareness, isCollaborative = false, collaborationSlot = null, floorPlans = null, touring = null, placesInMatch = true }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   // The Touring Experience: Saved Homes views (personal), on My Homes only.
@@ -1035,7 +1035,7 @@ export default function HomesBoard({ mode, userId, searchId, initialHomes, initi
           </div>
         )}
         <Sheet open={matchHelpOpen} onClose={() => setMatchHelpOpen(false)} title="How Match works" size="compact" className="hh-native-match-help">
-          <p>Each {vocabulary.singularLower} is measured against your own Must Haves, Important features, Nice to Haves, and places that matter. Unknown details don’t count against a {vocabulary.singularLower}.</p>
+          <p>Each {vocabulary.singularLower} is measured against your own Must Haves, Important features{placesInMatch ? ', Nice to Haves, and places that matter' : ' and Nice to Haves'}. Unknown details don’t count against a {vocabulary.singularLower}.</p>
           {isCollaborative && <p>Searching together, each person keeps their own Match.</p>}
           <Link href="/search" className="hh-btn hh-btn-ghost" onClick={() => setMatchHelpOpen(false)}>Review My Search</Link>
         </Sheet>

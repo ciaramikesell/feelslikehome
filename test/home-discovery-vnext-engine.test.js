@@ -370,9 +370,10 @@ test('Home Personality: little to go on, life stages and accessibility give the 
   assert.equal(NEUTRAL_PERSONALITY.title, 'A vision in the making');
 });
 
-test('only the VNext screens use the engine; nothing in it logs, routes or reads a flag', () => {
+test('only the VNext screens and Home Discovery’s own route use the engine; nothing in it logs, routes or reads a flag', () => {
   const files = (dir) => readdirSync(dir, { recursive: true }).filter((f) => /\.jsx?$/.test(f)).map((f) => `${dir}/${f}`);
-  for (const file of files('src').filter((f) => !/\/(homeDiscoveryVNext\w*|homeVision|featureFlags)\.js$|\/discovery-vnext\//.test(f))) assert.doesNotMatch(readFileSync(file, 'utf8'), /homeDiscoveryVNext/, file);
+  const users = files('src').filter((f) => !/\/(homeDiscoveryVNext\w*|homeVision|featureFlags)\.js$|\/discovery-vnext\//.test(f)).filter((file) => /homeDiscoveryVNext(?!Enabled)/.test(readFileSync(file, 'utf8')));
+  assert.deepEqual(users, ['src/app/discovery/page.js']);
   for (const file of ['src/lib/homeDiscoveryVNextDraft.js', 'src/lib/homeDiscoveryVNextPersonality.js', 'src/lib/supabase/homeDiscoveryVNext.js']) {
     const code = readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '');
     assert.doesNotMatch(code, /console\.|fetch\(|\/api\/|process\.env|localStorage/, file);

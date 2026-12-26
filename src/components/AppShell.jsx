@@ -198,7 +198,7 @@ function HowToUseModal({ onClose, tourReflections = false }) {
 // header shows as text links: who this search is with, search switching,
 // invitations, Account & Settings, Realtor links and Sign out. Nothing here is
 // new behavior; each row reuses the existing destination or component.
-function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut, showHomeProfile = false }) {
+function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, activeSearchId, isCollaborative, showRealtorLinks, onSignOut, showHomeProfile = false, exploringFirst = false }) {
   const [inviting, setInviting] = useState(false);
   const active = accessibleSearches?.find((search) => search.id === activeSearchId) || accessibleSearches?.[0] || null;
   const isOwner = active?.relationshipType === 'owner';
@@ -227,6 +227,7 @@ function NativeSearchContextSheet({ open, onClose, userId, accessibleSearches, a
             <li><Link href="/search" onClick={onClose}><Users size={18} aria-hidden="true" /><span>People in this search</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           )}
           {showHomeProfile && <li><Link href="/profile" onClick={onClose}><HomeIcon size={18} aria-hidden="true" /><span>My Home Profile</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
+          {exploringFirst && <li><Link href="/discovery" onClick={onClose}><HomeIcon size={18} aria-hidden="true" /><span>Start Home Discovery</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           <li><Link href="/archive" onClick={onClose}><ArchiveIcon size={18} aria-hidden="true" /><span>Archived homes</span><ChevronRight size={16} aria-hidden="true" /></Link></li>
           {showRealtorLinks && <li><Link href="/realtor" onClick={onClose}><Compass size={18} aria-hidden="true" /><span>Realtor Home</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
           {showRealtorLinks && <li><Link href="/people" onClick={onClose}><Users size={18} aria-hidden="true" /><span>My Clients</span><ChevronRight size={16} aria-hidden="true" /></Link></li>}
@@ -298,7 +299,7 @@ function NameCompletionPrompt({ userId, onSaved }) {
   );
 }
 
-export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, tourReflections = false, homeProfileEnabled = false }) {
+export default function AppShell({ children, userEmail, userId, firstName = null, accessibleSearches, activeSearchId, priorities, searchIntent, isCollaborative = false, appVersion, workspace = 'buyer', features = null, tourReflections = false, homeProfileEnabled = false, exploringFirst = false }) {
   const pathname = usePathname();
   const router = useRouter();
   const [howToOpen, setHowToOpen] = useState(false);
@@ -382,6 +383,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
               >
                 Home Profile
               </Link>}
+              {exploringFirst && <Link href="/discovery" className="hh-shell-action hh-shell-action-primary">Home Discovery</Link>}
               <Link href="/account" className={`hh-shell-action hh-account-entry ${pathname === '/account' ? 'active' : ''}`} aria-label="Account & Settings" aria-current={pathname === '/account' ? 'page' : undefined}>
                 <span className="hh-account-entry-label">Account</span>
               </Link>
@@ -455,7 +457,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
       {hasBuyerSearch && pathname === '/homes' && (
         <NativeSearchContextSheet
           open={contextOpen} onClose={() => setContextOpen(false)} userId={userId} accessibleSearches={accessibleSearches}
-          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut} showHomeProfile={showHomeProfile}
+          activeSearchId={activeSearchId} isCollaborative={isCollaborative} showRealtorLinks={isRealtorWorkspace || hasRealtorRelationships} onSignOut={signOut} showHomeProfile={showHomeProfile} exploringFirst={exploringFirst}
         />
       )}
       <BetaFeedback userId={userId} searchId={activeSearchId || undefined} searchType={searchIntent || undefined} appVersion={appVersion} />

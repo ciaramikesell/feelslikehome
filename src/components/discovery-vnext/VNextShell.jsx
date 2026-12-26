@@ -88,8 +88,8 @@ export function Footer({ onBack, backLabel = 'Back', count = null, onNext, nextL
   );
 }
 
-// A photo card that is a checkbox: the whole card is the target. A photo on hold
-// (vnextCardImage gives none) shows a drawing instead.
+// A photo card that is a checkbox: the whole card is the target. A choice with no
+// photo shows a drawing instead.
 export function PhotoCard({ image, label, description, selected, suggestedBy = [], onChange }) {
   return (
     <label className="vn-card" data-selected={selected || undefined}>

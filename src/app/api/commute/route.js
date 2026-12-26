@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { resolveActiveSearch } from '@/lib/supabase/collaboration';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { computeCommute, parseCommuteRequest, rejectedResponse, safeLogFields } from '@/lib/commuteRouting';
-import { homeDiscoveryV9Enabled } from '@/lib/featureFlags';
+import { homeDiscoveryEnabled } from '@/lib/featureFlags';
 
 // Drive times for the signed-in participant only: their own homes in their
 // active search, to their own places (src/lib/commuteRouting.js).
@@ -37,8 +37,8 @@ export async function POST(request) {
     if (!search) return NextResponse.json({ results: {}, stale: true });
     const result = await computeCommute(body, {
       supabase, user, search, fetchImpl: fetchWithTimeout,
-      // Confirmed V9 destinations only while Home Discovery V9 is released.
-      includePrivate: homeDiscoveryV9Enabled(),
+      // Confirmed private places only while a Home Discovery is released.
+      includePrivate: homeDiscoveryEnabled(),
       env: { GOOGLE_ROUTES_API_KEY: process.env.GOOGLE_ROUTES_API_KEY, GOOGLE_GEOCODING_API_KEY: process.env.GOOGLE_GEOCODING_API_KEY },
     });
     return NextResponse.json(result.body, { status: result.status });

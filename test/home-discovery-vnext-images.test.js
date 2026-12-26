@@ -47,10 +47,8 @@ test('recorded format and size are the file’s real ones, whatever its name say
   assert.equal(VNEXT_FEATURE_PHOTOS['single-floor-living'].format, 'avif', 'named .jpg');
 });
 
-test('photos needing the founder’s eye are recorded: one is on hold, and the small originals are known', () => {
-  assert.deepEqual(ALL.filter(([, photo]) => photo.hold).map(([id]) => id), ['quiet-secluded']);
-  assert.ok(ALL.every(([, photo]) => !photo.hold || photo.note));
-  assert.deepEqual(ALL.filter(([, photo]) => photo.note).map(([id]) => id), ['accessibility-features', 'guest-bedroom-private-bathroom', 'energy-efficient-home', 'preparing-for-empty-nest', 'quiet-secluded']);
+test('photos needing the founder’s eye are recorded, and the small originals are known', () => {
+  assert.deepEqual(ALL.filter(([, photo]) => photo.note).map(([id]) => id), ['accessibility-features', 'guest-bedroom-private-bathroom', 'energy-efficient-home', 'preparing-for-empty-nest']);
   assert.deepEqual(ALL.filter(([, photo]) => photo.width < VNEXT_PHOTO_MIN_WIDTH).map(([id]) => id), [
     'private-primary-bath', 'walk-in-closet', 'kitchen-island-peninsula', 'garden-space', 'patio-or-deck', 'covered-front-porch', 'swimming-pool', 'fireplace', 'high-ceilings',
     'low-traffic-street', 'generous-distance-between-homes', 'cul-de-sac',

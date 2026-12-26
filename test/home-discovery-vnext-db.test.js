@@ -9,7 +9,7 @@ import { register } from 'node:module';
 import { createTestDatabase, DB_TESTS_ENABLED, DB_SKIP_REASON } from './support/supabaseDb.mjs';
 
 register('./support/aliasHooks.mjs', import.meta.url);
-const { acceptInvitation, createInvitation, resolveCoBuyerComparePerspectives, saveHomePersonalState } = await import('../src/lib/supabase/collaboration.js');
+const { acceptInvitation, createInvitation, resolveCoBuyerComparePerspectives, saveHomePersonalState, sharedSearchSetupState } = await import('../src/lib/supabase/collaboration.js');
 const E = await import('../src/lib/homeDiscoveryVNextDraft.js');
 const S = await import('../src/lib/supabase/homeDiscoveryVNext.js');
 const V9 = await import('../src/lib/homeDiscoveryDraft.js');
@@ -19,6 +19,7 @@ const { addCriterion } = await import('../src/lib/searchProfile.js');
 const { normalizePriorities } = await import('../src/lib/constants.js');
 const { VNEXT_MORE_OPTIONS } = await import('../src/lib/homeDiscoveryVNextCatalog.js');
 const { computeMatch } = await import('../src/lib/matching.js');
+const { getPersonalDestinations } = await import('../src/lib/supabase/personalDestinations.js');
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 let db;
@@ -278,4 +279,41 @@ dbTest('a second Discovery leaves a saved personality alone, and Quick leaves ea
   assert.deepEqual(privateOf(p, p.owner).home_personality, first.home_personality);
   await confirm(await discover(p, p.owner, 'quick', pick('sunroom')));
   assert.deepEqual([...privateOf(p, p.owner).lifestyle_answers].sort(), ['crafting-making', 'gardening']);
+});
+
+dbTest('Explore First opens the shared homes only with VNext on, only for that co-buyer, and only until they have preferences', async () => {
+  const p = await household(BUY);
+  const state = (id, isOwner = false) => sharedSearchSetupState(db.clientFor(id), id, { id: p.search }, isOwner);
+  const was = process.env.FLH_HOME_DISCOVERY_VNEXT;
+  try {
+    process.env.FLH_HOME_DISCOVERY_VNEXT = 'on';
+    assert.equal(await state(p.coBuyer), 'needed');
+    assert.equal(await S.startExploreFirst(db.clientFor(p.coBuyer), p.search, p.coBuyer, { role: 'co_buyer', organizerHomeToBuy: true }), true);
+    assert.deepEqual([await state(p.coBuyer), await state(p.owner, true), await state(p.realtor), await state(p.outsider)], ['exploring', 'none', 'none', 'none']);
+    delete process.env.FLH_HOME_DISCOVERY_VNEXT;
+    assert.equal(await state(p.coBuyer), 'needed', 'without VNext the setup is asked for as before');
+    process.env.FLH_HOME_DISCOVERY_VNEXT = 'on';
+    assert.equal(await confirm(await discover(p, p.coBuyer, 'quick', pick('fireplace'))).then((r) => r.outcome), 'confirmed');
+    assert.equal(await state(p.coBuyer), 'none');
+  } finally {
+    if (was === undefined) delete process.env.FLH_HOME_DISCOVERY_VNEXT; else process.env.FLH_HOME_DISCOVERY_VNEXT = was;
+  }
+});
+
+dbTest('Places Important to Me: loaded for their own person, scored for nobody, in the app or the shared Compare', async () => {
+  const p = await household();
+  const place = { label: 'Work', address: '1 Faraway Plaza, Anchorage', maxDriveMinutes: 5 };
+  const home = randomUUID();
+  db.exec(`insert into public.homes (id, search_id, user_id, address, price) values ('${home}', '${p.search}', '${p.owner}', '9 Oak St', 500000)`);
+  assert.equal(await confirm(await discover(p, p.owner, 'quick', pick('fireplace'), (d) => E.setEssential(d, 'budget', '600000'))).then((r) => r.outcome), 'confirmed');
+  const confirmed = confirmedOf(p, p.owner);
+  const load = (id, vnext) => getPersonalDestinations(db.clientFor(id), p.search, id, confirmed, { includePrivate: false, vnext });
+  const compare = () => resolveCoBuyerComparePerspectives(db.clientFor(p.coBuyer), { id: p.search }, [home]);
+  const before = await compare();
+  assert.match(JSON.stringify(before instanceof Map ? [...before] : before), /"pct":100/, 'the budget is met');
+  db.exec(`update public.home_discovery_private_context set important_destinations = '${JSON.stringify([place])}' where search_id = '${p.search}' and user_id = '${p.owner}'`);
+  assert.deepEqual(await compare(), before);
+  assert.deepEqual((await load(p.owner, true)).map((d) => [d.label, d.maxDriveMinutes, d.criterion]), [['Work', 5, null]]);
+  for (const id of [p.coBuyer, p.realtor, p.outsider]) assert.deepEqual(await load(id, true), []);
+  assert.deepEqual(await load(p.owner, false), []);
 });

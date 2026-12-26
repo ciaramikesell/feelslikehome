@@ -81,7 +81,7 @@ export default function VNextPreview({ state, screen }) {
   const services = useMemo(() => previewServices(state), [state]);
   return (
     <>
-      <p className="vn-preview-note">Local preview · sample answers · cottage and icons are placeholders</p>
+      <p className="vn-preview-note">Local preview · sample answers · the cottage is a placeholder</p>
       {screen === 'profile' ? <VNextHomeProfile services={services} /> : <VNextDiscovery services={services} isCoBuyer={state === 'cobuyer'} />}
     </>
   );

@@ -4,12 +4,12 @@
 // edit is an in-memory draft that is saved or cancelled as a whole and never
 // touches an unfinished Discovery. Editing Your Life changes no preference, level
 // or Match, and the saved personality changes only if the person keeps a new one.
-// NOT ROUTED: only the development preview renders this.
+// Rendered by /profile (VNextApp.jsx) and by the development preview.
 //
 // services: load() → { confirmed, saved }, savePreferences(draft),
 // saveLifestyle(answers, before), savePlaces(places, before),
 // previewPersonality() → { next, revision }, keepPersonality(next, revision),
-// and leave(href).
+// and leave(href). A save that was refused resolves to { saved: false, message }.
 
 import { useEffect, useRef, useState } from 'react';
 import { UsersRound } from 'lucide-react';
@@ -50,12 +50,11 @@ function Editor({ kind, data, services, onDone }) {
     if (invalid) { invalid.focus(); return; }
     setState({ busy: true, error: null });
     try {
-      if (kind === 'places') await services.savePlaces(places, data.saved.places);
-      else if (kind === 'lifestyle') await services.saveLifestyle(lifestyleAnswers(latest.current), data.saved.lifestyle);
-      else if (hasVNextChanges(latest.current)) {
-        const result = await services.savePreferences(latest.current);
-        if (!result.saved) { setState({ busy: false, error: 'Something here changed on another device or tab. Cancel to see the latest, then make your change again.' }); return; }
-      }
+      let result = null;
+      if (kind === 'places') result = await services.savePlaces(places, data.saved.places);
+      else if (kind === 'lifestyle') result = await services.saveLifestyle(lifestyleAnswers(latest.current), data.saved.lifestyle);
+      else if (hasVNextChanges(latest.current)) result = await services.savePreferences(latest.current);
+      if (result?.saved === false) { setState({ busy: false, error: result.message || 'Something here changed on another device or tab. Cancel to see the latest, then make your change again.' }); return; }
       await onDone(kind);
     } catch {
       setState({ busy: false, error: 'We couldn’t save that. Your changes are still here. Check your connection and try again.' });

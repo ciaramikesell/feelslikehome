@@ -299,7 +299,7 @@ test('flag-gated: only the Discovery route, its dev preview and the onboarding r
   // through the flag-gated route; home-discovery-v9-shell.test.js).
   const foundations = ['homeDiscoveryCatalog.js', 'featureFlags.js', 'lib/homeDiscoveryDraft.js', 'lib/supabase/homeDiscoveryDrafts.js', 'lib/homeDiscoveryFlow.js'];
   const readers = sourceFiles(src).filter((path) => !foundations.some((file) => path.endsWith(file)) && !path.includes('/components/discovery/'))
-    .filter((path) => /homeDiscoveryCatalog|homeDiscoveryV9Enabled|FLH_HOME_DISCOVERY_V9/.test(readFileSync(path, 'utf8')))
+    .filter((path) => /homeDiscoveryCatalog|homeDiscovery(?:V9)?Enabled|FLH_HOME_DISCOVERY_V9/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
   // Work package C: the flag-gated Home Profile (/profile, a 404 while the flag
   // is off; its model and persistence), and the two server components that
@@ -309,7 +309,7 @@ test('flag-gated: only the Discovery route, its dev preview and the onboarding r
     'lib/homeProfile.js',
     // Package 6: read only to decide whether confirmed destinations are used.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
-    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    // The VNext engine reuses these (home-discovery-vnext-engine.test.js).
     'lib/homeDiscoveryVNextDraft.js',
   ].sort());
   // Live onboarding and Match are untouched: the live flow version and the

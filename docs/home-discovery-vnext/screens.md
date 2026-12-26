@@ -2,8 +2,9 @@
 
 The Basics, Your Life, Selections, Rank Priorities, the Home Personality reveal
 and Home Profile, built from the approved Figma frames on the VNext engine
-(`engine.md`). **Nobody using the app can reach them.** Only a development
-preview shows them; production builds, Vercel previews included, answer 404.
+(`engine.md`). They are at `/discovery` and `/profile` while
+`FLH_HOME_DISCOVERY_VNEXT` is on, which it is not in Production. If the private
+storage is missing, those pages stay as they are without the flag.
 
 ## Looking at them
 
@@ -13,16 +14,27 @@ preview shows them; production builds, Vercel previews included, answer 404.
 - add `&stage=lifestyle`, `selections` or `rank` to open a step
 - `/dev/discovery-vnext?screen=profile&state=profile` (or `quick-profile`)
 
-Answers are samples kept in memory; reloading starts again. The browser check is
-`node scripts/visual/vnext-e2e.mjs`.
+Answers there are samples kept in memory; reloading starts again. The browser
+check is `node scripts/visual/vnext-e2e.mjs`. Signed in, with saving:
+`scripts/visual/vnext-live-e2e.mjs`. On Vercel: `preview.md`.
 
-## Still placeholders
+## How they join the app
+
+- Finishing goes to My Homes, where Match follows the confirmed preferences.
+- **Places Important to Me never count in Match** for a Home to Buy search.
+  Drive times and limits still show on the cards. Without VNext, a place with a
+  limit does count, as before; rentals and investments are unchanged.
+- After Explore First, a co-buyer sees the shared homes with no Match, and a
+  Home Discovery link until they have preferences of their own.
+- Choosing to rent leaves for the existing rental setup.
+
+## Still a placeholder
 
 - **Cottage:** `CottagePlaceholder.jsx` is a stand-in with the five approved
-  stages. The Figma export replaces that one file.
-- **Icons:** line icons with a honey fill, until the Figma icons are exported.
-- **Living somewhere quiet & secluded:** a drawing, not a photo. The
-  watermarked photo stays on hold.
+  stages, until the original artwork and layers are exported. The export replaces
+  that one file.
+
+The illustrated icons are approved as they are.
 
 ## Where the frames differ
 
@@ -32,11 +44,8 @@ Answers are samples kept in memory; reloading starts again. The browser check is
   Important to Me" on desktop. The screens always say "Places Important to Me".
 - The Full Discovery rank frame lists four steps. The screens list the approved five.
 
-## Before anyone can use them
+## Before customers can use them
 
-1. The None and private-storage migrations (`foundations.md`), first on the
-   founder's Preview database.
-2. A `/discovery` route behind `FLH_HOME_DISCOVERY_VNEXT` with the real services
-   in place of the preview's, including saving Places Important to Me,
-   finishing onboarding, and the invited co-buyer's route.
-3. The cottage and icon exports, and the replacement photo.
+1. The founder's acceptance on the Preview (`preview.md`).
+2. The None and private-storage migrations in Production (`foundations.md`).
+3. The cottage artwork.

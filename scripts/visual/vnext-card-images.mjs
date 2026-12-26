@@ -5,7 +5,7 @@
 //
 // Same sizes and quality as onboarding-card-images.mjs. A photo the live
 // onboarding already has a card for is reused, not copied (vnextCardImage). The
-// originals are only read, by their real format, and a photo on hold is skipped.
+// originals are only read, by their real format.
 // Needs ImageMagick with WebP, and AVIF for a few originals.
 import { execFile } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';

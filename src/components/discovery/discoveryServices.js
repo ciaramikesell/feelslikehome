@@ -31,16 +31,19 @@ import {
 import { completeOnboarding } from '@/lib/supabase/data';
 import { completeOnboardingState, setOnboardingSearchType, setOnboardingSetupPath } from '@/lib/onboardingFlow';
 
+// Account onboarding answers recorded the way the existing flows do: Home to
+// Buy, then the path taken (quick start or the guided, personalized one).
+// Nothing to do once account onboarding is finished (`progress` is null).
+export async function finishDiscoveryOnboarding(supabase, userId, progress, setupPath) {
+  if (!progress) return;
+  const { version, state } = progress;
+  const answered = setOnboardingSetupPath(setOnboardingSearchType(state, 'home_buy'), setupPath);
+  await completeOnboarding(supabase, userId, { version, state: completeOnboardingState(version, answered) });
+}
+
 export function createDiscoveryServices({ searchId, userId, onboardingProgress }) {
   const supabase = createClient();
-  // Account onboarding answers recorded the way the existing flows do: Home to
-  // Buy, then the path taken (quick start or the guided, personalized one).
-  const finishOnboarding = async (setupPath) => {
-    if (!onboardingProgress) return;
-    const { version, state } = onboardingProgress;
-    const answered = setOnboardingSetupPath(setOnboardingSearchType(state, 'home_buy'), setupPath);
-    await completeOnboarding(supabase, userId, { version, state: completeOnboardingState(version, answered) });
-  };
+  const finishOnboarding = (setupPath) => finishDiscoveryOnboarding(supabase, userId, onboardingProgress, setupPath);
   return {
     async open() {
       const [opened, privateContext] = await Promise.all([

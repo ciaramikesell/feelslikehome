@@ -7,10 +7,12 @@ import {
   resolveActiveSearch, resolveCollaboratorSearchContext,
 } from '@/lib/supabase/collaboration';
 import { loadHomeProfileState } from '@/lib/supabase/homeProfile';
-import { homeDiscoveryV9Enabled, touringExperienceEnabled } from '@/lib/featureFlags';
+import { loadHomeVision } from '@/lib/supabase/homeVision';
+import { homeDiscoveryEnabled, homeDiscoveryV9Enabled, homeDiscoveryVNextEnabled, touringExperienceEnabled } from '@/lib/featureFlags';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
 import { PROFILE_REVEAL_PARAM } from '@/lib/homeProfile';
 import ProfileApp from '@/components/profile/ProfileApp';
+import { VNextProfileApp } from '@/components/discovery-vnext/VNextApp';
 import { loadProfileVisits, resolveTouringAccess } from '@/lib/supabase/touringAccess';
 import { getHomesForUser } from '@/lib/supabase/collaboration';
 import { normalizePriorities } from '@/lib/constants';
@@ -25,12 +27,13 @@ import { buildTourPreparation, preparationSummary } from '@/lib/tourPreparation'
 // app shows) and to this participant only: their confirmed document, their
 // private destinations and their own Discovery draft status. A Realtor has no
 // Home Profile in a client's search; renters keep My Search.
+// FLH_HOME_DISCOVERY_VNEXT shows VNext's profile, with the same checks.
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Home Profile · Feels Like Home', robots: { index: false, follow: false } };
 
 
 export default async function ProfilePage({ searchParams }) {
-  if (!homeDiscoveryV9Enabled()) notFound();
+  if (!homeDiscoveryEnabled()) notFound();
   const params = await searchParams;
   return withAuthRecovery(async () => {
     const supabase = await createClient();
@@ -59,6 +62,13 @@ export default async function ProfilePage({ searchParams }) {
       intent = normalizeSearchIntent(collaborator?.priorities?.searchType);
     }
     if (intent && intent !== 'purchase') redirect('/search');
+
+    if (homeDiscoveryVNextEnabled() && (await loadHomeVision(supabase, search.id, user.id)).available) {
+      // Nothing confirmed yet, as after Explore First: Discovery comes first.
+      if (!state.confirmed) redirect('/discovery');
+      return <VNextProfileApp searchId={search.id} userId={user.id} />;
+    }
+    if (!homeDiscoveryV9Enabled()) redirect('/search');
 
     const [searches, participantIds, people, realtorInvitations] = await Promise.all([
       getAccessibleSearches(supabase, user.id).catch(() => []),

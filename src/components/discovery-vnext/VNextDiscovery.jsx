@@ -2,11 +2,11 @@
 
 // Quick and Full Discovery on one route; the stage is in the URL (?stage=…), so
 // Back, Forward and refresh work. The draft, saving and confirming rules are the
-// engine's (docs/home-discovery-vnext/engine.md). NOT ROUTED: only the
-// development preview renders this.
+// engine's (docs/home-discovery-vnext/engine.md). Rendered by /discovery
+// (VNextApp.jsx) and by the development preview.
 //
 // services: createVNextServices (src/lib/supabase/homeDiscoveryVNext.js), plus
-// leave(href) and, for an invited co-buyer, exploreFirst().
+// leave(href), which may fail, and, for an invited co-buyer, exploreFirst().
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -55,8 +55,12 @@ export default function VNextDiscovery({ services, isCoBuyer = false }) {
 
   useEffect(() => { if (status === 'idle') open().catch(() => {}); }, [status, open]);
 
+  const hrefFor = useCallback((target) => { const next = new URLSearchParams(params.toString()); next.set('stage', target); return `${pathname}?${next}`; }, [params, pathname]);
   const revealing = param === REVEAL;
   const stage = draft && !revealing ? stageFromUrl(draft, param) : null;
+  // The first visit has no step in its address. Adding it at once means a step
+  // is only ever left by saving, never because the draft moved on first.
+  useEffect(() => { if (stage && !param) window.history.replaceState(null, '', hrefFor(stage)); }, [stage, param, hrefFor]);
   // The draft remembers where the person is, for coming back later.
   useEffect(() => { if (stage && draft.path && draft.progress.stage !== stage) apply((current) => goToStage(current, stage)); }, [stage, draft, apply]);
 
@@ -68,8 +72,6 @@ export default function VNextDiscovery({ services, isCoBuyer = false }) {
     shown.current = now;
     setNotice(null); setConflicts([]);
   }, [stage, revealing, saved]);
-
-  const hrefFor = useCallback((target) => { const next = new URLSearchParams(params.toString()); next.set('stage', target); return `${pathname}?${next}`; }, [params, pathname]);
 
   // Saves before moving. If that fails, the person stays put with everything
   // they chose still on screen.
@@ -93,7 +95,7 @@ export default function VNextDiscovery({ services, isCoBuyer = false }) {
   };
   const leaveAfter = async (work, href) => {
     setBusy(true);
-    try { await work(); services.leave(href); } catch { setNotice('We couldn’t continue just now. Check your connection and try again.'); setBusy(false); }
+    try { await work?.(); await services.leave(href); } catch { setNotice('We couldn’t continue just now. Check your connection and try again.'); setBusy(false); }
   };
 
   const confirm = async () => {
@@ -104,7 +106,7 @@ export default function VNextDiscovery({ services, isCoBuyer = false }) {
     if (result.confirmed !== undefined) adopt(undefined, result.confirmed);
     const { CONFIRMED, CONFLICTS, NEWER_VERSION, RELOADED } = CONFIRMATION_OUTCOMES;
     if (result.outcome === CONFIRMED) {
-      if (path !== 'full') { services.leave('/homes'); return; }
+      if (path !== 'full') { await leaveAfter(null, '/homes'); return; }
       justConfirmed.current = true;
       await wrapped.open().catch(() => {});
       router.replace(hrefFor(REVEAL));
@@ -129,7 +131,7 @@ export default function VNextDiscovery({ services, isCoBuyer = false }) {
 
   if (discovery.newer) return <Message title="Refresh to keep going." text="Your Home Discovery was saved by a newer version of Feels Like Home. Your answers are safe."><Button onClick={() => window.location.reload()}>Refresh</Button></Message>;
   if (status === 'error') return <Message title="We couldn’t open your Home Discovery." text="Your saved preferences are unchanged. Check your connection and try again."><Button onClick={() => open().catch(() => {})}>Try again</Button></Message>;
-  if (!draft) return <VNextFrame><p className="vn-loading" role="status">Opening your Home Discovery…</p></VNextFrame>;
+  if (!draft || !param) return <VNextFrame><p className="vn-loading" role="status">Opening your Home Discovery…</p></VNextFrame>;
 
   if (revealing && saved) {
     const progress = progressView({ ...draft, path: 'full' }, REVEAL);
@@ -138,12 +140,13 @@ export default function VNextDiscovery({ services, isCoBuyer = false }) {
       return (
         <VNextFrame path="full" progress={done}>
           <PersonalityCard personality={saved.personality} reveal={justConfirmed.current} titleRef={titleRef} as="h1">
-            <Button onClick={() => services.leave('/homes')}>Go to My Homes<span aria-hidden="true"> →</span></Button>
+            <Button onClick={() => leaveAfter(null, '/homes')} busy={busy}>Go to My Homes<span aria-hidden="true"> →</span></Button>
+            {notice && <p className="vn-notice" role="alert">{notice}</p>}
           </PersonalityCard>
         </VNextFrame>
       );
     }
-    return <Message title="Your priorities are ready." text="You can find everything you’ve told us in your Home Profile."><Button onClick={() => services.leave('/homes')}>Go to My Homes</Button></Message>;
+    return <Message title="Your priorities are ready." text="You can find everything you’ve told us in your Home Profile."><Button onClick={() => leaveAfter(null, '/homes')} busy={busy}>Go to My Homes</Button>{notice && <p className="vn-notice" role="alert">{notice}</p>}</Message>;
   }
 
   const at = stage || draft.progress.stage;

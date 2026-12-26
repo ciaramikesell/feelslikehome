@@ -156,13 +156,14 @@ test('None: read by the Home Facts its name says, and rules out only real opposi
   }
 });
 
-test('nothing live uses it: off by default, only its unreachable screens import it, and no catalog offers a new criterion', () => {
+test('off by default; only what its flag turns on uses it, and no catalog offers a new criterion', () => {
   assert.equal(homeDiscoveryVNextEnabled({}), false);
   assert.equal(homeDiscoveryVNextEnabled({ FLH_HOME_DISCOVERY_V9: 'on' }), false);
   assert.equal(homeDiscoveryV9Enabled({ FLH_HOME_DISCOVERY_VNEXT: 'on' }), false);
   const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((file) => /\.jsx?$/.test(file));
   const importers = files.filter((file) => /homeDiscoveryVNext(?:Catalog|Images|Enabled)|supabase\/homeVision/.test(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')) && !/homeDiscoveryVNext|homeVision|featureFlags|discovery-vnext\//.test(file));
-  assert.deepEqual(importers, []);
+  // The two pages; whether places count in Match, and saying so; and a co-buyer who explored first.
+  assert.deepEqual(importers.sort(), ['app/(app)/homes/(board)/layout.js', 'app/discovery/page.js', 'app/profile/page.js', 'lib/supabase/collaboration.js', 'lib/supabase/personalDestinations.js']);
   for (const searchType of ['purchase', 'rental', 'investment']) {
     const offered = keysOf(searchType);
     assert.deepEqual([...NEW_KEYS, ...VNEXT_MORE_OPTIONS.filter((entry) => entry.identity === 'new').map((entry) => entry.key), ...VNEXT_ABSENCES.map((absence) => absence.key)].filter((key) => offered.has(key)), [], searchType);

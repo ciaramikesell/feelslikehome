@@ -116,6 +116,20 @@ test('each thresholded destination is its own Important criterion; untimed place
   assert.equal(JSON.stringify(priorities), before); // stored priorities untouched
 });
 
+test('Home Discovery VNext: places are shown and never scored, whatever the drive time, store, limit or level', () => {
+  const home = { ...HOME, price: '500000', checks: { 'features:Fireplace': true } };
+  for (const priorities of [purchase({ budget: { value: '450000', tier: 'must' }, features: { tiers: { Fireplace: 'important' } } }), withCommute()]) {
+    const alone = computeMatch(home, priorities, evaluateDestinations([], () => null));
+    const list = mergePersonalDestinations(LEGACY, V9, { priorities, userId: USER, searchId: SEARCH, informational: true });
+    assert.deepEqual(list.map((d) => [d.label, d.maxDriveMinutes, d.criterion]), [['Office', 30, null], ['School', 15, null], ['Gym', null, null]]);
+    for (const result of [ok(1), ok(999), { status: 'unavailable' }, null]) assert.deepEqual(computeMatch(home, priorities, evaluateDestinations(list, () => result)), alone);
+    assert.deepEqual(filterableCriteria(priorities, list), filterableCriteria(priorities, []), 'nor offered as a filter');
+    // The same places without VNext do move it, so this is not a test of nothing.
+    const scored = mergePersonalDestinations(LEGACY, V9, { priorities, userId: USER, searchId: SEARCH });
+    assert.notDeepEqual(computeMatch(home, priorities, evaluateDestinations(scored, () => ok(999))), alone);
+  }
+});
+
 test('unavailable, ambiguous, invalid, unestablished, no-route and uncalculated routes are Unknown, never a miss', () => {
   const list = mergePersonalDestinations([], [V9[0]], { priorities: purchase(), userId: USER, searchId: SEARCH });
   for (const result of [undefined, { status: 'idle' }, { status: 'loading' }, { status: 'unavailable' }, { status: 'no_route' }, { status: 'home_unestablished' },
