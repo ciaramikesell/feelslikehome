@@ -2,15 +2,33 @@
 
 24 December 2026. Companion to the [specification](specification.md). Where the two differ, the decisions in Part 1 apply. Based on main `7c68faf`, [PR #232](https://github.com/ciaramikesell/feelslikehome/pull/232) at `5c92f98` and [PR #233](https://github.com/ciaramikesell/feelslikehome/pull/233) at `a06bde3`.
 
-**Status, 25 December 2026**
+**Status, 29 December 2026**
 
-- The founder approved the Figma design direction, with seven refinements (below). Staged implementation may proceed.
-- Stage 0 is complete: the places privacy code is live ([PR #234](https://github.com/ciaramikesell/feelslikehome/pull/234)). Its migration is **applied and verified** in Production (`APPLIED AND VERIFIED`, ambiguous ownership 0). Do not run it again.
-- Stages 2 and 4, and the None scoring: in draft [PR #236](https://github.com/ciaramikesell/feelslikehome/pull/236), not merged.
-- VNext private storage accepts Home to Buy searches only, and Explore First only for an invited co-buyer with no priorities yet.
-- Protection against older versions overwriting VNext drafts is live and closed: [PR #237](https://github.com/ciaramikesell/feelslikehome/pull/237) is merged, and its migration is **applied and verified** in Production (all 11 checks true). Do not run it again. VNext drafts are version 4.
-- Preview will use a separate free Supabase project. No paid resources are authorized.
-- Each stage still needs its own approval to merge or release. Package 7 stays paused.
+| Stage | State |
+| --- | --- |
+| 0. Places privacy ([#234](https://github.com/ciaramikesell/feelslikehome/pull/234)) | Live. Migration applied and verified; do not run it again |
+| Draft version guard ([#237](https://github.com/ciaramikesell/feelslikehome/pull/237)) | Live. Migration applied and verified; do not run it again |
+| 1. Preview database | In use ([preview-database.md](preview-database.md)) |
+| 2 and 4. Criteria, photos, private storage, None scoring ([#236](https://github.com/ciaramikesell/feelslikehome/pull/236)) | Code merged. **Its two migrations are not approved for Production** |
+| 5. Engine ([#239](https://github.com/ciaramikesell/feelslikehome/pull/239)) | Built, draft |
+| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Built, draft, accepted by the founder on the Preview |
+| 3 (older Commute rating) | Not built. Needs its own review |
+| 8. Explore First | Built in #239 and #241 |
+| 8. Starting suggestions from the organizer | Not built. Needs a migration and its own approval |
+| 9. Release | [release.md](release.md) |
+
+Every merge, migration and flag change still needs its own approval. Package 7 stays paused.
+
+**What changed while building**
+
+- **Places Important to Me** stop counting in Match with VNext on, in the app only. The database scorer never read them. Without VNext they count as before.
+- **More options** are 38 text choices under the 36 photo cards. Defined Living Spaces and Open-Concept Living can both be chosen.
+- **Home Personality** uses the twelve approved names and rules.
+- **Search Team** no longer offers "With family". Answers already stored are kept.
+- **Home Profile replaces My Search** for VNext buyers and holds the Search Team controls, with the same permissions. Rentals and investments keep My Search.
+- **Realtor views** show each buyer's own Match, named, instead of one percentage for the organizer. The scoring method is unchanged. This is not behind the flag.
+- **Invitations** no longer say personal places are shared. They never are. This is not behind the flag either.
+- **The cottage** is one original drawing with five states. No exportable artwork existed.
 
 **Approved design refinements**
 
@@ -42,7 +60,7 @@
 | 12 | VNext has its own feature flag | `FLH_HOME_DISCOVERY_VNEXT`, off by default |
 | 13 | Natural light, updated kitchens and bathrooms, and renovation potential may return under More Options, not in the featured 36 | New identities where the old one is retired |
 | 14 | Rental Discovery is a separate package; the current rental experience is preserved | No rental changes here |
-| 15 | An isolated Preview database is approved in principle; costs and configuration are reported before anything is created | [Preview database](preview-database.md) |
+| 15 | An isolated Preview database. Done: a separate free project | [Preview database](preview-database.md) |
 | 16 | Destination and older Commute scoring leave Match in a separate, reviewed package, with an explanation to buyers | Stage 3 |
 | 17 | Commute scoring is preserved for rental and investment searches until their redesigns | Stage 3 applies to Home to Buy only |
 | 18 | Home Personality results are saved, and refreshed only when the person asks | Stage 4 |
@@ -212,9 +230,9 @@ Destinations and Commute are scored in `matching.js` and read by My Homes, Home 
 
 ### 10. Preview database
 
-Preview and Production currently share one database and the same provider keys. Discovery testing on Preview would write to real accounts.
+Preview and Production used to share one database and the same provider keys, so testing on Preview would have written to real accounts.
 
-Approved in principle. Options, estimated cost and the exact configuration are in [preview-database.md](preview-database.md). Nothing is created until those are approved.
+Done. The options, configuration and current state are in [preview-database.md](preview-database.md).
 
 ### 11. Migration order and flag dependencies
 
@@ -254,12 +272,17 @@ Each has a read-only check to run before and after, can be run twice safely, and
 
 ---
 
-## Part 3. Founder decisions still needed
+## Part 3. Founder decisions
 
-| # | Decision | Holds up |
-| --- | --- | --- |
-| 1 | Release of the places privacy fix, step by step | Stage 0 |
-| 2 | Which Preview database option, and its cost | Stages 3 to 9 |
-| 3 | The wording that tells buyers about the Match change | Stage 3 |
-| 4 | Go-ahead to build the [branding choices](../branding-consolidation/README.md) in PR #232 | Stage 6 |
-| 5 | Cottage artwork export; personality archetypes and rules | Personality reveal |
+**Settled:** the places privacy release, the Preview database, the personality names and rules, and the Figma direction.
+
+**Still open**
+
+| Decision | Holds up |
+| --- | --- |
+| Merging #240, #239, #241 and #235, in that order | The release |
+| None and private storage migrations in Production | The flag |
+| Turning on `FLH_HOME_DISCOVERY_VNEXT` in Production | Customers seeing VNext |
+| Removing the older Commute rating from Match for Home to Buy, and what buyers are told | Its own package |
+| Whether an organizer can offer starting suggestions | Its own package |
+| A go-ahead for the remaining [branding work](../branding-consolidation/README.md) | Public pages, sign-in and the installed app |
