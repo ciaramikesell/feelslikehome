@@ -106,4 +106,10 @@ These reach everyone at step 3:
 
 ## Checked
 
-`PLACEHOLDER_CHECKED`
+29 December 2026, on main with #240, #239, #241 and #235 merged in that order. No conflicts.
+
+- 2,531 tests pass with a real Postgres and 2,012 without; none fail. The production build passes.
+- **VNext on:** ten signed-in journeys in a browser on a local database, and nine in-memory ones.
+- **VNext off,** with Production's flags and neither VNext migration: the buyer's Match on six sample homes is the same as on main. For one of them, main showed a Realtor 100% where the buyer saw 60%; both now read 60%.
+- The status query above was tried before, between and after the two migrations, and with one partly applied.
+- **Not checked:** Production's database itself, a real phone, and maps or drive times with VNext on a hosted site.
