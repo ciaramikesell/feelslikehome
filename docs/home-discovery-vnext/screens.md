@@ -40,11 +40,16 @@ check is `node scripts/visual/vnext-e2e.mjs`. Signed in, with saving:
   and answers (`src/lib/realtorPerspectives.js`). This is not behind the flag.
 - Choosing to rent leaves for the existing rental setup.
 
-## Still a placeholder
+## The cottage
 
-- **Cottage:** `CottagePlaceholder.jsx` is a stand-in with the five approved
-  stages, until the original artwork and layers are exported. The export replaces
-  that one file.
+`Cottage.jsx` is one original layered drawing, traced to the approved frames'
+proportions because no exportable artwork existed. Stages 1 to 4 add a bay window
+and lawn, a garden, then a path and sun. Stage 5, the Home Personality reveal, only
+lights the windows, and Quick Discovery never reaches it. With reduced motion the
+light appears without a fade.
+
+- All five states: `cottage/five-stages.png`. Layered master: `cottage/cottage.svg`.
+- To redraw both: `scripts/visual/vnext-cottage-sheet.mjs`.
 
 The illustrated icons are approved as they are.
 
@@ -58,6 +63,5 @@ The illustrated icons are approved as they are.
 
 ## Before customers can use them
 
-1. The founder's acceptance on the Preview (`preview.md`).
+1. The founder's approval of the drawn cottage. The rest of the Preview is approved.
 2. The None and private-storage migrations in Production (`foundations.md`).
-3. The cottage artwork.

@@ -52,6 +52,6 @@ test('photos needing the founder’s eye are recorded, and the small originals a
   assert.deepEqual(ALL.filter(([, photo]) => photo.width < VNEXT_PHOTO_MIN_WIDTH).map(([id]) => id), [
     'private-primary-bath', 'walk-in-closet', 'kitchen-island-peninsula', 'garden-space', 'patio-or-deck', 'covered-front-porch', 'swimming-pool', 'fireplace', 'high-ceilings',
     'low-traffic-street', 'generous-distance-between-homes', 'cul-de-sac',
-    'working-from-home', 'home-improvement', 'crafting-making', 'wildlife-nature', 'preparing-for-empty-nest', 'connected-community',
+    'working-from-home', 'crafting-making', 'wildlife-nature', 'preparing-for-empty-nest', 'connected-community',
   ]);
 });

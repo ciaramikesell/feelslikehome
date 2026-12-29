@@ -209,10 +209,22 @@ const JOURNEYS = {
     await page.getByRole('tab', { name: 'My Priorities' }).click();
     assert.equal(await page.locator('.vn-ranked li').count(), 7);
   },
+
+  async 'The install banner on an iPhone: elsewhere, never during Discovery'(page) {
+    const banner = page.getByText('Add to your home screen');
+    await page.goto(new URL('/', base).href);
+    await banner.waitFor();
+    await page.goto(`${base}?state=new`);
+    await heading(page, 'Let’s start with the basics.');
+    await banner.waitFor({ state: 'detached' });
+    await page.goto(new URL('/', base).href);
+    await banner.waitFor();
+  },
 };
+const IPHONE = { viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1' };
 
 const results = await Promise.all(Object.entries(JOURNEYS).map(async ([name, run]) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext(name.includes('iPhone') ? IPHONE : { viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [];

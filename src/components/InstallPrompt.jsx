@@ -54,9 +54,11 @@ export default function InstallPrompt() {
   // open the banner steps aside, without being dismissed, and comes back when
   // the dialog closes. Every FLH modal (HomeModal, the home overlay, Sheet,
   // PostTourModal, AppShell's mobile tour) marks itself aria-modal="true".
+  // It also stays away throughout Home Discovery VNext, and from the Save bar
+  // while a Home Profile is edited.
   useEffect(() => {
     if (dismissed) return undefined;
-    const check = () => setModalOpen(!!document.querySelector('[role="dialog"][aria-modal="true"]'));
+    const check = () => setModalOpen(!!document.querySelector('[role="dialog"][aria-modal="true"], .vn-side, .vn-footer'));
     check();
     const observer = new MutationObserver(check);
     observer.observe(document.body, { childList: true, subtree: true });
