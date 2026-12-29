@@ -1,7 +1,7 @@
 'use client';
 
 import { homePersonalityView } from '@/lib/homeDiscoveryVNextPersonality';
-import CottagePlaceholder from './CottagePlaceholder';
+import Cottage from './Cottage';
 
 // A saved Home Personality, on the reveal and in My Vision. The words are there
 // from the first paint; only the windows' light fades in. null for a result this
@@ -11,7 +11,7 @@ export default function PersonalityCard({ personality, reveal = false, titleRef,
   if (!view) return null;
   return (
     <section className="vn-personality" data-neutral={view.neutral || undefined} data-reveal={reveal || undefined} data-reveal-page={Title === 'h1' || undefined} aria-labelledby="vn-personality">
-      <div className="vn-personality-art"><CottagePlaceholder stage={5} reveal={reveal} /></div>
+      <div className="vn-personality-art"><Cottage stage={5} reveal={reveal} /></div>
       <div>
         <p className="vn-eyebrow">{view.neutral ? 'Your home vision' : 'Your home personality'}</p>
         <Title id="vn-personality" ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{view.title}</Title>

@@ -17,7 +17,7 @@ import { BOARD_COLUMNS, basicsView, boardView, createVNextDraft, hasVNextChanges
 import { vnextLifestyle } from '@/lib/homeDiscoveryVNextCatalog';
 import { BasicsFields, PlacesFields } from './BasicsScreen';
 import { LifestyleCards, SelectionCategories } from './ChoiceScreens';
-import CottagePlaceholder from './CottagePlaceholder';
+import Cottage from './Cottage';
 import PersonalityCard from './PersonalityCard';
 import { PriorityBoard } from './RankScreen';
 import { useAttempt } from './useAttempt';
@@ -82,7 +82,7 @@ function Vision({ data, services, onEdit, onChanged }) {
   if (!personality && !lifestyle?.length) {
     return (
       <section className="vn-personality" data-neutral="true" aria-labelledby="vn-more-you">
-        <div className="vn-personality-art"><CottagePlaceholder stage={5} /></div>
+        <div className="vn-personality-art"><Cottage stage={5} /></div>
         <div>
           <p className="vn-eyebrow">Optional · Your Life</p>
           <h2 id="vn-more-you">A little more you</h2>

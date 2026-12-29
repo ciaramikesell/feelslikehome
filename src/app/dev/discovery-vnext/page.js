@@ -8,6 +8,7 @@ import VNextPreview from '@/components/discovery-vnext/VNextPreview';
 //
 //   /dev/discovery-vnext?state=new|cobuyer|quick|full|sparse|conflict
 //   /dev/discovery-vnext?screen=profile&state=profile|quick-profile
+//   /dev/discovery-vnext?screen=cottage   every stage of the artwork
 export const dynamic = 'force-dynamic';
 export const metadata = { robots: { index: false, follow: false } };
 

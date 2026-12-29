@@ -10,7 +10,7 @@
 //   note   something for the founder to look at; the photo can still be used.
 //   shave  trims this many pixels off the sides and top/bottom of the CARD copy.
 //
-// The cottage artwork is not here: the founder is exporting it from Figma.
+// The cottage artwork is not here: it is drawn in discovery-vnext/Cottage.jsx.
 
 import { CARD_WIDTHS, ONBOARDING_PHOTOS } from './onboardingImages.js';
 
@@ -60,11 +60,11 @@ export const VNEXT_FEATURE_PHOTOS = Object.freeze({
 });
 
 export const VNEXT_LIFESTYLE_PHOTOS = Object.freeze({
-  'working-from-home': photo('lifestyle-working-from-home.jpg', 'jpeg', 745, 412, 'A person working on a laptop on the floor, with papers and a cat beside them'),
+  'working-from-home': photo('lifestyle-working-from-home.jpg', 'jpeg', 500, 333, 'A person in headphones smiling on a video call at a desk at home'),
   'life-with-pets': photo('lifestyle-life-with-pets.jpeg', 'jpeg', 1639, 1092, 'A small white dog running through grass beside its owner'),
   'time-together-at-home': photo('lifestyle-time-together-at-home.jpg', 'jpeg', 1024, 683, 'A family sharing a meal at a table'),
   'enjoying-time-alone': photo('lifestyle-enjoying-time-alone.webp', 'webp', 1500, 1001, 'A person reading a book on a sofa'),
-  'home-improvement': photo('lifestyle-home-improvement.jpg', 'jpeg', 750, 421, 'A person measuring a floor tile while another watches from the steps'),
+  'home-improvement': photo('lifestyle-home-improvement.jpg', 'webp', 1024, 683, 'Two people painting a room, one of them up a ladder'),
   'crafting-making': photo('lifestyle-crafting-making.jpg', 'jpeg', 678, 452, 'Hands working on a craft project at a table'),
   gardening: photo('lifestyle-gardening.jpeg', 'jpeg', 1200, 800, 'A person watering a vegetable bed'),
   'wildlife-nature': photo('lifestyle-wildlife-nature.jpg', 'jpeg', 547, 365, 'A person walking a wooded trail'),

@@ -7,7 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { Check, Trees } from 'lucide-react';
 import { BrandMark, Wordmark } from '@/components/ui';
-import CottagePlaceholder from './CottagePlaceholder';
+import Cottage from './Cottage';
 import './vnext.css';
 
 const PATH_LABELS = { quick: 'Quick Discovery', full: 'Full Discovery' };
@@ -65,7 +65,7 @@ export function Hero({ eyebrow, title, lead, stage, tone = 'powder', titleRef })
         <h1 ref={titleRef} tabIndex={-1}>{title}</h1>
         <p className="vn-lead">{lead}</p>
       </div>
-      <CottagePlaceholder stage={stage} />
+      <Cottage stage={stage} />
     </div>
   );
 }

@@ -7,6 +7,7 @@
 import { useMemo } from 'react';
 import VNextDiscovery from './VNextDiscovery';
 import VNextHomeProfile from './VNextHomeProfile';
+import CottageSheet from './CottageSheet';
 import { choosePath, continueStage, createVNextDraft, moveChip, normalizeVNextDraft, planVNextConfirmation, resolveVNextConflict, setEssential, setFeature, setLifestyleAnswer } from '@/lib/homeDiscoveryVNextDraft';
 import { vnextFeature } from '@/lib/homeDiscoveryVNextCatalog';
 import { calculateHomePersonality } from '@/lib/homeDiscoveryVNextPersonality';
@@ -78,10 +79,15 @@ function previewServices(state) {
 }
 
 export default function VNextPreview({ state, screen }) {
+  if (screen === 'cottage') return <CottageSheet />;
+  return <PreviewScreens state={state} screen={screen} />;
+}
+
+function PreviewScreens({ state, screen }) {
   const services = useMemo(() => previewServices(state), [state]);
   return (
     <>
-      <p className="vn-preview-note">Local preview · sample answers · the cottage is a placeholder</p>
+      <p className="vn-preview-note">Local preview · sample answers</p>
       {screen === 'profile' ? <VNextHomeProfile services={services} /> : <VNextDiscovery services={services} isCoBuyer={state === 'cobuyer'} />}
     </>
   );
