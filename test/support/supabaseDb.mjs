@@ -72,6 +72,12 @@ const SUPABASE_SHIM = `
 do $$ begin create role anon nologin; exception when duplicate_object or unique_violation then null; end $$;
 do $$ begin create role authenticated nologin; exception when duplicate_object or unique_violation then null; end $$;
 do $$ begin create role service_role nologin bypassrls; exception when duplicate_object or unique_violation then null; end $$;
+-- A hosted project comes with pgcrypto in the "extensions" schema, never in
+-- public, so schema.sql's "create extension if not exists" does nothing there.
+create schema extensions;
+grant usage on schema extensions to anon, authenticated, service_role;
+create extension pgcrypto with schema extensions;
+do $$ begin execute format('alter database %I set search_path = "$user", public, extensions', current_database()); end $$;
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (
