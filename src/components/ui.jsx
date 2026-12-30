@@ -5,6 +5,8 @@ import { Star, ChevronDown, Heart, Check } from 'lucide-react';
 import { TIER_ORDER, TIER_META } from '@/lib/constants';
 import { matchColor } from '@/lib/matching';
 
+// The official logo. Its colours are the --look-logo-* values (src/styles/look.css),
+// separate from the app palette, so a palette change never restyles it.
 // Both brand pieces size from a CSS custom property when one is set (the compact
 // authenticated phone header sets --flh-brandmark-size / --flh-wordmark-size),
 // falling back to the `size` prop everywhere else. The mark's inner parts are
@@ -36,12 +38,22 @@ export function BrandMark({ size = 34 }) {
   );
 }
 
-export function Wordmark({ size = 27, className = 'hh-serif', as: Tag = 'h1' }) {
+export function Wordmark({ size = 27, className = '', as: Tag = 'h1' }) {
   return (
-    <Tag className={`flh-wordmark ${className}`} style={{ fontSize: `var(--flh-wordmark-size, ${size}px)`, margin: 0, letterSpacing: '-0.015em' }}>
+    <Tag className={`flh-wordmark ${className}`.trim()} style={{ fontSize: `var(--flh-wordmark-size, ${size}px)`, margin: 0, letterSpacing: '-0.015em' }}>
       <span style={{ color: 'var(--look-logo-ink, var(--ink))', fontWeight: 500 }}>Feels Like </span>
       <span style={{ color: 'var(--look-logo-red, var(--brick))', fontWeight: 700 }}>Home</span>
     </Tag>
+  );
+}
+
+// The lockup: mark plus wordmark, for any surface that shows the brand.
+export function BrandLogo({ markSize = 30, wordSize = 22, className = '' }) {
+  return (
+    <span className={`flh-brand-logo ${className}`.trim()}>
+      <BrandMark size={markSize} />
+      <Wordmark as="span" size={wordSize} />
+    </span>
   );
 }
 
@@ -108,7 +120,7 @@ export function TierPicker({ value, onChange, quiet = false, ariaLabel }) {
 export function PageIntro({ title, subtitle }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, rowGap: 3, marginBottom: 20 }}>
-      <h1 className="hh-serif" style={{ fontSize: 24, fontWeight: 700, color: 'var(--brick)', margin: 0, letterSpacing: '-0.01em' }}>{title}</h1>
+      <h1 className="hh-serif" style={{ fontSize: 24, fontWeight: 700, color: 'var(--ink)', margin: 0, letterSpacing: '-0.01em' }}>{title}</h1>
       {subtitle && <p style={{ fontSize: 14, fontWeight: 400, color: 'var(--ink-soft)', margin: 0, lineHeight: 1.5 }}>{subtitle}</p>}
     </div>
   );

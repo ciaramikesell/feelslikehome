@@ -30,7 +30,7 @@ const archivePage = read('src/app/(app)/archive/page.js');
 
 /* --------------------------------- header --------------------------------- */
 
-test('header: utility row (My Search, Account | How it works, Sign out), centered wordmark, no house mark', () => {
+test('header: utility row (My Search, Account | How it works, Sign out), centered wordmark', () => {
   assert.match(shell, /<nav className="hh-utility-nav" aria-label="Account and search">/);
   const utility = shell.slice(shell.indexOf('hh-utility-nav'), shell.indexOf('hh-brand-lockup'));
   const order = ['>\n                My Search', 'hh-account-entry-label">Account', 'How it works', 'Sign out'].map((needle) => utility.indexOf(needle));
@@ -38,10 +38,10 @@ test('header: utility row (My Search, Account | How it works, Sign out), centere
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'utility order');
   assert.match(shell, /<p className="hh-brand-wordmark" aria-hidden="true">Feels Like <span>Home<\/span><\/p>/);
   assert.match(shell, /<p className="hh-brand-tagline">THE HOME MATCHMAKER<\/p>/);
-  assert.doesNotMatch(shell, /BrandMark/);
+  assert.match(shell, /\{!look && <span className=\"hh-brand-mark\" aria-hidden=\"true\"><BrandMark size=\{40\} \/><\/span>\}/); // none on the approved VNext header
   assert.match(refreshCss, /\.hh-brand-wordmark \{ margin: 0; color: var\(--ink\); font: 700 48px\/1 var\(--font-wordmark\);/);
   assert.match(refreshCss, /\.hh-brand-wordmark span \{ color: var\(--brick\); \}/);
-  assert.match(css, /family=Cormorant\+Garamond:wght@600;700&family=DM\+Sans/);
+  assert.doesNotMatch(css, /googleapis|Cormorant/);
   // Sign out is visible on phones too (it was desktop-only before).
   assert.doesNotMatch(shell, /hh-desktop-only[^"]*" onClick=\{signOut\}/);
 });
@@ -184,14 +184,14 @@ test('missing photo, missing price and Unknown facts render honestly — nothing
   assert.match(card, /\{home\.listingUrl && \(\s*<a href=\{home\.listingUrl\} target="_blank" rel="noreferrer" className="hh-card-text-action"/);
 });
 
-test('actions: Listing, Archive, Edit, then Want to Tour — orange to add, sage when already selected', () => {
+test('actions: Listing, Archive, Edit, then Want to Tour — forest to add, powder blue when already selected', () => {
   const actions = card.slice(card.indexOf('className="hh-home-card-actions"'));
   const order = ['Listing <ArrowUpRight', 'onArchiveRequest(home)}>Archive', 'onEdit(home)}>Edit', 'onWantToTour(home)'].map((needle) => actions.indexOf(needle));
   assert.ok(order.every((index) => index > -1), `actions ${order}`);
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.match(actions, /\{isPreTour && mode !== 'archive' && \(\s*<button type="button" className="hh-btn hh-card-primary-action" aria-pressed="false" onClick=\{\(\) => onWantToTour\(home\)\}>/);
   assert.match(actions, /\{onTourList && mode === 'homes' && \(\s*<button type="button" className="hh-btn hh-card-primary-action is-selected" aria-pressed="true"[^>]*onClick=\{\(\) => onRemoveFromTour\(home\)\}>/);
-  assert.match(refreshCss, /\.hh-card-primary-action\.is-selected \{ border-color: var\(--flh-sage-strong\); background: var\(--flh-sage-strong\); \}/);
+  assert.match(refreshCss, /\.hh-card-primary-action\.hh-btn\.is-selected \{ border-color: var\(--flh-color-powder-line\); background: var\(--flh-color-powder\); color: var\(--ink\); \}/);
   // The actions persist exactly as before (same lifecycle writes).
   assert.match(board, /const next = \{ \.\.\.home, status: 'Want to Tour' \};/);
   assert.match(board, /saveHome\(\{ \.\.\.home, status: 'Saved' \}, \{ shared: false, optimistic: true \}\)/);

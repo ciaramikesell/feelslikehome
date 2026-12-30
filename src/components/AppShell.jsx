@@ -4,6 +4,7 @@ import { useEffect, useState, Fragment } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Home as HomeIcon, Columns, Footprints, SlidersHorizontal, Map, Users, User, Search, Plus, Heart, DoorOpen, Sparkles, Scale, Compass, X, CircleHelp, ChevronRight, UserPlus, Archive as ArchiveIcon, LogOut } from 'lucide-react';
+import { BrandMark } from '@/components/ui';
 import { PRIMARY_TABS, MOBILE_PRIMARY_TABS } from '@/lib/constants';
 import { homeVocabulary } from '@/lib/homePresentation';
 import { createClient } from '@/lib/supabase/client';
@@ -370,9 +371,10 @@ export default function AppShell({ children, userEmail, userId, firstName = null
     <div data-flh-look={look || undefined} className={`hh-root ${native ? 'hh-native' : ''} ${pathname === '/homes' ? 'hh-homes-route' : ''} ${FOCUSED_MOBILE_ROUTES.includes(pathname) ? 'hh-focused-route' : ''}`}>
       <div className={`hh-app-frame ${pathname === '/map' ? 'hh-map-frame' : ''}`}>
         {/* Approved My Homes header (Phase 1): a quiet utility row, the centered
-            editorial wordmark (no house mark), then the centered primary
+            wordmark, then the centered primary
             navigation. Realtor and Account workspaces keep the same shell
-            without the search-scoped pieces. */}
+            without the search-scoped pieces. The house mark sits beside the
+            wordmark everywhere except the approved Home Discovery VNext header. */}
         <header className="hh-app-header">
           <nav className="hh-utility-nav" aria-label="Account and search">
             <div className="hh-utility-group">
@@ -414,6 +416,7 @@ export default function AppShell({ children, userEmail, userId, firstName = null
           </nav>
           <div className="hh-brand-lockup">
             <Link href="/" className="hh-brand-link" aria-label="Feels Like Home">
+              {!look && <span className="hh-brand-mark" aria-hidden="true"><BrandMark size={40} /></span>}
               <p className="hh-brand-wordmark" aria-hidden="true">Feels Like <span>Home</span></p>
             </Link>
             <p className="hh-brand-tagline">THE HOME MATCHMAKER</p>

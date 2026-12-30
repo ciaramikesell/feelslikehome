@@ -29,9 +29,9 @@ export function PasswordField({ label, value, onChange, placeholder, autoComplet
 
 export function Banner({ kind, children }) {
   const styles = {
-    info: { bg: 'rgba(62,107,111,0.1)', border: 'var(--blue)', color: '#2C4C4F' },
-    success: { bg: 'rgba(116,128,79,0.12)', border: 'var(--moss)', color: '#4E5736' },
-    error: { bg: 'rgba(193,89,47,0.1)', border: 'var(--brick)', color: 'var(--brick)' },
+    info: { bg: 'var(--flh-color-info-soft)', border: 'var(--flh-color-powder-line)', color: 'var(--ink)' },
+    success: { bg: 'var(--flh-color-positive-soft)', border: 'var(--positive)', color: 'var(--positive)' },
+    error: { bg: 'var(--flh-color-negative-soft)', border: 'var(--negative)', color: 'var(--negative)' },
   };
   const s = styles[kind] || styles.info;
   const Icon = kind === 'success' ? CheckCircle2 : AlertCircle;

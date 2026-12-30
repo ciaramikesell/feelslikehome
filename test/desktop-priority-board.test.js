@@ -465,7 +465,7 @@ test('Garage qualifier: chosen with the chip (Any / Attached / Detached) and cha
 
 test('columns are the centerpiece: tinted per level, with heading, explanation and count; a counts summary above them', () => {
   const css = read('src/app/globals.css');
-  for (const tier of ['must', 'important', 'nice']) assert.match(css, new RegExp(`\\.flh-ob-board-column\\.is-${tier} \\{ --pf-col-bg: #[0-9A-F]{6}; --pf-col-line: #[0-9A-F]{6};`));
+  for (const tier of ['must', 'important', 'nice']) assert.match(css, new RegExp(`\\.flh-ob-board-column\\.is-${tier} \\{ --pf-col-bg: var\\(--flh-level-${tier}-bg\\); --pf-col-line: var\\(--flh-color-[a-z-]+\\);`));
   const board = read('src/components/onboarding/priority/PriorityBoard.jsx');
   assert.match(board, /className="flh-ob-board-column-title"/);
   assert.match(board, /className="flh-ob-board-column-hint"/);
