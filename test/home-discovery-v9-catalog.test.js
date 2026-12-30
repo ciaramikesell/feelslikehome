@@ -309,6 +309,8 @@ test('flag-gated: only the Discovery route, its dev preview and the onboarding r
     'lib/homeProfile.js',
     // Package 6: read only to decide whether confirmed destinations are used.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
+    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    'lib/homeDiscoveryVNextDraft.js',
   ].sort());
   // Live onboarding and Match are untouched: the live flow version and the
   // (app) feature map are exactly as before.

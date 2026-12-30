@@ -265,6 +265,8 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
     // Package 6: the commute route and the own-places loader read the flag
     // only to decide whether confirmed destinations are used at all.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
+    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    'lib/homeDiscoveryVNextDraft.js', 'lib/supabase/homeDiscoveryVNext.js',
   ].sort());
 });
 
