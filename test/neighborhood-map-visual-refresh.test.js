@@ -89,7 +89,7 @@ test('Recenter is a map-workspace control, not device geolocation: it fits alrea
 test('Places That Matter band: exact mandated heading and supporting copy, no coordinate/database-oriented language', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
   assert.match(map, /<h2 className="hh-serif">Places That Matter to This Search<\/h2>/);
-  assert.match(map, /<p>See commute times from your homes to the places that matter to you\.<\/p>/);
+  assert.match(map, /<p>See \{hub\.isHomeProfile \? 'drive' : 'commute'\} times from your homes to the places that matter to you\.<\/p>/);
   assert.doesNotMatch(map, /key coordinates/i);
   assert.doesNotMatch(map, /\bcoordinates\b/i);
 });
@@ -127,7 +127,7 @@ test('own places stay owned by the current user: the editable Places path is sti
 
 test('Edit places routes to the canonical My Search editor -- Map never hosts a second Places editor', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
-  assert.match(map, /<Link className="hh-btn hh-btn-ghost hh-map-edit-places" href="\/search">Edit places<\/Link>/);
+  assert.match(map, /<Link className="hh-btn hh-btn-ghost hh-map-edit-places" href=\{hub\.isHomeProfile \? hub\.placesHref : hub\.href\}>Edit places<\/Link>/);
 });
 
 test('no attribution, raw email or database language on place cards', async () => {
@@ -157,7 +157,7 @@ test('unmappable homes are excluded, never placed at a fabricated fallback locat
 test('empty states stay truthful: no homes/places, homes with none mappable, and solo search are all handled without demo data', async () => {
   const map = await source('src/components/SavedHomesMap.jsx');
   assert.match(map, /if \(!homes\.length && !places\.length\) return <div className="hh-map-empty">/);
-  assert.match(map, /Nothing to show yet — add a place from My Search/);
+  assert.match(map, /Nothing to show yet — add a place from \{hub\.name\}/);
   assert.match(map, /!eligible\.length && <p className="hh-map-rail-empty">/);
 });
 

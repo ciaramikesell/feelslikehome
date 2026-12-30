@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchHub } from '@/components/FeatureFlags';
 import HomePhoto from '@/components/HomePhoto';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -36,6 +37,7 @@ function DestinationMarkerContent({ selected, label }) {
 }
 
 export default function SavedHomesMap({ homes: serverHomes, userId = null, destinations: places = [], priorities, hasDestinationCriteria = false }) {
+  const hub = useSearchHub();
   const vocabulary = homeVocabulary(priorities);
   // The buyer's own Map gets every home they can read, archived ones included.
   // A page restored from the client Router Cache can predate an archive,
@@ -194,7 +196,7 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
     <section className="hh-map-places-band" aria-label="Places that matter to this search">
       <div className="hh-map-places-band-heading">
         <h2 className="hh-serif">Places That Matter to This Search</h2>
-        <p>See commute times from your homes to the places that matter to you.</p>
+        <p>See {hub.isHomeProfile ? 'drive' : 'commute'} times from your homes to the places that matter to you.</p>
       </div>
       {/* Every saved place is listed, in its saved order. A place the map can't
           position yet (no mapPosition) is still shown — labeled, not dropped — it
@@ -232,9 +234,9 @@ export default function SavedHomesMap({ homes: serverHomes, userId = null, desti
           })}
         </div>
       ) : (
-        <p className="hh-map-places-empty">Nothing to show yet — add a place from My Search and we&apos;ll compare the trip from every {vocabulary.singularLower}.</p>
+        <p className="hh-map-places-empty">Nothing to show yet — add a place from {hub.name} and we&apos;ll compare the trip from every {vocabulary.singularLower}.</p>
       )}
-      <Link className="hh-btn hh-btn-ghost hh-map-edit-places" href="/search">Edit places</Link>
+      <Link className="hh-btn hh-btn-ghost hh-map-edit-places" href={hub.isHomeProfile ? hub.placesHref : hub.href}>Edit places</Link>
     </section>
   </>;
 }

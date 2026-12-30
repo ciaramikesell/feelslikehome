@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getAccessibleSearches, getRealtorConnectionTarget, previewInvitation } from '@/lib/supabase/collaboration';
+import { homeDiscoveryVNextEnabled } from '@/lib/featureFlags';
 import { getProfile } from '@/lib/supabase/data';
 import AcceptInvitationClient from './AcceptInvitationClient';
 
@@ -46,7 +47,7 @@ export default async function InvitePage({ params }) {
     ? await approvalTargetFor(supabase, user.id).catch(() => ({ error: 'unknown', options: [] }))
     : null;
 
-  return <AcceptInvitationClient token={token} initialPreview={preview} onboardingComplete={Boolean(profile?.onboarding_complete)} approvalTarget={approvalTarget} />;
+  return <AcceptInvitationClient token={token} initialPreview={preview} onboardingComplete={Boolean(profile?.onboarding_complete)} approvalTarget={approvalTarget} vnext={homeDiscoveryVNextEnabled()} />;
 }
 
 async function approvalTargetFor(supabase, userId) {

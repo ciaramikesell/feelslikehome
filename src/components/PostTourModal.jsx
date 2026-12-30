@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Check, CircleDashed, Heart, X, XCircle } from 'lucide-react';
+import { useSearchHub } from '@/components/FeatureFlags';
 import { postTourVerdict } from '@/lib/lifecycle';
 
 export const POST_TOUR_EVALUATIONS = [
@@ -37,6 +38,7 @@ function Evaluation({ item, value, onChange }) {
 }
 
 export default function PostTourModal({ home, isCollaborative = false, saveError = '', onVerdict, onClose }) {
+  const hub = useSearchHub();
   const [verdict, setVerdict] = useState(postTourVerdict(home));
   const [ratings, setRatings] = useState(home.ratings || {});
   const [noteEntry, setNoteEntry] = useState('');
@@ -87,7 +89,7 @@ export default function PostTourModal({ home, isCollaborative = false, saveError
       <section className="hh-tour-section hh-tour-note"><p className="flh-step-label">Step 2</p><h3>Anything you want to remember?</h3><p>Get your thoughts down while they’re fresh. Type them here, or use your phone’s microphone to talk them out.</p><textarea className="hh-textarea" value={noteEntry} onChange={(event) => setNoteEntry(event.target.value)} placeholder="Walkability, home condition, natural light, any concerns?" /></section>
       {/* The in-person evaluations use tour-v2:* keys, which are not Match criteria,
           and the verdict is a lifecycle state — neither feeds computeMatch. */}
-      <p className="flh-tour-match-note">Your in-person take is saved with this home. It won’t change your Match — Match reflects your My Search priorities and what’s known about the home.</p>
+      <p className="flh-tour-match-note">Your in-person take is saved with this home. It won’t change your Match — Match reflects your {hub.name} priorities and what’s known about the home.</p>
       <footer className="hh-tour-actions"><button className="hh-btn hh-btn-ghost" onClick={onClose}>Cancel</button><button className="hh-btn" disabled={!verdict || saving} onClick={save}>{saving ? 'Saving…' : 'Save my take'}</button></footer>
     </div>
   </div>;

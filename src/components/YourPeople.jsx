@@ -73,6 +73,7 @@ function RealtorAccess() {
           <li>Change anyone’s priorities, ratings or reactions</li>
           <li>Add, edit or remove your homes</li>
           <li>Invite or remove people</li>
+          <li>See anyone’s personal places or drive times</li>
         </ul>
       </div>
     </div>
@@ -191,11 +192,13 @@ function PersonRow({ person, children, trailing }) {
 // `renderSummary` (optional) replaces the summary card with the caller's own
 // presentation of the same people (the Home Profile's Search Team); it gets
 // the existing actions only: open this sheet, or the existing co-buyer invite.
-export default function YourPeople({ search, userId, isOwner, participantCount, memberUserId, people, invitations, collaboratorSummary = null, renderSummary = null }) {
+// `inline` shows everything in place, with no summary or sheet (the Search Team
+// card of Home Profile, Home Discovery VNext).
+export default function YourPeople({ search, userId, isOwner, participantCount, memberUserId, people, invitations, coBuyerInvitations = [], collaboratorSummary = null, renderSummary = null, inline = false }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [coBuyerInviteOpen, setCoBuyerInviteOpen] = useState(false);
-  const [list, setList] = useState(invitations || []);
+  const [list, setList] = useState([...(invitations || []), ...coBuyerInvitations]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -216,7 +219,8 @@ export default function YourPeople({ search, userId, isOwner, participantCount, 
   const others = buyers.filter((person) => !person.isYou);
   const me = buyers.find((person) => person.isYou) || { role: isOwner ? 'owner' : 'co_buyer', isYou: true };
   const requests = list.filter((item) => item.direction === 'realtor_to_buyer' && item.status === 'pending');
-  const sent = list.filter((item) => item.direction !== 'realtor_to_buyer');
+  const sent = list.filter((item) => item.direction === 'buyer_to_realtor');
+  const coBuyerLinks = list.filter((item) => item.direction === 'buyer_to_co_buyer' && item.status === 'pending');
   const solo = others.length === 0;
 
   const summary = [
@@ -265,11 +269,100 @@ export default function YourPeople({ search, userId, isOwner, participantCount, 
     setNotice(invitation.reused ? 'You already have a link waiting for this email — here it is again.' : 'Private link ready. Copy it and send it to your Realtor yourself.');
   }
 
+  const onCoBuyerInvited = (invitation) => {
+    setList((items) => [{ id: invitation.id, direction: 'buyer_to_co_buyer', email: invitation.invited_email, status: 'pending', expiresAt: invitation.expires_at, token: invitation.token }, ...items]);
+  };
+
   const onRemoved = (message) => {
     setRemovedRealtors((ids) => [...ids, ...realtors.map((person) => person.userId)]);
     setNotice(message);
     refresh();
   };
+
+  const content = (
+    <>
+      <p className="flh-sheet-lead">One home search, more than one perspective. Everyone here sees this search; each buyer keeps their own priorities, ratings and reactions.</p>
+      <div ref={messageRef}>
+        {notice && <p className="flh-people-notice" role="status">{notice}</p>}
+        {error && <p className="flh-people-error" role="alert">{error}</p>}
+      </div>
+
+      {requests.length > 0 && (
+        <section className="flh-people-section" aria-labelledby="people-requests">
+          <h3 id="people-requests" className="flh-people-heading">Waiting for you</h3>
+          <ul className="flh-people-list">{requests.map((item) => <InvitationRow key={item.id} invitation={item} onRevoke={revoke} onReplace={replace} busy={busy} />)}</ul>
+        </section>
+      )}
+
+      <section className="flh-people-section" aria-labelledby="people-buyers">
+        <h3 id="people-buyers" className="flh-people-heading">Buyers</h3>
+        <ul className="flh-people-list">
+          <PersonRow person={me}><p className="flh-people-detail">{me.role === 'owner' ? 'You started this search.' : 'You’re searching together.'}</p></PersonRow>
+          {others.map((person) => (
+            <PersonRow key={person.userId} person={person}>
+              <p className="flh-people-detail">{person.role === 'owner' ? 'Started this search. Their priorities and ratings are their own.' : 'Choosing with you. Their priorities and ratings are their own.'}</p>
+              {collaboratorSummary}
+            </PersonRow>
+          ))}
+        </ul>
+        {participantCount > 1 && (
+          <div className="flh-people-buyer-actions">
+            <CoBuyerManagement userId={userId} search={search} isOwner={isOwner} participantCount={participantCount} memberUserId={memberUserId} collaboratorName={others[0]?.displayName} />
+          </div>
+        )}
+        {coBuyerLinks.length > 0 && (
+          <>
+            <h4 className="flh-people-subheading">Co-buyer links</h4>
+            <ul className="flh-people-list">{coBuyerLinks.map((item) => <InvitationRow key={item.id} invitation={item} onRevoke={revoke} onReplace={replace} busy={busy} />)}</ul>
+          </>
+        )}
+        {isOwner && solo && (
+          <button type="button" className="flh-people-add" onClick={() => setCoBuyerInviteOpen(true)}>
+            <UserRound size={17} aria-hidden="true" /> <span><strong>Invite a co-buyer</strong> Someone choosing this home with you</span>
+          </button>
+        )}
+      </section>
+
+      <section className="flh-people-section" aria-labelledby="people-realtor">
+        <h3 id="people-realtor" className="flh-people-heading">Realtor</h3>
+        {realtors.length > 0 ? (
+          <ul className="flh-people-list">
+            {realtors.map((person) => (
+              <PersonRow key={person.userId} person={person} trailing={null}>
+                <p className="flh-people-detail">Helping with your search. They follow along and suggest homes; every decision stays yours.</p>
+                <RealtorAccess />
+                <RemoveRealtor realtor={person} searchId={search.id} onRemoved={onRemoved} />
+              </PersonRow>
+            ))}
+          </ul>
+        ) : (
+          <div className="flh-people-empty">
+            <p className="flh-people-empty-title">Working with a Realtor?</p>
+            <p className="flh-people-detail">Create a private link to share this search with them. Feels Like Home doesn’t send it for you: copy the link and send it yourself, however you usually reach them. They can suggest homes, but can’t change anyone’s priorities or ratings.</p>
+            <InviteRealtor searchId={search.id} onInvited={onInvited} />
+          </div>
+        )}
+        {fresh?.token && (
+          <div className="flh-people-fresh">
+            <label className="flh-people-label" htmlFor="realtor-invite-link">Private link for {fresh.email}</label>
+            <div className="flh-people-invite-row">
+              <input id="realtor-invite-link" className="hh-input" readOnly value={inviteLink(fresh.token)} onFocus={(event) => event.target.select()} />
+              <CopyButton text={inviteLink(fresh.token)} />
+            </div>
+            <p className="flh-people-note">We haven’t emailed anyone. Copy this link and send it yourself. It works for 7 days, only for {fresh.email}.</p>
+          </div>
+        )}
+        {sent.length > 0 && (
+          <>
+            <h4 className="flh-people-subheading">Private links</h4>
+            <ul className="flh-people-list">{sent.map((item) => <InvitationRow key={item.id} invitation={item} onRevoke={revoke} onReplace={replace} busy={busy} />)}</ul>
+          </>
+        )}
+      </section>
+    </>
+  );
+  const coBuyerInvite = coBuyerInviteOpen && <InviteCoBuyer searchId={search.id} userId={userId} embedded coBuyerOnly onCreated={inline ? onCoBuyerInvited : undefined} onClose={() => setCoBuyerInviteOpen(false)} />;
+  if (inline) return <div className="flh-people-inline">{content}{coBuyerInvite}</div>;
 
   return (
     <>
@@ -295,80 +388,9 @@ export default function YourPeople({ search, userId, isOwner, participantCount, 
       </SectionCard>}
 
       <Sheet open={open} onClose={() => setOpen(false)} title="Your People" size="large" className="flh-people-sheet">
-        <p className="flh-sheet-lead">One home search, more than one perspective. Everyone here sees this search; each buyer keeps their own priorities, ratings and reactions.</p>
-        <div ref={messageRef}>
-          {notice && <p className="flh-people-notice" role="status">{notice}</p>}
-          {error && <p className="flh-people-error" role="alert">{error}</p>}
-        </div>
-
-        {requests.length > 0 && (
-          <section className="flh-people-section" aria-labelledby="people-requests">
-            <h3 id="people-requests" className="flh-people-heading">Waiting for you</h3>
-            <ul className="flh-people-list">{requests.map((item) => <InvitationRow key={item.id} invitation={item} onRevoke={revoke} onReplace={replace} busy={busy} />)}</ul>
-          </section>
-        )}
-
-        <section className="flh-people-section" aria-labelledby="people-buyers">
-          <h3 id="people-buyers" className="flh-people-heading">Buyers</h3>
-          <ul className="flh-people-list">
-            <PersonRow person={me}><p className="flh-people-detail">{me.role === 'owner' ? 'You started this search.' : 'You’re searching together.'}</p></PersonRow>
-            {others.map((person) => (
-              <PersonRow key={person.userId} person={person}>
-                <p className="flh-people-detail">{person.role === 'owner' ? 'Started this search. Their priorities and ratings are their own.' : 'Choosing with you. Their priorities and ratings are their own.'}</p>
-                {collaboratorSummary}
-              </PersonRow>
-            ))}
-          </ul>
-          {participantCount > 1 && (
-            <div className="flh-people-buyer-actions">
-              <CoBuyerManagement userId={userId} search={search} isOwner={isOwner} participantCount={participantCount} memberUserId={memberUserId} collaboratorName={others[0]?.displayName} />
-            </div>
-          )}
-          {isOwner && solo && (
-            <button type="button" className="flh-people-add" onClick={() => setCoBuyerInviteOpen(true)}>
-              <UserRound size={17} aria-hidden="true" /> <span><strong>Invite a co-buyer</strong> Someone choosing this home with you</span>
-            </button>
-          )}
-        </section>
-
-        <section className="flh-people-section" aria-labelledby="people-realtor">
-          <h3 id="people-realtor" className="flh-people-heading">Realtor</h3>
-          {realtors.length > 0 ? (
-            <ul className="flh-people-list">
-              {realtors.map((person) => (
-                <PersonRow key={person.userId} person={person} trailing={null}>
-                  <p className="flh-people-detail">Helping with your search. They follow along and suggest homes; every decision stays yours.</p>
-                  <RealtorAccess />
-                  <RemoveRealtor realtor={person} searchId={search.id} onRemoved={onRemoved} />
-                </PersonRow>
-              ))}
-            </ul>
-          ) : (
-            <div className="flh-people-empty">
-              <p className="flh-people-empty-title">Working with a Realtor?</p>
-              <p className="flh-people-detail">Create a private link to share this search with them. Feels Like Home doesn’t send it for you: copy the link and send it yourself, however you usually reach them. They can suggest homes, but can’t change anyone’s priorities or ratings.</p>
-              <InviteRealtor searchId={search.id} onInvited={onInvited} />
-            </div>
-          )}
-          {fresh?.token && (
-            <div className="flh-people-fresh">
-              <label className="flh-people-label" htmlFor="realtor-invite-link">Private link for {fresh.email}</label>
-              <div className="flh-people-invite-row">
-                <input id="realtor-invite-link" className="hh-input" readOnly value={inviteLink(fresh.token)} onFocus={(event) => event.target.select()} />
-                <CopyButton text={inviteLink(fresh.token)} />
-              </div>
-              <p className="flh-people-note">We haven’t emailed anyone. Copy this link and send it yourself. It works for 7 days, only for {fresh.email}.</p>
-            </div>
-          )}
-          {sent.length > 0 && (
-            <>
-              <h4 className="flh-people-subheading">Private links</h4>
-              <ul className="flh-people-list">{sent.map((item) => <InvitationRow key={item.id} invitation={item} onRevoke={revoke} onReplace={replace} busy={busy} />)}</ul>
-            </>
-          )}
-        </section>
+        {content}
       </Sheet>
-      {coBuyerInviteOpen && <InviteCoBuyer searchId={search.id} userId={userId} embedded coBuyerOnly onClose={() => setCoBuyerInviteOpen(false)} />}
+      {coBuyerInvite}
     </>
   );
 }

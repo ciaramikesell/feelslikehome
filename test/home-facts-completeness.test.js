@@ -245,7 +245,7 @@ test('an invalid tax year is kept on screen with a message, never saved and neve
 /* ------------------- Install banner never covers a modal's controls ------------------- */
 
 test('the Add to Home Screen banner steps aside while any modal dialog is open, and is otherwise unchanged', () => {
-  assert.match(installPromptSource, /const check = \(\) => setModalOpen\(!!document\.querySelector\('\[role="dialog"\]\[aria-modal="true"\]'\)\);/);
+  assert.match(installPromptSource, /const check = \(\) => setModalOpen\(!!document\.querySelector\('\[role="dialog"\]\[aria-modal="true"\], \.vn-side, \.vn-footer'\)\);/, 'and during VNext Discovery');
   assert.match(installPromptSource, /observer\.observe\(document\.body, \{ childList: true, subtree: true \}\);/);
   assert.match(installPromptSource, /if \(dismissed \|\| modalOpen \|\| \(!deferredPrompt && !showIOSHint\)\) return null;/);
   // Stepping aside is not dismissing: the stored dismissal is still only written by Dismiss / Install.

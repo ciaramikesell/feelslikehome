@@ -55,7 +55,7 @@ test('Compare photography scales distinctly for two, three, and four homes', () 
 
 test('Compare retains participant Match and unknown semantics without winner logic', () => {
   assert.match(compare, /computeMatch\(/);
-  assert.match(compare, /label="You" match=\{match\}/);
+  assert.match(compare, /label=\{names\?\.own \|\| 'You'\} match=\{match\}/);
   assert.match(compare, /Not enough information yet/);
   assert.doesNotMatch(compare, /Couple Match|Winner!|combined Match|AI recommendation/);
 });

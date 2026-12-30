@@ -48,6 +48,12 @@
   --flh-color-tier-important: var(--flh-color-oat);
   --flh-color-tier-nice: var(--flh-color-honey-soft);
 
+  /* The three levels wherever a buyer's own priorities are listed: Rank
+   * Priorities, Home Profile and a Realtor's summary. */
+  --flh-color-level-must: #E8EEE6;
+  --flh-color-level-important: var(--flh-color-powder);
+  --flh-color-level-nice: #F6E6D8;
+
   /* Status. Unknown is its own neutral state, never the negative colour. */
   --flh-color-positive: #1F5A44;
   --flh-color-positive-soft: #DEE7DE;

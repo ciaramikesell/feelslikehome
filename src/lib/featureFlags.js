@@ -36,16 +36,19 @@ export function homeDiscoveryV9Enabled(env = process.env) {
 }
 
 //   FLH_HOME_DISCOVERY_VNEXT=on  Home Discovery VNext
-//                        (docs/home-discovery-vnext/). NOTHING READS THIS YET:
-//                        the foundations add data and private storage only.
-//                        When its screens exist it takes precedence over
-//                        FLH_HOME_DISCOVERY_V9, for Home to Buy only, and falls
-//                        back to V9 where its migrations are missing. Never set
-//                        it in Production without the founder's approval; what
-//                        it depends on is listed in foundations.md.
+//                        (docs/home-discovery-vnext/). On: /discovery and
+//                        /profile show VNext, for Home to Buy only, and Places
+//                        Important to Me stop counting in Match. It takes
+//                        precedence over FLH_HOME_DISCOVERY_V9, and falls back
+//                        to V9 where its storage is missing. Never set it in
+//                        Production without the founder's approval; what it
+//                        depends on is listed in foundations.md.
 export function homeDiscoveryVNextEnabled(env = process.env) {
   return isFlagOn(env.FLH_HOME_DISCOVERY_VNEXT);
 }
+
+// Either Discovery: onboarding starts there, and buyers have a Home Profile.
+export const homeDiscoveryEnabled = (env = process.env) => homeDiscoveryV9Enabled(env) || homeDiscoveryVNextEnabled(env);
 
 //   FLH_TOURING_EXPERIENCE=on  The Touring Experience
 //                        (docs/touring-experience/). On, for Home to Buy owners

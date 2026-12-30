@@ -96,10 +96,13 @@ export function commuteSelected(priorities) {
  *   commuteMaxDriveMinutes the limit the legacy Commute criterion reads
  *                          (null for private places)
  *   criterion              'commute' | 'destination' | null (information only)
+ *
+ * `informational` (Home Discovery VNext): no place is scored, from either store
+ * and whatever its limit. Drive times and limits are still shown.
  */
-export function mergePersonalDestinations(legacyRaw, privateRaw, { priorities = null, userId = '', searchId = '' } = {}) {
+export function mergePersonalDestinations(legacyRaw, privateRaw, { priorities = null, userId = '', searchId = '', informational = false } = {}) {
   const scope = `${userId || ''}:${searchId || ''}`;
-  const scoresCommute = commuteSelected(priorities);
+  const scoresCommute = !informational && commuteSelected(priorities);
   const confirmed = privateDestinations(privateRaw);
   const byAddress = new Map(confirmed.map((entry) => [normalizeAddress(entry.address), entry]));
   const covered = new Set();
@@ -109,14 +112,14 @@ export function mergePersonalDestinations(legacyRaw, privateRaw, { priorities = 
     const twin = byAddress.get(normalizeAddress(row.address));
     if (twin) covered.add(twin.id);
     const commute = scoresCommute && legacyLimit != null;
-    const asDestination = !commute && twin?.maxDriveMinutes != null;
+    const asDestination = !informational && !commute && twin?.maxDriveMinutes != null;
     return {
       ...row,
       kind: 'legacy',
       scope,
       label: asDestination ? twin.label : row.label,
       maxDriveMinutes: asDestination ? twin.maxDriveMinutes : legacyLimit,
-      commuteMaxDriveMinutes: legacyLimit,
+      commuteMaxDriveMinutes: informational ? null : legacyLimit,
       criterion: commute ? 'commute' : asDestination ? 'destination' : null,
     };
   });
@@ -126,7 +129,7 @@ export function mergePersonalDestinations(legacyRaw, privateRaw, { priorities = 
     kind: 'private',
     scope,
     commuteMaxDriveMinutes: null,
-    criterion: entry.maxDriveMinutes != null ? 'destination' : null,
+    criterion: !informational && entry.maxDriveMinutes != null ? 'destination' : null,
   }));
   return [...legacy, ...own];
 }

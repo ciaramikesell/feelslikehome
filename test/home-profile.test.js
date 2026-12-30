@@ -19,7 +19,7 @@ import { DISCOVERY_COMPLETION } from '../src/lib/homeDiscoveryFlow.js';
 import { computeMatch } from '../src/lib/matching.js';
 import { defaultPriorities } from '../src/lib/constants.js';
 import { addCriterion } from '../src/lib/searchProfile.js';
-import { homeDiscoveryV9Enabled } from '../src/lib/featureFlags.js';
+import { homeDiscoveryEnabled } from '../src/lib/featureFlags.js';
 
 register('./support/aliasHooks.mjs', import.meta.url);
 const drafts = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
@@ -433,15 +433,16 @@ test('team: built from the existing participant data only; nothing invented', ()
 /* --------------------------- the route and its gating --------------------------- */
 
 test('flag: off by default; the route is a 404 while it is off, and entry points render only with it', () => {
-  assert.equal(homeDiscoveryV9Enabled({}), false);
+  assert.equal(homeDiscoveryEnabled({}), false);
   const page = read('src/app/profile/page.js');
-  assert.match(page, /if \(!homeDiscoveryV9Enabled\(\)\) notFound\(\);/);
+  assert.match(page, /if \(!homeDiscoveryEnabled\(\)\) notFound\(\);/);
+  assert.match(page, /if \(!homeDiscoveryV9Enabled\(\)\) redirect\('\/search'\);/, 'V9’s own profile still needs V9’s own flag');
   assert.ok(page.indexOf('notFound()') < page.indexOf('createClient()'), 'nothing runs before the flag check');
   assert.match(read('src/app/dev/profile/page.js'), /if \(process\.env\.NODE_ENV === 'production'\) notFound\(\);/);
   const shell = read('src/components/AppShell.jsx');
   assert.match(shell, /const showHomeProfile = homeProfileEnabled && workspace === 'buyer' && searchIntent === 'purchase';/);
-  assert.match(shell, /homeProfileEnabled = false \}\) \{/, 'off unless the layout passes it');
-  assert.match(read('src/app/(app)/layout.js'), /const homeProfileEnabled = homeDiscoveryV9Enabled\(\);/);
+  assert.match(shell, /homeProfileEnabled = false, exploringFirst = false, look = null \}\) \{/, 'off unless the layout passes it');
+  assert.match(read('src/app/(app)/layout.js'), /const homeProfileEnabled = homeDiscoveryEnabled\(\);/);
   const mySearch = read('src/components/MySearchPanel.jsx');
   assert.match(mySearch, /homeProfileEnabled = false \}\) \{/);
   assert.match(mySearch, /const showHomeProfile = homeProfileEnabled && normalizeSearchIntent\(priorities\.searchType\) === 'purchase';/);

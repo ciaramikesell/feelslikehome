@@ -5,6 +5,7 @@
 // (docs/database-tests.md); browser QA lives in scripts/qa/my-homes-visual-qa.mjs.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { withoutLook } from './withoutLook.js';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { register } from 'node:module';
 import { randomUUID } from 'node:crypto';
@@ -22,7 +23,7 @@ const shell = read('src/components/AppShell.jsx');
 const board = read('src/components/HomesBoard.jsx');
 const card = board.match(/function HomeCard\([\s\S]*?\n\}\n\nfunction CardGrid/)?.[0] || '';
 const ui = read('src/components/ui.jsx');
-const css = read('src/app/globals.css');
+const css = withoutLook(read('src/app/globals.css'));
 const refreshCss = css.slice(css.indexOf('My Homes Visual Refresh (Phase 1)'), css.indexOf('/* ── Onboarding V2 shell (Phase 1)'));
 const homesPage = read('src/app/(app)/homes/(board)/layout.js');
 const archivePage = read('src/app/(app)/archive/page.js');
@@ -51,7 +52,7 @@ test('header preserves search switching, collaboration state, and the Realtor wo
   assert.match(shell, /\(isRealtorWorkspace \|\| hasRealtorRelationships\) && <Link href="\/people"/);
   assert.match(shell, /isRealtorWorkspace && <Link href="\/homes"/);
   // My Search and the primary tabs exist only with a buyer search.
-  assert.match(shell, /\{hasBuyerSearch && <Link\s+href="\/search"/);
+  assert.match(shell, /\{hasBuyerSearch && !hub\.isHomeProfile && <Link\s+href="\/search"/);
   assert.match(shell, /\{hasBuyerSearch && <nav className="hh-tabs" aria-label="Primary navigation">/);
   // Search switching still remounts every page's client state per search.
   assert.match(shell, /<Fragment key=\{activeSearchId \|\| workspace\}>\{children\}<\/Fragment>/);

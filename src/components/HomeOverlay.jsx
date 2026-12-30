@@ -10,7 +10,7 @@ import { parsePhotoUrl } from '@/lib/photoFraming';
 import MatchCriteria, { FACT_LINKS, criterionName } from '@/components/MatchCriteria';
 import { recordListingAnswers, recordPresenceAnswers, savedListingAnswers } from '@/lib/listingTextAnswers';
 import TourFeedback from '@/components/TourFeedback';
-import { useFeatureFlag } from '@/components/FeatureFlags';
+import { useFeatureFlag, useSearchHub } from '@/components/FeatureFlags';
 import RealtorContributions from '@/components/RealtorContributions';
 import PostTourModal from '@/components/PostTourModal';
 import ArchiveConfirmModal from '@/components/ArchiveConfirmModal';
@@ -82,8 +82,14 @@ function SaveState({ status, onRetry, conflict = false }) {
 // applyPostTourVerdict) is never offered, and Favorite can only be removed
 // here. Without it, Tour Feedback is exactly as before.
 export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective = null, realtorContributions = { notes: [], tours: [] }, section = 'facts', returnTo = '/homes', reflection = null }) {
+  const hub = useSearchHub();
   const router = useRouter();
   const guidedPriorities = useFeatureFlag('guidedPriorities');
+  const exploringFirst = useFeatureFlag('exploringFirst');
+  // Where someone with no Match yet starts one.
+  const start = exploringFirst ? { href: '/discovery', label: 'Start my Discovery' }
+    : hub.isHomeProfile || !guidedPriorities ? { href: hub.href, label: 'Set your priorities' }
+      : { href: '/search/explore', label: 'Explore My Priorities' };
   const workspace = useHomesWorkspace();
   const { priorities, commuteDestinations, sharedFactAwareness, isCollaborative, userId, searchId, updateHome, adoptServerHome, setBusy, openedFromBoard } = workspace;
   // A read restored from the client Router Cache (Back/Forward) can predate a
@@ -461,7 +467,7 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
     {summary?.mustClause && !unansweredMust && mustStatus.missed > 0 && <p className="flh-hd-match-must">{summary.mustClause}.</p>}
     {match
       ? <button type="button" className="flh-hd-match-open" onClick={goToMatch}><span>Explore your Match</span><ChevronRight size={18} aria-hidden="true" /></button>
-      : <a className="flh-hd-match-open" href={guidedPriorities ? '/search/explore' : '/search'}><span>{guidedPriorities ? 'Explore My Priorities' : 'Set your priorities'}</span><ChevronRight size={18} aria-hidden="true" /></a>}
+      : <a className="flh-hd-match-open" href={start.href}><span>{start.label}</span><ChevronRight size={18} aria-hidden="true" /></a>}
   </section>;
   const shownView = !compact && view === 'match' ? 'research' : view;
   const viewTitle = shownView === 'tour' ? 'Tour Feedback' : shownView === 'match' ? 'Match Breakdown' : compact ? 'Home Details' : 'Home details';
@@ -483,8 +489,8 @@ export default function HomeOverlay({ serverHome: serverRead, coBuyerPerspective
             {match ? <MatchCriteria home={home} priorities={priorities} match={match} onAnswer={answerCriterion} onOpenFact={openFact} tourHref={tourHref} listingAnswers={listingAnswers} openByTier={openCountByTier(progress)} revealRequest={revealRequest} />
               : guidedPriorities
                 // Milestone 2 (FLH_ONBOARDING_V3): point to the walkthrough. Flag off: unchanged.
-                ? <p className="flh-overlay-match-context">No Match yet—it starts once you tell FLH what matters. <a href="/search/explore">Explore My Priorities</a>.</p>
-                : <p className="flh-overlay-match-context">No priorities are set for this search yet. <a href="/search">Set them in My Search</a>.</p>}
+                ? <p className="flh-overlay-match-context">No Match yet—it starts once you tell FLH what matters. <a href={start.href}>{start.label}</a>.</p>
+                : <p className="flh-overlay-match-context">No priorities are set for this search yet. <a href={hub.href}>Set them in {hub.name}</a>.</p>}
           </section>;
 
   return <div className="flh-overlay-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !nestedOpen) close(); }}>

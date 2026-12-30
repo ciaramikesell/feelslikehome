@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
+import { useSearchHub } from '@/components/FeatureFlags';
 import { Check } from 'lucide-react';
 import Sheet from '@/components/Sheet';
 import { EMPTY_FILTERS } from '@/lib/homesCollection';
@@ -66,7 +67,8 @@ function ToggleChip({ on, onClick, children }) {
 // "Filter & sort" — Sort and the quick filters, which live in the hidden web
 // toolbar, move to the top of the sheet and apply together with the filters.
 // Sorting only reorders the list; it never touches Match or saved preferences.
-export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, rental, showLot, preview, onApply: applyFilters, onClose, compact = null }) {
+export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, rental, showLot, preview, onApply: applyFilters, onClose, compact = null, showCriteria = true }) {
+  const hub = useSearchHub();
   const [draft, setDraft] = useState(() => normalizeHomeFilters(initial));
   const [sortDraft, setSortDraft] = useState(compact?.sortBy || 'newest');
   const [quickDraft, setQuickDraft] = useState(compact?.quickFilters || EMPTY_FILTERS);
@@ -126,7 +128,7 @@ export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, 
         </>
       ) : (
         <p className="hh-refine-lead">
-          Narrow down the {vocabulary.pluralLower} you’ve saved. Filters are just for exploring — they don’t change My Search, your priorities, or any Match score. They apply to this list only; Want to Tour and Archived always show everything.
+          Narrow down the {vocabulary.pluralLower} you’ve saved. Filters are just for exploring — they don’t change {hub.name}, your priorities, or any Match score. They apply to this list only; Want to Tour and Archived always show everything.
         </p>
       )}
 
@@ -159,11 +161,11 @@ export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, 
         </fieldset>
       </section>
 
-      <section className="hh-refine-section" aria-labelledby="hh-refine-criteria">
+      {showCriteria && <section className="hh-refine-section" aria-labelledby="hh-refine-criteria">
         <h3 id="hh-refine-criteria">What matters to you</h3>
         {criteria.length ? (
           <>
-            <p className="hh-refine-note">{compact ? 'Unanswered features count as possible matches.' : `From My Search, using your own Yes / No answers for each ${vocabulary.singularLower}. If you haven’t answered yet, it shows as a possible match — never as a No.`}</p>
+            <p className="hh-refine-note">{compact ? 'Unanswered features count as possible matches.' : `From ${hub.name}, using your own Yes / No answers for each ${vocabulary.singularLower}. If you haven’t answered yet, it shows as a possible match — never as a No.`}</p>
             <div className="hh-refine-chips">
               {criteria.map((criterion) => (
                 <ToggleChip key={criterion.key} on={draft.criteria.includes(criterion.key)} onClick={() => toggle('criteria', criterion.key)}>{criterion.label}</ToggleChip>
@@ -171,9 +173,9 @@ export default function HomeFiltersSheet({ open, initial, criteria, vocabulary, 
             </div>
           </>
         ) : (
-          <p className="hh-refine-note">Add features in <a href="/search">My Search</a> to filter by what matters to you.</p>
+          <p className="hh-refine-note">Add features in <a href={hub.href}>{hub.name}</a> to filter by what matters to you.</p>
         )}
-      </section>
+      </section>}
 
       <fieldset className="hh-refine-section hh-refine-show">
         <legend>Show</legend>

@@ -1016,9 +1016,9 @@ export function matchFactualSummary(match) {
 
 export function matchColor(pct) {
   if (pct === null || pct === undefined) return 'var(--ink-soft)';
-  if (pct >= 80) return 'var(--moss)';
+  if (pct >= 80) return 'var(--look-match-high, var(--moss))';
   if (pct >= 60) return 'var(--gold)';
-  return 'var(--brick)';
+  return 'var(--look-match-low, var(--brick))';
 }
 
 export function matchTint(pct) {

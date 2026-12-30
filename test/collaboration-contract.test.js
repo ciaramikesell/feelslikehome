@@ -55,8 +55,8 @@ test('approved perspectives stay separate and participant writes stay owner-scop
     source('src/lib/supabase/collaboration.js'),
     source('supabase/schema.sql'),
   ]);
-  assert.match(compare, /Perspective label="You"/);
-  assert.match(compare, /Perspective label="Collaborator"/);
+  assert.match(compare, /Perspective label=\{names\?\.own \|\| 'You'\}/);
+  assert.match(compare, /Perspective label=\{names\?\.other \|\| 'Collaborator'\}/);
   assert.match(compare, /Different Takes/);
   assert.doesNotMatch(compare, /Couple Match|Combined Match|Household Match|average Match/i);
   assert.match(collaboration, /user_id: userId/);

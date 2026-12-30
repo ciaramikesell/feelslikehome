@@ -1,11 +1,11 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery } from '@/lib/supabase/auth';
 import ExplorePriorities from '@/components/explore/ExplorePriorities';
 import { normalizePriorities } from '@/lib/constants';
 import { exploreEntryStep } from '@/lib/explorePriorities';
 import { onboardingV3Enabled } from '@/lib/featureFlags';
-import { resolveActiveSearch, resolvePriorities } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, sharedSearchSetupState } from '@/lib/supabase/collaboration';
 
 export const metadata = { title: 'Explore My Priorities' };
 
@@ -21,7 +21,9 @@ export default async function ExplorePrioritiesPage({ searchParams }) {
   return withAuthRecovery(async () => {
     const supabase = await createClient();
     const user = await requireUser(supabase);
-    const { search } = await resolveActiveSearch(supabase, user.id);
+    const { search, isOwner } = await resolveActiveSearch(supabase, user.id);
+    // After Explore First, preferences start with Home Discovery.
+    if (await sharedSearchSetupState(supabase, user.id, search, isOwner) === 'exploring') redirect('/discovery');
     const priorities = normalizePriorities(await resolvePriorities(supabase, search, user.id));
     return (
       <ExplorePriorities

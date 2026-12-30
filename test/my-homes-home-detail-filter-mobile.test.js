@@ -246,7 +246,8 @@ test('the phone bottom bar is unchanged; one toolbar, chips, and full cards serv
   assert.deepEqual(PRIMARY_TABS.map(({ label }) => label), ['Homes', 'Want to Tour', 'Compare', 'Map', 'Archived']);
   const board = read('src/components/HomesBoard.jsx');
   assert.match(board, /className="hh-homes-toolbar"/);
-  assert.match(board, /\{SORT_MENU\.map\(\(option\) => <option key=\{option\.key\} value=\{option\.key\}>\{option\.label\}<\/option>\)\}/);
+  assert.match(board, /const sortOptions = exploringFirst \? SORT_MENU\.filter\([^\n]+ : SORT_MENU;/);
+  assert.match(board, /\{sortOptions\.map\(\(option\) => <option key=\{option\.key\} value=\{option\.key\}>\{option\.label\}<\/option>\)\}/);
   assert.match(board, /\{ key: 'noMustMissing', label: 'No Must-Haves Missing' \}/);
   assert.match(board, /className=\{`hh-match-panel/);
   assert.match(board, /className="hh-home-card-actions"/);

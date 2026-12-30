@@ -1,0 +1,21 @@
+/* Small pieces of a shared search, on Design Foundation tokens. */
+
+/* Shared or private, on every invitation (CollaborationPrivacy). */
+.hh-privacy-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 12px 0 0; }
+.hh-privacy-split > div { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-raised); font-size: 12.5px; line-height: 1.5; text-align: left; }
+.hh-privacy-split dt { font-weight: 700; color: var(--ink); }
+.hh-privacy-split dd { margin: 2px 0 0; color: var(--ink-soft); }
+.hh-collaboration-consent + .hh-collaboration-consent { margin-top: -4px; }
+
+/* After Explore First: one banner above the shared homes. */
+.hh-explore-first { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin: 0 0 24px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--look-powder, var(--sage)); }
+.hh-explore-first > div { flex: 1 1 280px; }
+.hh-explore-first h2 { margin: 0 0 4px; color: var(--ink); font: 600 24px/1.2 var(--font-serif); }
+.hh-explore-first p { margin: 0; max-width: 60ch; color: var(--ink); font-size: 14px; line-height: 1.5; }
+.hh-explore-first .hh-btn { flex: none; min-height: 46px; padding-inline: 20px; font-size: 14px; }
+
+/* A buyer's priorities as their Realtor sees them, in the colours of Rank
+   Priorities and Home Profile. */
+.hh-realtor-tier.is-must { background: var(--flh-color-level-must); }
+.hh-realtor-tier.is-important { background: var(--flh-color-level-important); }
+.hh-realtor-tier.is-nice { background: var(--flh-color-level-nice); }

@@ -69,11 +69,12 @@ const LABELS = new Map([
   [BASEMENT_KEYS.full, 'Full basement'], [BASEMENT_KEYS.finished, 'Finished basement'], [BASEMENT_KEYS.walkout, 'Walkout basement'],
 ]);
 const GARAGE_LABELS = Object.freeze({ any: 'Garage', attached: 'Attached garage', detached: 'Detached garage' });
-const labelOf = (key, garageType = 'any') => {
-  if (key === GARAGE) return GARAGE_LABELS[garageType];
+export const priorityLabel = (key, garageType = 'any') => {
+  if (key === GARAGE) return GARAGE_LABELS[garageType] || GARAGE_LABELS.any;
   const { categoryKey, label } = splitKey(key);
   return LABELS.get(key) || criterionDisplayLabel(categoryKey, label);
 };
+const labelOf = priorityLabel;
 const categoryOf = (key, chosen = null) => {
   if (CATEGORY_IDS.includes(chosen)) return chosen;
   return CATALOG_BY_KEY.get(key)?.category || { exterior: 'indoor-outdoor', location: 'neighborhood', homeFeel: 'comfort-character' }[splitKey(key).categoryKey] || 'functionality';

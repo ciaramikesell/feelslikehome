@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CircleHelp, LogOut, MessageSquare, Share, SlidersHorizontal, UserRound } from 'lucide-react';
+import { useSearchHub } from '@/components/FeatureFlags';
 import { createClient } from '@/lib/supabase/client';
 import { updateProfileName } from '@/lib/supabase/data';
 import ShareTutorial from '@/components/ShareTutorial';
@@ -14,6 +15,7 @@ import { feedbackAvailable, openFeedbackDrawer } from '@/lib/feedbackEntry';
 // there is no paid-access entitlement in the app or database today, so none is
 // claimed here.
 export default function AccountSettings({ userId, email, firstName, lastName, searchSummary }) {
+  const hub = useSearchHub();
   const router = useRouter();
   const [first, setFirst] = useState(firstName);
   const [last, setLast] = useState(lastName);
@@ -75,7 +77,7 @@ export default function AccountSettings({ userId, email, firstName, lastName, se
         <h2 id="account-search" className="flh-section-kicker"><SlidersHorizontal size={14} aria-hidden="true" /> Your search</h2>
         {searchSummary ? <>
           <p className="flh-account-copy">{searchSummary.participantCount > 1 ? `A shared search with ${searchSummary.participantCount} people.` : 'A search just for you.'}{!searchSummary.isOwner && ' You were invited to it.'}</p>
-          <Link className="hh-btn hh-btn-ghost" href="/search">Open My Search</Link>
+          <Link className="hh-btn hh-btn-ghost" href={hub.href}>Open {hub.name}</Link>
         </> : <>
           <p className="flh-account-copy">You don’t have an active home search yet.</p>
           <Link className="hh-btn hh-btn-ghost" href="/onboarding">Start a search</Link>

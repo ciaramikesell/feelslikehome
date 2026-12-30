@@ -274,7 +274,7 @@ test('flag off: no touring query runs and every page keeps its current behavior'
   assert.match(homeProfile, /touringVisits == null/, 'the placeholder stays when touring is off');
   // HomesBoard: with no touring prop, the board is as before.
   const board = read('src/components/HomesBoard.jsx');
-  assert.match(board, /touring = null \}\) \{/);
+  assert.match(board, /touring = null, placesInMatch = true \}\) \{/);
   assert.match(board, /const touringBoard = Boolean\(touring\)/);
 });
 

@@ -66,8 +66,8 @@ test('homeFactRows takes full priorities and hides only the genuinely Home-only 
 test('Must-Haves, What matters to you, and {Singular} facts all go through the shared CompareRowsSection', () => {
   const usages = compareBoard.match(/<CompareRowsSection[\s\S]*?\/>/g) || [];
   assert.equal(usages.length, 3, 'expected exactly three CompareRowsSection usages (Must-Haves, What matters, Facts)');
-  assert.match(compareBoard, /title="Must-Haves"/);
-  assert.match(compareBoard, /title="What Matters to You"/);
+  assert.match(compareBoard, /title=\{perspectiveNames \? .* : 'Must-Haves'\}/);
+  assert.match(compareBoard, /title=\{perspectiveNames \? .* : 'What Matters to You'\}/);
 });
 
 test('CompareRowsSection renders both a desktop grid and a mobile vertical grouping, like CommuteSection', () => {
@@ -89,7 +89,7 @@ test('the compare-rows CSS toggles desktop/mobile at the same 640px boundary as 
 /* ------------------------------ Compare: contender picker ------------------------------ */
 
 test('the contender picker shows a thumbnail/fallback, identity, and a quick Match badge per home', () => {
-  assert.match(compareBoard, /function PickerChip\(\{ home, priorities, match, matchTrustworthy, isSelected, disabled, onToggle \}\)/);
+  assert.match(compareBoard, /function PickerChip\(\{ home, priorities, match, matchTrustworthy, matchOwner = null, isSelected, disabled, onToggle \}\)/);
   assert.match(compareBoard, /hh-compare-picker-thumb/);
   assert.match(compareBoard, /hh-compare-picker-name/);
   assert.match(compareBoard, /hh-compare-picker-match/);
@@ -115,7 +115,7 @@ test('PickerChip never labels a number "% Match" unless matchTrustworthy says so
   // Exactly one branch is allowed to render match.pct, and it must require
   // matchTrustworthy in the same condition — not check it separately from a
   // sibling branch that could independently fall through to the number.
-  assert.match(chip, /matchTrustworthy && match\?\.pct != null \? \(\s*<span className="hh-compare-picker-match" style=\{\{ color: matchColor\(match\.pct\) \}\}>\{match\.pct\}% Match<\/span>/);
+  assert.match(chip, /matchTrustworthy && match\?\.pct != null \? \(\s*<span className="hh-compare-picker-match" style=\{\{ color: matchColor\(match\.pct\) \}\}>\{matchOwner \? `\$\{matchOwner\}: ` : ''\}\{match\.pct\}% Match<\/span>/);
   // The untrustworthy branch is a fixed string, not derived from match at all.
   assert.match(chip, /: \(\s*<span className="hh-compare-picker-match is-unset">Select to see Match<\/span>\s*\)/);
   const pctOccurrences = chip.match(/match\.pct/g) || [];

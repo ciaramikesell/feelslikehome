@@ -49,7 +49,7 @@ Lifestyle answers, the chosen path and the saved Home Personality are new column
 
 All 56 choices have a photo, mapped by exact file name. Formats are recorded from the file itself: `single-floor-living.jpg` is really AVIF, and many older `.webp` files are JPEG or PNG. No upload was renamed, changed or removed.
 
-**On hold:** `lifestyle-quiet-secluded.jpg` has a visible Northwest Multiple Listing Service watermark. Replace it, or confirm the right to use it, before any screen shows it.
+`lifestyle-quiet-secluded.jpg` was replaced by the founder on 26 December 2026 and is in use.
 
 **To look at**
 
@@ -57,11 +57,11 @@ All 56 choices have a photo, mapped by exact file name. Formats are recorded fro
 - `guest-bedroom-private-bathroom.avif` does not clearly show a bathroom.
 - `accessibility-features.jpg` shows only a wide entry.
 - `lifestyle-preparing-for-empty-nest.jpg` has black bars.
-- 18 originals are under 800 px wide; the smallest is `lifestyle-connected-community.png` at 420.
+- 17 originals are under 800 px wide; the smallest is `lifestyle-connected-community.png` at 420.
 
 **Settled from the images:** `front-porch.webp` shows a covered porch. The multigenerational `.jpg` is the family photo used in the approved design; the `.avif` stays unused.
 
-**Cottage artwork:** the founder is exporting it from Figma. This package needs none and has no placeholder.
+**Cottage artwork:** drawn for the app; see [screens.md](screens.md).
 
 ## Design refinements, by package
 
@@ -81,11 +81,11 @@ All 56 choices have a photo, mapped by exact file name. Formats are recorded fro
 1. Places privacy migration verified. **Done, 25 December 2026.**
 2. None and private storage migrations applied and verified.
 3. A Discovery that refuses newer drafts instead of overwriting them, live before any VNext draft exists. **Done, 25 December 2026** ([record](draft-version-guard.md)).
-4. The Discovery engine, then every screen package.
-5. Commute removed from Home to Buy Match, reviewed separately.
-6. An isolated Preview database, with VNext accepted there first.
-7. PR #232's branding, card-sized photo copies, the cottage artwork and the held photo.
-8. Approved personality archetypes and rules.
+4. The Discovery engine (#239) and the screens (#241), merged. Built, tested and accepted by the founder on the Preview.
+5. Places removed from Home to Buy Match. **Done in the app with #241, behind the flag.** An older Commute priority the buyer has already rated on a home still counts, in both scorers, and the board doesn't show it. Removing it changes the scoring method, so it stays a separate, reviewed step (migration 5 below).
+6. An isolated Preview database, with VNext accepted there first. **Done, December 2026.**
+7. Card-sized photo copies, cottage artwork and the held photo. **Done with #241.** #232's public-page branding is separate and does not hold up VNext.
+8. Personality archetypes and rules. **Approved and built in #239.**
 9. A redeploy: the flag is read by the server.
 
 VNext takes precedence over `FLH_HOME_DISCOVERY_V9`, which is on in Production. It applies to Home to Buy only; rentals and investment searches ignore it. Where its migrations are missing, `loadHomeVision` reports `available: false` and V9 is shown.

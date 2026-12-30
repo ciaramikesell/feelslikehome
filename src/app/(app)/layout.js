@@ -2,11 +2,13 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { requireUser, withAuthRecovery, withRedirectParam, currentPathForRedirect } from '@/lib/supabase/auth';
 import { getProfile } from '@/lib/supabase/data';
-import { resolveActiveSearch, getAccessibleSearches, needsSharedSearchSetup, resolvePriorities, getSearchParticipantIds, hasRealtorRelationship } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, getAccessibleSearches, resolvePriorities, sharedSearchSetupState, getSearchParticipantIds, hasRealtorRelationship } from '@/lib/supabase/collaboration';
 import { entersAsRealtor } from '@/lib/realtorEntry';
 import { normalizeSearchIntent } from '@/lib/searchIntent';
+import { vnextLook } from '@/lib/vnextExperience';
 import AppShell from '@/components/AppShell';
-import { homeDiscoveryV9Enabled, onboardingV3Enabled, tourReflectionsEnabled } from '@/lib/featureFlags';
+import { homeDiscoveryEnabled, onboardingV3Enabled, tourReflectionsEnabled } from '@/lib/featureFlags';
+import { homeProfileIsHub } from '@/lib/supabase/vnextBuyer';
 import { resolveTouringAccess } from '@/lib/supabase/touringAccess';
 
 export default async function AppGroupLayout({ children }) {
@@ -38,15 +40,15 @@ export default async function AppGroupLayout({ children }) {
     const appVersion = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || null;
     // Client-visible release flags (src/components/FeatureFlags.jsx). Off unless the environment turns them on.
     const features = { guidedPriorities: onboardingV3Enabled() };
-    // FLH_HOME_DISCOVERY_V9 (off in Production): the Home Profile entry for buyers.
-    const homeProfileEnabled = homeDiscoveryV9Enabled();
+    // Home Discovery (V9 or VNext): the Home Profile entry for buyers.
+    const homeProfileEnabled = homeDiscoveryEnabled();
     const firstName = storedProfile?.first_name || null;
 
     if (isAccountRoute) {
       const { search } = storedProfile?.onboarding_complete ? await resolveActiveSearch(supabase, user.id) : { search: null };
       if (!search) {
         return (
-          <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="account">
+          <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="account" look={vnextLook(true)}>
             {children}
           </AppShell>
         );
@@ -59,7 +61,7 @@ export default async function AppGroupLayout({ children }) {
     // buyer search.
     if (isRealtorWorkspace) {
       return (
-        <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="realtor">
+        <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={[]} activeSearchId={null} priorities={null} searchIntent={null} isCollaborative={false} appVersion={appVersion} features={features} workspace="realtor" look={vnextLook(true)}>
           {children}
         </AppShell>
       );
@@ -69,12 +71,15 @@ export default async function AppGroupLayout({ children }) {
     // A co-buyer who joined this shared search after finishing onboarding on
     // their own account still needs their OWN preferences here before its
     // homes, Match, and My Search mean anything; their other search is untouched.
-    if (!isAccountRoute && await needsSharedSearchSetup(supabase, user.id, search, isOwner)) redirect(withRedirectParam('/onboarding', requestedPath));
+    // One who chose Explore First may look around, with a way into Discovery.
+    const sharedSetup = await sharedSearchSetupState(supabase, user.id, search, isOwner);
+    if (!isAccountRoute && sharedSetup === 'needed') redirect(withRedirectParam('/onboarding', requestedPath));
     const [accessibleSearches, priorities, participantIds] = await Promise.all([
       getAccessibleSearches(supabase, user.id),
       resolvePriorities(supabase, search, user.id),
       getSearchParticipantIds(supabase, search),
     ]);
+    const homeProfileHub = await homeProfileIsHub(supabase, { searchId: search.id, userId: user.id, searchType: priorities?.searchType, setup: sharedSetup });
     // D2 tutorial copy: only when both touring flags are on AND this buyer
     // search is touring-eligible (no extra query otherwise).
     const tourReflections = tourReflectionsEnabled()
@@ -82,7 +87,7 @@ export default async function AppGroupLayout({ children }) {
       : false;
 
     return (
-      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={features} homeProfileEnabled={homeProfileEnabled} tourReflections={tourReflections}>
+      <AppShell userEmail={user.email} userId={user.id} firstName={firstName} accessibleSearches={accessibleSearches} activeSearchId={search.id} priorities={priorities} searchIntent={normalizeSearchIntent(priorities?.searchType)} isCollaborative={participantIds.length > 1} appVersion={appVersion} features={{ ...features, homeProfileHub, exploringFirst: sharedSetup === 'exploring' }} homeProfileEnabled={homeProfileEnabled} exploringFirst={sharedSetup === 'exploring'} tourReflections={tourReflections} look={vnextLook(homeProfileHub)}>
         {children}
       </AppShell>
     );

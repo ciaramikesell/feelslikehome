@@ -1,5 +1,6 @@
 // Home Discovery VNext: saving and confirming (docs/home-discovery-vnext/engine.md).
-// NO screen calls this yet, and nothing here runs while VNext is off.
+// The signed-in screens reach it through components/discovery-vnext/VNextApp.jsx;
+// nothing here runs while FLH_HOME_DISCOVERY_VNEXT is off.
 //
 // Every read and write is the signed-in person's own row. Drafts use the live
 // save_home_discovery_draft (compare-and-swap on the revision); confirmation is
@@ -32,6 +33,11 @@ async function loadPrivate(supabase, searchId, userId) {
     places: data?.important_destinations || [], lifestyle: data?.lifestyle_answers ?? null, path: data?.discovery_path ?? null,
     personality: data?.home_personality ? { ...data.home_personality, calculatedAt: data.personality_calculated_at } : null, revision: data?.vision_revision ?? 0,
   };
+}
+// What the Home Profile shows, for its owner only.
+export async function loadVNextProfile(supabase, searchId, userId) {
+  const { confirmed, saved } = requireAvailable(await loadState(supabase, searchId, userId));
+  return { confirmed, saved };
 }
 async function loadDraftRow(supabase, searchId, userId) {
   const { data, error } = await supabase.from('home_discovery_drafts').select(DRAFT_COLUMNS).eq('search_id', searchId).eq('user_id', userId).maybeSingle();
@@ -213,7 +219,7 @@ export async function previewHomePersonality(supabase, searchId, userId) {
 }
 export const keepHomePersonality = (supabase, searchId, personality, revision) => saveHomeVision(supabase, searchId, { personality }, revision);
 
-// What the VNext screens will need, in the shape useDiscoveryDraft and
+// What the VNext screens need, in the shape useDiscoveryDraft and
 // runDiscoveryConfirmation already use, so both work unchanged.
 export function createVNextServices(supabase, { searchId, userId, organizerHomeToBuy = null }) {
   let startFrom = null;

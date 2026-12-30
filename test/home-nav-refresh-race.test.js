@@ -75,7 +75,7 @@ test('every server read of homes that becomes client state passes through the co
   assert.match(code('src/app/(app)/compare/page.js'), /homes=\{homes\}\s*userId=\{user\.id\}/);
   assert.match(code('src/app/(app)/map/page.js'), /const mapped = await Promise\.all\(homes\.map\(/);
   // The Realtor's read-only Compare is unchanged (no userId, no reconciliation).
-  assert.match(code('src/app/(app)/people/[searchId]/compare/page.js'), /<CompareBoard homes=\{homes\} priorities=\{priorities\} coBuyerPerspectives=\{perspectives\} readOnly /);
+  assert.match(code('src/app/(app)/people/[searchId]/compare/page.js'), /<CompareBoard homes=\{homes\} priorities=\{buyerPriorities\(context, owner\)\} coBuyerPerspectives=\{perspectives\} (?!.*userId)[^\n]* readOnly /);
   // The overlay's own Close and a brand-new home keep the awaited revalidation.
   assert.match(overlay, /await refreshMyHomes\(\)\.catch\(\(\) => \{\}\);/);
   assert.match(board, /await refreshMyHomes\(\)\.catch\(\(\) => \{\}\);/);

@@ -41,7 +41,7 @@ import { captureFromExtraction, evidenceRefusalMessage, isAddressEstablished } f
 import { enrichmentPlan } from '@/lib/rentcastEnrichment';
 import { lookupResponse } from '@/lib/rentcastParts';
 import { isNativeApp } from '@/lib/platform';
-import { useFeatureFlag } from '@/components/FeatureFlags';
+import { useFeatureFlag, useSearchHub } from '@/components/FeatureFlags';
 import { applyBasementDescription, BASEMENT_FIELDS, BASEMENT_SUGGESTIONS, basementFieldValue, basementMatchReading, importedDetailCount } from '@/lib/homeFacts';
 import { importAttributionActions, importedCoordinatePatch, listingImportSnapshot, withEndpointChecks } from '@/lib/importSnapshot';
 import { BUSY_COOLDOWN_MS, appliedImportFields, boundElsewhere, carriedLabel, carriedStillHeld, carriedValueText, carryOverDraft, clearListingMaterial, draftBuyerContent, draftContentPhrase, draftProperty, findHomeByAddress, findSwitchPlan, freshDraft, heldListingMaterial, linkIsStale, rememberFailure, rememberParts, removeCarriedValues, sameProperty as isSameProperty, sessionEntries, sessionGate, sessionParts, staleListingCheck } from '@/lib/lookupSession';
@@ -354,6 +354,7 @@ function DuplicateHomeView({ home, priorities, userId, isCollaborative, vocabula
 }
 
 function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwareness, isCollaborative, vocabulary, photoFile, photoPreviewUrl, photoInputRef, handlePhotoFileChange, handleRemovePhoto, photoError, showPhotoUrlInput, setShowPhotoUrlInput, setCheckItem, saving, submit, saveErrorMsg, onClose, dialogRef, titleRef, importResult = null, presentation = 'modal', matchPerspectives = [], answerReview = null, factReview = null, notice = null, initial = null, userId = null, conflictReview = null }) {
+  const hub = useSearchHub();
   const [allCriteriaOpen, setAllCriteriaOpen] = useState(false);
   // Add Home on a phone is two steps — review what came through, then how it fits
   // you. Presentation only (see .hh-edit-steps in globals.css): desktop keeps the
@@ -417,7 +418,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
           <p className="flh-eyebrow">{adding ? <>Review imported {vocabulary.singularLower}<span className="flh-step-count"> · Step {step === 'review' ? 1 : 2} of 2</span></> : `Edit ${vocabulary.singularLower}`}</p>
           <h1 ref={titleRef} id="edit-home-title" className="hh-serif" tabIndex={-1}>{adding ? (step === 'review' ? 'Check what came through.' : 'How this home fits you.') : 'Refine what FLH knows.'}</h1>
           <p>{adding
-            ? (step === 'review' ? 'Imported listing details can be incomplete. Correct only what you actually know — anything missing stays Unknown.' : 'These are the priorities you set in My Search. Confirm what’s true for this home — don’t re-rank them here.')
+            ? (step === 'review' ? 'Imported listing details can be incomplete. Correct only what you actually know — anything missing stays Unknown.' : `These are the priorities you set in ${hub.name}. Confirm what’s true for this home — don’t re-rank them here.`)
             : 'Correct the listing, add what you know, and keep your perspective current. Changes to shared property information are visible to everyone in this search.'}</p>
           {hasInspector && !(adding && step === 'match') && <button type="button" className="hh-listing-inspector-entry" aria-controls="flh-listing-details" onClick={showInspector}><Check size={14} /> {inspectorCount} listing detail{inspectorCount === 1 ? '' : 's'} found <span>View →</span></button>}
         </div>
@@ -486,7 +487,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
 
           <section className="hh-edit-home-card" data-step="match" aria-labelledby="personalized-matches-heading">
             <div className="hh-edit-heading-row"><h2 id="personalized-matches-heading" className="hh-serif">Personalized Match</h2><span>{criteria.length} applicable</span></div>
-            <p className="hh-edit-context">Confirm what’s true for this {vocabulary.singularLower}. Priority levels come from My Search. Unknown is never treated as No — it won’t count against this {vocabulary.singularLower}.</p>
+            <p className="hh-edit-context">Confirm what’s true for this {vocabulary.singularLower}. Priority levels come from {hub.name}. Unknown is never treated as No — it won’t count against this {vocabulary.singularLower}.</p>
             <ListingAnswerReview review={answerReview} />
             {shownCriteria.length ? <div className="hh-edit-criteria">{shownCriteria.map((item) => {
               const key = `${item.categoryKey}:${item.label}`;
@@ -498,7 +499,7 @@ function EditHomeEditor({ mode = 'edit', form, set, priorities, sharedFactAwaren
               </div></div>;
             })}</div> : <p className="hh-edit-empty">No Match criteria are configured for this search.</p>}
             {criteria.length > 6 && <button type="button" className="hh-btn hh-btn-ghost hh-edit-disclosure" aria-expanded={allCriteriaOpen} onClick={() => setAllCriteriaOpen((value) => !value)}>{allCriteriaOpen ? 'Show prioritized criteria' : 'View all Match criteria'}</button>}
-            <p className="flh-basics-note">Search Basics — budget, beds, baths, size, home type, layout, and condition — live in <Link href="/search">My Search</Link>; they aren’t re-weighted here.</p>
+            <p className="flh-basics-note">Search Basics — budget, beds, baths, size, home type, layout, and condition — live in <Link href={hub.href}>{hub.name}</Link>; they aren’t re-weighted here.</p>
           </section>
 
           {/* Pros, cons, and notes are stored on the shared home (see SHARED_FIELDS in
@@ -895,6 +896,7 @@ function StaleLookupNotice({ from, lookedUp = false, count = 0, answers = 0, lin
 // asked. A photo whose optional upload failed is reported here; the home and
 // everything else were saved.
 function SavedHomeView({ summary, vocabulary, isCollaborative, onBackToHomes, onOpenHome, dialogRef, noPrioritiesYet = false }) {
+  const hub = useSearchHub();
   const headingRef = useRef(null);
   useEffect(() => { headingRef.current?.focus(); }, []);
   return <div className="hh-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onBackToHomes()}>
@@ -923,7 +925,7 @@ function SavedHomeView({ summary, vocabulary, isCollaborative, onBackToHomes, on
           has none for a home to "fit" yet — say what the Match needs, without
           asking for anything now. Otherwise the line is unchanged. */}
       {noPrioritiesYet
-        ? <p className="flh-saved-hint">Next, when you’re ready: View {vocabulary.singularLower} shows what FLH found. Your Match starts once you tell FLH what matters—anytime, in My Search. Nothing else is required.</p>
+        ? <p className="flh-saved-hint">Next, when you’re ready: View {vocabulary.singularLower} shows what FLH found. Your Match starts once you tell FLH what matters—anytime, in {hub.name}. Nothing else is required.</p>
         : <p className="flh-saved-hint">Next, when you’re ready: View {vocabulary.singularLower} shows what FLH found and how it fits your priorities. Nothing else is required.</p>}
     </div>
   </div>;

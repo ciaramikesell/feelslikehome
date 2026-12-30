@@ -18,7 +18,7 @@ import {
 } from '../src/lib/homeDiscoveryDraft.js';
 import { normalizePriorities } from '../src/lib/constants.js';
 import { lotSizeAcres } from '../src/lib/lotSize.js';
-import { homeDiscoveryV9Enabled } from '../src/lib/featureFlags.js';
+import { homeDiscoveryEnabled } from '../src/lib/featureFlags.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
@@ -226,19 +226,21 @@ function sourceFiles(dir) {
   });
 }
 
-test('flag: /discovery is a 404 before anything runs while FLH_HOME_DISCOVERY_V9 is off', () => {
-  assert.equal(homeDiscoveryV9Enabled({}), false);
+test('flag: /discovery is a 404 before anything runs while both Home Discovery flags are off', () => {
+  assert.equal(homeDiscoveryEnabled({}), false);
   const page = read('src/app/discovery/page.js');
   const body = page.slice(page.indexOf('export default async function DiscoveryPage'));
-  assert.match(body, /^export default async function DiscoveryPage\(\) \{\n {2}if \(!homeDiscoveryV9Enabled\(\)\) notFound\(\);/);
-  assert.ok(!/process\.env/.test(page.replace(/homeDiscoveryV9Enabled\(\)/g, '')), 'the page reads no other environment');
+  assert.match(body, /^export default async function DiscoveryPage\(\) \{\n {2}if \(!homeDiscoveryEnabled\(\)\) notFound\(\);/);
+  // V9's own screens still need V9's own flag; without either set of screens the setup goes on without Discovery.
+  assert.match(body, /if \(!homeDiscoveryV9Enabled\(\)\) redirect\(DISCOVERY_HANDOFF_PATH\);\s+return \(\s+<Suspense>\s+<DiscoveryApp/);
+  assert.ok(!/process\.env/.test(page), 'the page reads no other environment');
   // The preview is development-only.
   assert.match(read('src/app/dev/discovery/page.js'), /if \(process\.env\.NODE_ENV === 'production'\) notFound\(\);/);
 });
 
 test('flag: /onboarding sends Home to Buy to Discovery only when the flag is on', () => {
   const page = read('src/app/onboarding/page.js');
-  assert.match(page, /if \(homeDiscoveryV9Enabled\(\) && !isDiscoveryHandoff\(\(await searchParams\)\?\.from\)\) \{\n {4}if \(!sharedSetup\) \{/);
+  assert.match(page, /if \(homeDiscoveryEnabled\(\) && !isDiscoveryHandoff\(\(await searchParams\)\?\.from\)\) \{\n {4}if \(!sharedSetup\) \{/);
   assert.match(page, /if \(!intent \|\| intent === 'purchase'\) redirect\('\/discovery'\);/);
   // An already-onboarded co-buyer on a shared Home to Buy search (the owner's intent) too; renting keeps the setup.
   assert.match(page, /\} else if \(role !== 'owner'\) \{[\s\S]*?const ownerIntent = normalizeSearchIntent\(collaborator\?\.priorities\?\.searchType\);\s*if \(!ownerIntent \|\| ownerIntent === 'purchase'\) redirect\('\/discovery'\);/);
@@ -252,7 +254,8 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
   const own = (path) => /src\/components\/(discovery|neighborhood-desk)\//.test(path) || /src\/lib\/homeDiscovery(Flow|Draft|Catalog|Confirmation)\.js$/.test(path)
     || /src\/lib\/(featureFlags|supabase\/homeDiscoveryDrafts)\.js$/.test(path);
   const readers = sourceFiles(src).filter((path) => !own(path))
-    .filter((path) => /components\/discovery\/|neighborhood-desk|homeDiscoveryFlow|homeDiscoveryDraft|homeDiscoveryCatalog|homeDiscoveryV9Enabled/.test(readFileSync(path, 'utf8')))
+    .filter((path) => !/\/(?:components|app\/dev)\/discovery-vnext\//.test(path)) // its own flag: home-discovery-vnext-screens.test.js
+    .filter((path) => /components\/discovery\/|neighborhood-desk|homeDiscoveryFlow|homeDiscoveryDraft|homeDiscoveryCatalog|homeDiscovery(?:V9)?Enabled/.test(readFileSync(path, 'utf8')))
     .map((path) => path.slice(src.length));
   // Work package C adds the flag-gated Home Profile, which reuses the
   // Discovery screens and the Neighborhood Desk (/profile, a 404 while the
@@ -265,7 +268,7 @@ test('isolation: only the flag-gated route and the dev preview reach the Discove
     // Package 6: the commute route and the own-places loader read the flag
     // only to decide whether confirmed destinations are used at all.
     'app/api/commute/route.js', 'lib/supabase/personalDestinations.js',
-    // The VNext engine reuses these; nothing imports it yet (home-discovery-vnext-engine.test.js).
+    // The VNext engine reuses these (home-discovery-vnext-screens.test.js).
     'lib/homeDiscoveryVNextDraft.js', 'lib/supabase/homeDiscoveryVNext.js',
   ].sort());
 });

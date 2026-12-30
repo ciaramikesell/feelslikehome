@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchHub } from '@/components/FeatureFlags';
 import HomePhoto from '@/components/HomePhoto';
 
 import { useEffect, useRef, useState } from 'react';
@@ -50,6 +51,7 @@ function DetailRow({ icon, title, subtitle, tone = 'default', children }) {
 }
 
 export default function HomeDetail({ home: initialHome, priorities, commuteDestinations = [], coBuyerPerspective, sharedFactAwareness = {}, userId, searchId, isCollaborative = false, readOnly = false, backHref = null, realtorContributions = { notes: [], tours: [] }, justAdded = null, initialSection = 'facts', perspectiveName = null, coBuyerName = null }) {
+  const hub = useSearchHub();
   const router = useRouter();
   const [home, setHome] = useState(initialHome);
   const [editing, setEditing] = useState(false);
@@ -185,7 +187,8 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
       <nav aria-label={`${vocabulary.singular} sections`}>
         <ul>{WORKSPACE_SECTIONS.map((item) => {
           const Icon = item.icon;
-          const meta = item.key === 'match' && match?.pct != null ? `${match.pct}%` : item.key === 'tour' && hasToured(home) ? 'Toured' : null;
+          // A Realtor sees whose Match it is on the page itself, so no bare number here.
+          const meta = item.key === 'match' && !readOnly && match?.pct != null ? `${match.pct}%` : item.key === 'tour' && hasToured(home) ? 'Toured' : null;
           return <li key={item.key}><button type="button" className={section === item.key ? 'is-active' : ''} aria-current={section === item.key ? 'page' : undefined} onClick={() => goTo(item.key)}><Icon size={17} aria-hidden="true" /><span>{item.label}</span>{meta && <small>{meta}</small>}</button></li>;
         })}</ul>
       </nav>
@@ -210,7 +213,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
 
       {section === 'match' && <>
         {match ? <div className="flh-match-summary">
-          {match?.pct != null && <button type="button" className="hh-detail-match-card" onClick={scrollToMatch} aria-label={`View why this home is a ${match.pct}% Match`}><span className="hh-detail-match-ring">{match.pct}%</span><span><strong>Your Match</strong><small>{factualSummary?.mustClause || 'Based on your known priorities'}{factualSummary?.importantSentence ? ` · ${factualSummary.importantSentence}` : ''}</small></span><ChevronRight size={20} aria-hidden="true" /></button>}
+          {match?.pct != null && <button type="button" className="hh-detail-match-card" onClick={scrollToMatch} aria-label={`View why this home is a ${match.pct}% Match`}><span className="hh-detail-match-ring">{match.pct}%</span><span><strong>{readOnly ? `${perspectiveName || 'The buyer'}’s Match` : 'Your Match'}</strong><small>{factualSummary?.mustClause || 'Based on your known priorities'}{factualSummary?.importantSentence ? ` · ${factualSummary.importantSentence}` : ''}</small></span><ChevronRight size={20} aria-hidden="true" /></button>}
         {/* A concise, deterministic readout of the same aggregate counts computeMatch
             already produced — never a qualitative claim like "Great fit for your
             family," and a missing/unknown Must-Have is always named, never smoothed
@@ -221,7 +224,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
             {factualSummary.importantSentence && <span> {factualSummary.importantSentence}</span>}
           </p>
         )}
-        </div> : <p className="hh-detail-context">No priorities are set for this search yet, so there’s nothing to match against.</p>}
+        </div> : <p className="hh-detail-context">{readOnly && perspectiveName ? `${perspectiveName} hasn’t confirmed preferences yet, so there’s no Match for them.` : 'No priorities are set for this search yet, so there’s nothing to match against.'}</p>}
     {/* Must-Haves / Important / Nice to Have, answered Yes / No / Unknown.
         Same allSelected rows the Match % is scored from (no second path). */}
     {match && <div ref={matchSection} tabIndex={-1} className="hh-detail-match-anchor">
@@ -230,7 +233,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
 
     {commuteDestinations.length > 0 && (() => {
       return (
-        <Section eyebrow="Places that matter" title="Location & Commute" className="hh-detail-section-wide hh-detail-surface flh-detail-row-section">
+        <Section eyebrow="Places that matter" title={hub.isHomeProfile ? 'Location & Drive Times' : 'Location & Commute'} className="hh-detail-section-wide hh-detail-surface flh-detail-row-section">
           {/* Every saved place, in stored order (HomeDetailLocation lists them all).
               Drive times are decision context; they only affect Match if the
               participant has made Commute itself a priority. */}
@@ -243,6 +246,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
 
     {/* Their Match, from their own priorities and answers. Their take (overall
         feeling, where you see it differently) lives in Tour Feedback. */}
+    {readOnly && coBuyerPerspective && coBuyerPerspective.match?.pct == null && <Section eyebrow="Co-buyer perspective" title={`${coBuyerName || 'Their co-buyer'}’s Match`}><p className="hh-detail-context">{coBuyerPerspective.status === 'not_enough' ? 'Not enough is known about this home to score their priorities yet.' : 'No Match yet: they haven’t confirmed preferences of their own.'}</p></Section>}
     {coBuyerPerspective?.match?.pct != null && <Section eyebrow="Co-buyer perspective" title={coBuyerName ? `${coBuyerName}’s Match` : 'How your co-buyer sees this home'}><div className="hh-detail-cobuyer"><div><strong>{coBuyerPerspective.match.pct}% Match</strong><small>Based on their priorities and their own answers.</small></div></div></Section>}
       </>}
 
@@ -271,7 +275,7 @@ export default function HomeDetail({ home: initialHome, priorities, commuteDesti
         above the bottom navigation. Tour Feedback carries the same actions inline
         (plans row and take button), so the bar would only repeat them there. */}
     {!readOnly && !isArchivedStatus(home.status) && section === 'match' && <div className="flh-mobile-only flh-detail-action-bar">
-      <button type="button" className="flh-icon-button" aria-pressed={home.isFavorite} aria-label={home.isFavorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => savePersonal(toggleFavorite(home)).catch(() => {})}><Heart size={18} aria-hidden="true" fill={home.isFavorite ? 'var(--brick)' : 'none'} color={home.isFavorite ? 'var(--brick)' : 'currentColor'} /></button>
+      <button type="button" className="flh-icon-button" aria-pressed={home.isFavorite} aria-label={home.isFavorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => savePersonal(toggleFavorite(home)).catch(() => {})}><Heart size={18} aria-hidden="true" fill={home.isFavorite ? 'var(--look-tomato, var(--brick))' : 'none'} color={home.isFavorite ? 'var(--look-tomato, var(--brick))' : 'currentColor'} /></button>
       {hasToured(home)
         ? <button type="button" className="flh-button flh-button-primary flh-button-block" onClick={() => setReflecting(true)}>{hasPostTourFeedback ? 'Edit your take' : 'Record your take'}</button>
         : <button type="button" className={`flh-button flh-button-block ${home.status === 'Want to Tour' ? 'flh-button-outline' : 'flh-button-primary'}`} aria-pressed={home.status === 'Want to Tour'} onClick={() => savePersonal({ status: home.status === 'Want to Tour' ? 'Saved' : 'Want to Tour' }).catch(() => {})}><Footprints size={16} aria-hidden="true" /> {home.status === 'Want to Tour' ? 'On your Want to Tour list' : 'Want to tour'}</button>}

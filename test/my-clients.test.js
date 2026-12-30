@@ -119,6 +119,6 @@ test('the empty state has one primary action; alternatives are quiet links and o
 
 test('the keep-priorities confirmation is short and still keeps every safeguard', () => {
   const keep = read('src/app/invite/[token]/confirm/KeepPrioritiesClaim.jsx');
-  for (const line of ['Your priorities stay exactly as they are.', 'can view your search and suggest homes.', 'You stay in control, and can remove them anytime in Your People.']) assert.ok(keep.includes(line), line);
+  for (const line of ['Your priorities stay exactly as they are.', 'can view your search and suggest homes.', 'You stay in control, and can remove them anytime in {vnext ? \'your Search Team\' : \'Your People\'}.']) assert.ok(keep.includes(line), line);
   assert.match(keep, /claimProspectiveSearch\(createClient\(\), token, null, searchId\)/);
 });

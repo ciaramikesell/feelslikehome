@@ -6,9 +6,11 @@ import CoBuyerHomesLine from '@/components/CoBuyerHomesLine';
 import { homeVocabulary } from '@/lib/homePresentation';
 import { normalizePriorities } from '@/lib/constants';
 import { floorPlansEnabled } from '@/lib/featureFlags';
+import { vnextHomeToBuy } from '@/lib/vnextExperience';
+import { searchHub } from '@/lib/searchHub';
 import { loadFloorPlanCardState } from '@/lib/homeFloorPlans';
 import { loadBoardTourRecords, resolveTouringAccess } from '@/lib/supabase/touringAccess';
-import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getSuggestions, resolveCollaboratorSearchContext } from '@/lib/supabase/collaboration';
+import { resolveActiveSearch, resolvePriorities, resolveSharedFactPriorityAwareness, getHomesForUser, getParticipantStatusesForHomes, addCoBuyerPersonalSignals, getSearchParticipantIds, getSuggestions, resolveCollaboratorSearchContext, sharedSearchSetupState } from '@/lib/supabase/collaboration';
 import { getPersonalDestinations } from '@/lib/supabase/personalDestinations';
 
 // My Homes is a layout so it stays mounted under the home overlay
@@ -44,6 +46,12 @@ export default async function HomesLayout({ children }) {
     ]);
     const homesWithSignal = addCoBuyerPersonalSignals(homes, statusesByHome, user.id);
     const normalizedPriorities = normalizePriorities(priorities);
+    // Places Important to Me never count with Home Discovery VNext (getPersonalDestinations).
+    // Someone exploring first has no search type yet, but only VNext offers that.
+    const exploringFirst = !isOwner && await sharedSearchSetupState(supabase, user.id, search, isOwner) === 'exploring';
+    const vnext = exploringFirst || vnextHomeToBuy(normalizedPriorities.searchType);
+    const placesInMatch = !vnext;
+    const hub = searchHub(vnext);
     // The Touring Experience (FLH_TOURING_EXPERIENCE, off by default): null
     // unless the flag is on and this is a Home to Buy owner or co-buyer, in
     // which case the board gets its personal views and card strips.
@@ -61,15 +69,15 @@ export default async function HomesLayout({ children }) {
           {outstandingSuggestions.length > 0 && <a className="hh-suggestions-entry" href="/homes/suggestions"><strong>{outstandingSuggestions[0].suggestedByName} suggested {outstandingSuggestions.length} {outstandingSuggestions.length === 1 ? 'home' : 'homes'} →</strong></a>}
           <HomesBoard
             mode="homes" userId={user.id} searchId={search.id} initialHomes={homesWithSignal} initialPriorities={normalizedPriorities} initialCommuteDestinations={commuteDestinations}
-            sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} floorPlans={floorPlans} touring={touring}
+            sharedFactAwareness={sharedFactAwareness} isCollaborative={isCollaborative} floorPlans={floorPlans} touring={touring} placesInMatch={placesInMatch}
             collaborationSlot={<CoBuyerHomesLine searchId={search.id} userId={user.id} isOwner={isOwner} isCollaborative={isCollaborative} collaboratorName={collaboratorContext?.displayName || null} />}
           />
           <section className="hh-match-editorial">
             <div>
               <h2>How Match Scores Work</h2>
-              <p>Each home is measured against your own Must Haves, Important features, Nice to Haves, and places that matter. When you&apos;re searching together, each person keeps their own Match — so you can see where your priorities line up and where they don&apos;t.</p>
+              <p>Each home is measured against your own Must Haves, Important features{placesInMatch ? ', Nice to Haves, and places that matter' : ' and Nice to Haves'}. When you&apos;re searching together, each person keeps their own Match — so you can see where your priorities line up and where they don&apos;t.</p>
             </div>
-            <a className="hh-btn hh-btn-ghost" href="/search">Review My Search</a>
+            {!exploringFirst && <a className="hh-btn hh-btn-ghost" href={hub.href}>Review {hub.name}</a>}
           </section>
         </main>
         {/* /homes renders nothing here; /homes/[homeId] renders the overlay. */}
