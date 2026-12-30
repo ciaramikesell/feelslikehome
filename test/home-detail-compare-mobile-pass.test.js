@@ -160,7 +160,8 @@ test('regression: the no-commute picker Match is byte-for-byte identical to the 
   // evaluates as met and pct becomes 100. Same home, same priorities, two
   // different percentages — proving why the picker must not show either one
   // unlabeled as trustworthy "Match".
-  const commutePriorities = { searchType: 'buy', location: { tiers: { Commute: 'must' } } };
+  // Investment and rental searches only: Home to Buy never counts Commute.
+  const commutePriorities = { searchType: 'investment', location: { tiers: { Commute: 'must' } } };
   const withoutCommute = computeMatch(home, commutePriorities);
   const withCommute = computeMatch(home, commutePriorities, evaluateCommute(destinations, resolvedOk));
   assert.equal(withoutCommute.pct, null);

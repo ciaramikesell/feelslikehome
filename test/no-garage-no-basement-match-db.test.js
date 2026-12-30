@@ -21,6 +21,7 @@ const {
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 const MIGRATION = 'supabase/migrations/2026-12-25-no-garage-no-basement-match.sql';
+const COMMUTE_SCORER = 'supabase/migrations/2026-12-31-home-to-buy-commute.sql';
 const PREVIOUS = 'supabase/migrations/2026-12-10-garage-capacity-match.sql';
 const CHECK = readFileSync(new URL('../supabase/no-garage-no-basement-match-check.sql', import.meta.url), 'utf8').replace(/;\s*$/, '');
 const GARAGE = 'exterior:No Garage';
@@ -118,7 +119,7 @@ dbTest('rental and investment searches score exactly as before, in both scorers'
 });
 
 dbTest('the migration: the operator check, a re-run, no other score changed, and the rollback', () => {
-  const fresh = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== MIGRATION) });
+  const fresh = createTestDatabase({ steps: POST_SNAPSHOT_MIGRATIONS.filter((step) => ![MIGRATION, COMMUTE_SCORER].includes(step.file)) });
   try {
     const owner = fresh.createUser({ email: 'check.none@example.com' });
     const coBuyer = fresh.createUser({ email: 'check2.none@example.com' });

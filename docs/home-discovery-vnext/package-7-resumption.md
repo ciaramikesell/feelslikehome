@@ -6,7 +6,7 @@
 
 "Evidence & Match" was **Package 5**, and it is live ([#227](https://github.com/ciaramikesell/feelslikehome/pull/227), [#228](https://github.com/ciaramikesell/feelslikehome/pull/228), [#229](https://github.com/ciaramikesell/feelslikehome/pull/229), [#230](https://github.com/ciaramikesell/feelslikehome/pull/230)). **Package 7 is "Unified acquisition + native OCR"**, also called Share Once: one way to add a home from a link, text, a typed address or screenshots, with one review before anything is saved.
 
-Its documents are on the unmerged branch `claude/adoring-meitner-ywmw55` (`docs/property-intelligence/delivery-sequence.md` and `share-once-implementation-plan.md`, sections R1 to R4 and R11). They mark it "Ready for approval". No record of the approval itself, and no written scope for further work on evidence completeness or Match, was found. **The founder needs to confirm which is meant.**
+Its documents are on the unmerged branch `claude/adoring-meitner-ywmw55` (`docs/property-intelligence/delivery-sequence.md` and `share-once-implementation-plan.md`, sections R1 to R4 and R11). They mark it "Ready for approval". **The founder confirmed on 30 December 2026 that this is the intended Package 7.** It starts only after the VNext release is verified.
 
 | Half | What | Needs first |
 | --- | --- | --- |

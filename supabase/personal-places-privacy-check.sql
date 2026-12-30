@@ -77,6 +77,7 @@ unchanged_fn(name, body) as (values
   ('resolve_display_name', '9d27205dea220530d1a160c83deece6f'),
   ('resolve_cobuyer_compare_perspectives', 'abee645ea1373afe974e5a52458e9458'), -- 2026-12-10
   ('resolve_cobuyer_compare_perspectives', '4b7a48f4d10d8cf6194c0f43fb9b48e0'), -- 2026-12-25
+  ('resolve_cobuyer_compare_perspectives', 'b43bbedd04365f9ea18880feb8080d5e'), -- 2026-12-31
   ('resolve_shared_fact_priority_awareness', '882f2a5c25107da4596b0062197c3871'),
   ('claim_prospective_search', '083c55fe6a5338d3e2d9ebe2505a6839'),
   ('confirm_home_discovery_draft', '71d769599157a3482bfb3f8a32080835')

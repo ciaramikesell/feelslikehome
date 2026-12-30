@@ -42,6 +42,7 @@ Vercel should cost nothing extra: this needs only separate Preview values for ex
 | `personal-places-privacy-check.sql` | First row: `APPLIED AND VERIFIED` |
 | `no-garage-no-basement-match-check.sql` | All 6 preflight and verification rows true |
 | `home-discovery-vision-check.sql` | All 14 preflight and verification rows true |
+| `home-to-buy-commute-check.sql` | All 5 preflight and verification rows true. On a project set up before 31 December 2026, "scorer body" is false until that migration runs |
 | `home-discovery-draft-version-guard-check.sql` | All 11 preflight and verification rows true |
 | `home-photos-storage-check.sql`, `home-floor-plans-verification.sql` | Every row true |
 

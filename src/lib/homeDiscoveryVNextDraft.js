@@ -43,8 +43,8 @@ const fail = (code, message, details) => { throw new HomeDiscoveryDraftError(cod
 const GARAGE = 'exterior:Garage';
 const [NO_GARAGE, NO_BASEMENT] = ['no-garage', 'no-basement'].map((id) => VNEXT_ABSENCES.find((entry) => entry.id === id).key);
 const BASEMENT_KEYS = Object.freeze({ full: 'features:Full Basement', finished: 'features:Finished basement', walkout: 'features:Walkout basement' });
-// The older Commute rating is travel, not a preference the board ranks. It is
-// kept as confirmed until its own approved removal from Match.
+// The older Commute rating is travel, not a preference the board ranks, and
+// Home to Buy Match no longer counts it. It stays in the document as confirmed.
 const TRAVEL_KEYS = new Set(['location:Commute']);
 const RETIRED_KEYS = new Set(RETIRED_PURCHASE_BUILT_IN_KEYS);
 // Renovation Potential can also be confirmed as an older home-condition choice,

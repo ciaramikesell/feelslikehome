@@ -1,6 +1,6 @@
 // The release sequence for the VNext foundations, from the database Production
 // has today: places privacy and the draft version guard applied, then the None
-// scorer, then private storage (docs/home-discovery-vnext/foundations.md).
+// scorer, then private storage, then the Commute removal (docs/home-discovery-vnext/foundations.md).
 // Every operator check at every step, no stored row changed, the live app still
 // working at each step, and both rollbacks.
 // Skips unless FLH_TEST_PGHOST is set (docs/database-tests.md).
@@ -23,15 +23,15 @@ const D = await import('../src/lib/supabase/homeDiscoveryDrafts.js');
 
 const dbTest = (name, fn) => test(name, { skip: DB_TESTS_ENABLED ? false : DB_SKIP_REASON }, fn);
 const read = (file) => readFileSync(new URL(`../supabase/${file}`, import.meta.url), 'utf8');
-const CHECKS = Object.fromEntries(['personal-places-privacy', 'home-discovery-draft-version-guard', 'no-garage-no-basement-match', 'home-discovery-vision'].map((name) => [name, read(`${name}-check.sql`).replace(/;\s*$/, '')]));
-const [PRIVACY, GUARD, NONE, VISION, PREVIOUS_SCORER] = ['2026-12-24-personal-places-privacy', '2026-12-27-home-discovery-draft-version-guard', '2026-12-25-no-garage-no-basement-match', '2026-12-26-home-discovery-vision', '2026-12-10-garage-capacity-match'].map((name) => `supabase/migrations/${name}.sql`);
-const production = () => POST_SNAPSHOT_MIGRATIONS.filter((step) => step.file !== NONE && step.file !== VISION);
+const CHECKS = Object.fromEntries(['personal-places-privacy', 'home-discovery-draft-version-guard', 'no-garage-no-basement-match', 'home-discovery-vision', 'home-to-buy-commute'].map((name) => [name, read(`${name}-check.sql`).replace(/;\s*$/, '')]));
+const [PRIVACY, GUARD, NONE, VISION, PREVIOUS_SCORER, COMMUTE] = ['2026-12-24-personal-places-privacy', '2026-12-27-home-discovery-draft-version-guard', '2026-12-25-no-garage-no-basement-match', '2026-12-26-home-discovery-vision', '2026-12-10-garage-capacity-match', '2026-12-31-home-to-buy-commute'].map((name) => `supabase/migrations/${name}.sql`);
+const production = () => POST_SNAPSHOT_MIGRATIONS.filter((step) => ![NONE, VISION, COMMUTE].includes(step.file));
 const VISION_FUNCTIONS = ['save_home_vision(uuid, bigint, jsonb)', 'confirm_home_discovery_vnext(uuid, integer, uuid, jsonb, jsonb, jsonb, bigint, jsonb)', 'apply_home_vision(uuid, uuid, jsonb)', 'lock_home_vision(uuid, uuid, bigint)', 'require_home_to_buy(uuid, uuid, jsonb)', 'home_to_buy_document(jsonb)'];
 const NEW_COLUMNS = ['lifestyle_answers', 'discovery_path', 'home_personality', 'personality_calculated_at', 'vision_revision'];
 const json = (value) => `$j$${JSON.stringify(value)}$j$::jsonb`;
 
-test('the test database applies the four in Production’s order', () => {
-  assert.deepEqual(POST_SNAPSHOT_MIGRATIONS.slice(-4).map((step) => step.file), [PRIVACY, GUARD, NONE, VISION]);
+test('the test database applies the five in Production’s order', () => {
+  assert.deepEqual(POST_SNAPSHOT_MIGRATIONS.slice(-5).map((step) => step.file), [PRIVACY, GUARD, NONE, VISION, COMMUTE]);
 });
 
 // Which checks are fully true, only waiting for their own migration, or wrong.
@@ -39,12 +39,14 @@ function state(db) {
   return Object.fromEntries(Object.entries(CHECKS).map(([name, sql]) => {
     const rows = db.admin(sql);
     if (name === 'personal-places-privacy') return [name, rows[0].detail];
+    // Commute's own preflight needs the None scorer first, and says so.
+    if (name === 'home-to-buy-commute' && /apply that first/.test(rows.find((row) => row.check_name.startsWith('scorer is 2026')).detail)) return [name, 'waiting'];
     const wrong = (phase) => rows.filter((row) => row.phase === phase && row.ok !== true).length;
     assert.equal(wrong('preflight'), 0, `${name}: ${JSON.stringify(rows.filter((row) => row.ok === false))}`);
     return [name, wrong('verification') ? 'ready' : 'applied'];
   }));
 }
-const IS = (none, vision) => ({ 'personal-places-privacy': 'APPLIED AND VERIFIED', 'home-discovery-draft-version-guard': 'applied', 'no-garage-no-basement-match': none, 'home-discovery-vision': vision });
+const IS = (none, vision, commute = none === 'applied' ? 'ready' : 'waiting') => ({ 'personal-places-privacy': 'APPLIED AND VERIFIED', 'home-discovery-draft-version-guard': 'applied', 'no-garage-no-basement-match': none, 'home-discovery-vision': vision, 'home-to-buy-commute': commute });
 
 // Every row of every public table, without the columns private storage adds.
 function everyRow(db) {
@@ -135,6 +137,13 @@ dbTest('the release: checks, stored rows, the live app and Compare at every step
     await liveAppWorks(db, people, 2);
     await unchanged('storage');
 
+    for (const run of ['Commute', 'Commute again']) { apply(COMMUTE); assert.deepEqual(state(db), IS('applied', 'applied', 'applied'), run); }
+    await liveAppWorks(db, people, 4);
+    await unchanged('Commute');
+    apply(NONE);
+    assert.deepEqual(state(db), IS('applied', 'applied'), 'Commute rolled back');
+    await unchanged('Commute rolled back');
+
     db.exec(VISION_FUNCTIONS.map((fn) => `drop function public.${fn};`).join('\n'));
     assert.deepEqual(state(db), IS('applied', 'ready'), 'storage rolled back');
     await liveAppWorks(db, people, 3);
@@ -143,7 +152,8 @@ dbTest('the release: checks, stored rows, the live app and Compare at every step
     await unchanged('both rolled back');
     apply(NONE);
     apply(VISION);
-    assert.deepEqual(state(db), IS('applied', 'applied'), 'released again');
+    apply(COMMUTE);
+    assert.deepEqual(state(db), IS('applied', 'applied', 'applied'), 'released again');
     await unchanged('released again');
   } finally {
     db.drop();
@@ -175,7 +185,7 @@ dbTest('a busy table or an interruption: private storage changes nothing, and ca
 });
 
 dbTest('file-name order and Production’s order give the same database', () => {
-  const byName = createTestDatabase({ steps: [...production().filter((step) => step.file !== GUARD), ...[NONE, VISION, GUARD].map((file) => ({ file }))] });
+  const byName = createTestDatabase({ steps: [...production().filter((step) => step.file !== GUARD), ...[NONE, VISION, GUARD, COMMUTE].map((file) => ({ file }))] });
   const applied = createTestDatabase();
   try {
     const functions = `select p.oid::regprocedure::text as name, md5(p.prosrc) as body from pg_proc p where p.pronamespace = 'public'::regnamespace order by 1`;

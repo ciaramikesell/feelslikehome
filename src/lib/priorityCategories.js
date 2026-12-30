@@ -531,6 +531,10 @@ export function addOwnFeature(raw, categoryKey, typed) {
   const key = normalizeFeatureKey(label);
   const keyOf = (feature) => [feature.label, feature.text, ...(feature.aliases || [])].map(normalizeFeatureKey);
   const otherScreen = (feature) => (feature.group && feature.group !== category.key ? feature.group : null);
+  // Home to Buy Match never counts travel, so it can't be added as a feature.
+  if (key === 'commute' && isRetiredPurchaseBuiltIn('location', { label: 'Commute' }, priorities.searchType)) {
+    return { priorities, feature: null, homeCategory: null, error: 'Commute isn’t part of your Match. Add the places you travel to under Places to see drive times.' };
+  }
 
   const offered = allOffered(priorities).find((feature) => keyOf(feature).includes(key));
   if (offered) {

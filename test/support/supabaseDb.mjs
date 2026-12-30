@@ -66,6 +66,7 @@ export const POST_SNAPSHOT_MIGRATIONS = [
   { file: 'supabase/migrations/2026-12-27-home-discovery-draft-version-guard.sql' },
   { file: 'supabase/migrations/2026-12-25-no-garage-no-basement-match.sql' },
   { file: 'supabase/migrations/2026-12-26-home-discovery-vision.sql' },
+  { file: 'supabase/migrations/2026-12-31-home-to-buy-commute.sql' },
 ];
 
 const SUPABASE_SHIM = `
