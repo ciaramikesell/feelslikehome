@@ -2,17 +2,17 @@
 
 24 December 2026. Companion to the [specification](specification.md). Where the two differ, the decisions in Part 1 apply. Based on main `7c68faf`, [PR #232](https://github.com/ciaramikesell/feelslikehome/pull/232) at `5c92f98` and [PR #233](https://github.com/ciaramikesell/feelslikehome/pull/233) at `a06bde3`.
 
-**Status, 29 December 2026**
+**Status, 30 December 2026**
 
 | Stage | State |
 | --- | --- |
 | 0. Places privacy ([#234](https://github.com/ciaramikesell/feelslikehome/pull/234)) | Live. Migration applied and verified; do not run it again |
 | Draft version guard ([#237](https://github.com/ciaramikesell/feelslikehome/pull/237)) | Live. Migration applied and verified; do not run it again |
 | 1. Preview database | In use ([preview-database.md](preview-database.md)) |
-| 2 and 4. Criteria, photos, private storage, None scoring ([#236](https://github.com/ciaramikesell/feelslikehome/pull/236)) | Code merged. **Its two migrations are not approved for Production** |
-| 5. Engine ([#239](https://github.com/ciaramikesell/feelslikehome/pull/239)) | Built, draft |
-| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Built, draft, accepted by the founder on the Preview |
-| 3 (older Commute rating) | Not built. Needs its own review |
+| 2 and 4. Criteria, photos, private storage, None scoring ([#236](https://github.com/ciaramikesell/feelslikehome/pull/236)) | Code live. Its two migrations are reported applied in Production; their full checks are still to be run |
+| 5. Engine ([#239](https://github.com/ciaramikesell/feelslikehome/pull/239)) | Live. Used only with VNext on |
+| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Live, with VNext off. Accepted by the founder on the Preview |
+| 3 (older Commute rating) | Built, for review ([home-to-buy-commute.md](../home-to-buy-commute.md)). Its migration is not applied |
 | 8. Explore First | Built in #239 and #241 |
 | 8. Starting suggestions from the organizer | Not built. Needs a migration and its own approval |
 | 9. Release | [release.md](release.md) |

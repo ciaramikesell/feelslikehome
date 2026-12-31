@@ -27,7 +27,7 @@ No path is chosen for anyone. Switching between Quick and Full keeps every answe
 - **More options** are text only: 38 approved extras ([more-options.md](more-options.md)). Full can mark one as suggested, never choose it.
 - **Add your own** finds an existing feature by exact name first. Anything else is kept as typed.
 - **The board** has Must Have, Important and Nice to Have. One operation, `moveChip`, serves drag, tap and keyboard, and `restoreChip` undoes it.
-- **Kept but not shown:** the older Commute rating, property types and retired criteria stay exactly as confirmed.
+- **Kept but not shown, and not counted:** the older Commute rating, property types and retired criteria stay exactly as confirmed.
 
 ## Drafts
 

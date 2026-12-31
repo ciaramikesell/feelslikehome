@@ -66,7 +66,7 @@ dbTest('row security is on for every table, and signed-out visitors reach no pri
 
 dbTest('the operator checks pass, and the access check finds each kind of change', () => {
   assert.equal(preview.admin(read('personal-places-privacy-check.sql'))[0].detail, 'APPLIED AND VERIFIED');
-  for (const file of ['no-garage-no-basement-match-check.sql', 'home-discovery-vision-check.sql', 'home-discovery-draft-version-guard-check.sql', 'home-photos-storage-check.sql', 'home-floor-plans-verification.sql', 'preview-crypto-dependency-check.sql']) {
+  for (const file of ['no-garage-no-basement-match-check.sql', 'home-discovery-vision-check.sql', 'home-to-buy-commute-check.sql', 'home-discovery-draft-version-guard-check.sql', 'home-photos-storage-check.sql', 'home-floor-plans-verification.sql', 'preview-crypto-dependency-check.sql']) {
     assert.deepEqual(preview.admin(read(file)).filter((row) => row.ok === false), [], file);
   }
   assert.equal(readFileSync(new URL('../supabase/preview-access-check.sql', import.meta.url), 'utf8'), previewAccessCheck(access(preview)), 'run scripts/build-preview-access-check.mjs');

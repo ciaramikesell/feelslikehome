@@ -1,10 +1,12 @@
 # Home Discovery VNext: release
 
-29 December 2026. **Nothing here has been done yet.** Each numbered step needs the founder's approval. Stop at any result other than the one shown.
+30 December 2026. **Steps 1 to 4 are done:** all four PRs are merged and live, and VNext is off. Each remaining step needs the founder's approval. Stop at any result other than the one shown.
 
 ## Before starting: Production's real state
 
-The last record says neither VNext migration was applied. That is not proof. In Supabase, check that the project is **Production**, open SQL Editor and run this. It only reads.
+**Result, 30 December 2026, run by the founder:** lines 1, 2 and 3 `APPLIED`; lines 4, 5 and 6 `0`. The earlier record said the first two were not applied, so step 5's checks must be run in Production before step 6.
+
+In Supabase, check that the project is **Production**, open SQL Editor and run this. It only reads.
 
 ```sql
 -- READ-ONLY. One SELECT: writes nothing, returns statuses and counts only.
@@ -30,7 +32,7 @@ documents as (
 )
 select 1 as line, 'None scoring (2026-12-25)' as item,
   case when (select count(*) from scorer) <> 1 then 'STOP: unexpected number of versions'
-       when (select body from scorer) = '4b7a48f4d10d8cf6194c0f43fb9b48e0' then 'APPLIED'
+       when (select body from scorer) in ('4b7a48f4d10d8cf6194c0f43fb9b48e0', 'b43bbedd04365f9ea18880feb8080d5e') then 'APPLIED'
        when (select body from scorer) = 'abee645ea1373afe974e5a52458e9458' then 'NOT APPLIED'
        else 'STOP: unrecognised version' end as status
 union all select 2, 'Private storage (2026-12-26)',
@@ -46,10 +48,10 @@ order by line;
 
 | Line | Expect | Otherwise |
 | --- | --- | --- |
-| 1, 2 | `NOT APPLIED` | `APPLIED`: skip that migration, and run its check from step 5. `STOP`: stop |
+| 1, 2 | `APPLIED` or `NOT APPLIED` | `APPLIED`: skip that migration, and run its check from step 5. `STOP`: stop |
 | 3 | `APPLIED` | Stop |
 | 4 | `0` | Above 0: do step 5's None migration before step 3 |
-| 5 | Any number | People who chose the older Commute priority. It counts only on homes they have rated for it |
+| 5 | Any number | People who chose the older Commute priority. It stops counting with step 5a |
 | 6 | `0` | Stop |
 
 It is a quick status. The full checks named in step 5 decide whether a migration can run and whether it worked.
@@ -58,17 +60,20 @@ It is a quick status. The full checks named in step 5 decide whether a migration
 
 Use **merge commits**, not squash. #241 contains #239's commits, so squashing #239 would make them appear twice. Each merge deploys Production by itself; wait for it and check sign-in and My Homes before the next.
 
+Steps 1 to 4 were done on 30 December 2026, in this order, each checked in Production before the next.
+
 | Step | What | What customers notice |
 | --- | --- | --- |
 | 1 | Merge [#240](https://github.com/ciaramikesell/feelslikehome/pull/240): database checks and tests | Nothing |
 | 2 | Merge [#239](https://github.com/ciaramikesell/feelslikehome/pull/239): the engine. Nothing uses it yet | Nothing |
 | 3 | Change [#241](https://github.com/ciaramikesell/feelslikehome/pull/241)'s base to main, check that only its own changes remain, then merge | See "Not behind the flag" |
 | 4 | Merge [#235](https://github.com/ciaramikesell/feelslikehome/pull/235): documents | Nothing |
-| 5 | In Production, run the None migration, then private storage, each between its own checks | Nothing |
+| 5 | In Production, run the None and private storage checks, and either migration only if its check says it is missing | Nothing |
+| 5a | Merge the [Commute change](../home-to-buy-commute.md), then run its migration between its checks | Home to Buy only: Commute stops counting. Line 5 above says how many people chose it |
 | 6 | Set `FLH_HOME_DISCOVERY_VNEXT=on` for Production and redeploy | VNext, for everyone buying a home |
 | 7 | Close #232 and #233, keeping both branches | Nothing |
 
-**Step 5, exactly.** Files are in `supabase/` on main.
+**Step 5, exactly.** Files are in `supabase/` on main. If a check already shows every row true, skip its migration.
 
 1. `no-garage-no-basement-match-check.sql`: 4 preflight rows true.
 2. `migrations/2026-12-25-no-garage-no-basement-match.sql`, then the check again: all 6 rows true.
@@ -94,12 +99,13 @@ These reach everyone at step 3:
 | --- | --- | --- |
 | A place with a drive-time limit | Counts in that buyer's own Match | Does not count |
 | What a Realtor or co-buyer sees | Leaves the place out, so it can differ from the buyer's own figure | Also leaves it out, so places no longer cause a difference |
-| The older Commute rating | Counts once a home is rated | Still counts, and the board does not show it. Its removal is separate |
+| The older Commute rating | Counts once a home is rated, until step 5a | Does not count, once step 5a is done |
 | Rentals and investments | Unchanged | Unchanged |
 
 ## Undoing it
 
 - **After step 6:** remove the flag and redeploy. The older Discovery and Home Profile return, confirmed priorities stay valid, and VNext drafts are left alone.
+- **After step 5a:** return the app to the previous deployment and re-apply `2026-12-25-no-garage-no-basement-match.sql`. Nothing saved is lost.
 - **After step 5:** normally leave both in place; nothing uses them without the flag. None can be put back with `2026-12-10-garage-capacity-match.sql`.
 - **After step 3:** return Production to the previous deployment in Vercel. That also brings back the incorrect Realtor figure.
 - Never undo the places privacy or draft guard migrations.

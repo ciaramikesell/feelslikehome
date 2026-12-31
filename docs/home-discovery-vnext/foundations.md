@@ -82,7 +82,7 @@ All 56 choices have a photo, mapped by exact file name. Formats are recorded fro
 2. None and private storage migrations applied and verified.
 3. A Discovery that refuses newer drafts instead of overwriting them, live before any VNext draft exists. **Done, 25 December 2026** ([record](draft-version-guard.md)).
 4. The Discovery engine (#239) and the screens (#241), merged. Built, tested and accepted by the founder on the Preview.
-5. Places removed from Home to Buy Match. **Done in the app with #241, behind the flag.** An older Commute priority the buyer has already rated on a home still counts, in both scorers, and the board doesn't show it. Removing it changes the scoring method, so it stays a separate, reviewed step (migration 5 below).
+5. Places removed from Home to Buy Match. **Done in the app with #241, behind the flag.** The older Commute priority leaves Home to Buy Match in both scorers with its own change ([home-to-buy-commute.md](../home-to-buy-commute.md), migration 5 below).
 6. An isolated Preview database, with VNext accepted there first. **Done, December 2026.**
 7. Card-sized photo copies, cottage artwork and the held photo. **Done with #241.** #232's public-page branding is separate and does not hold up VNext.
 8. Personality archetypes and rules. **Approved and built in #239.**
@@ -96,12 +96,12 @@ VNext takes precedence over `FLH_HOME_DISCOVERY_V9`, which is on in Production. 
 | --- | --- | --- | --- |
 | 1 | `2026-12-24-personal-places-privacy.sql` | **Applied and verified**, 25 December 2026 | `personal-places-privacy-check.sql` |
 | 2 | `2026-12-27-home-discovery-draft-version-guard.sql` | **Applied and verified**, 25 December 2026 | `home-discovery-draft-version-guard-check.sql` |
-| 3 | `2026-12-25-no-garage-no-basement-match.sql` | Not applied | `no-garage-no-basement-match-check.sql` |
-| 4 | `2026-12-26-home-discovery-vision.sql` | Not applied | `home-discovery-vision-check.sql` |
-| 5 | Commute removal in Compare, Home to Buy only | Not written | |
+| 3 | `2026-12-25-no-garage-no-basement-match.sql` | Reported applied by the founder's status check, 30 December 2026. **Its full check is still to be run** | `no-garage-no-basement-match-check.sql` |
+| 4 | `2026-12-26-home-discovery-vision.sql` | Reported applied by the founder's status check, 30 December 2026. **Its full check is still to be run** | `home-discovery-vision-check.sql` |
+| 5 | `2026-12-31-home-to-buy-commute.sql` | Written, not applied. Right after its code | `home-to-buy-commute-check.sql` |
 | 6 | Starting suggestions for co-buyers | Not written | |
 
-Do not run 1 or 2 again. 3 and 4 have run only on local test databases, and each needs its own approval.
+Do not run 1 or 2 again, or 3 or 4 where their check is already fully true. Each one still to run needs its own approval.
 
 ## Release order
 

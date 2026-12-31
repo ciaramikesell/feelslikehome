@@ -16,7 +16,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const MIGRATION = read('supabase/migrations/2026-11-02-home-facts-match-parity.sql');
 const PREVIOUS = read('supabase/migrations/2026-10-18-lot-size-units-match-parity.sql');
 // The newest scorer body answers every JS fact-backed key.
-const NEWEST = read('supabase/migrations/2026-12-25-no-garage-no-basement-match.sql');
+const NEWEST = read('supabase/migrations/2026-12-31-home-to-buy-commute.sql');
 
 const CONDITIONS = [undefined, 'none', 'unfinished', 'partially_finished', 'finished'];
 const STYLES = [undefined, 'none', 'traditional', 'gardenview', 'walkout'];

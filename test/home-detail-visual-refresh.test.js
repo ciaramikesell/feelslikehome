@@ -63,10 +63,10 @@ test('a missing Must-Have is always named in the new hero summary, never smoothe
 
 test('an unevaluated Must-Have is reported as unknown, never as met and never as a mismatch', async () => {
   const { computeMatch, matchFactualSummary } = await import('../src/lib/matching.js');
-  // bedsMin is evaluated and met (so pct is non-null); Commute is also a
-  // selected Must-Have but no commute data is passed in, so it stays
+  // bedsMin is evaluated and met (so pct is non-null); bathsMin is also a
+  // selected Must-Have but this home's bathrooms aren't recorded, so it stays
   // genuinely unevaluated rather than failed.
-  const priorities = { searchType: 'buy', bedsMin: { value: '2', tier: 'must' }, location: { tiers: { Commute: 'must' } } };
+  const priorities = { searchType: 'buy', bedsMin: { value: '2', tier: 'must' }, bathsMin: { value: '2', tier: 'must' } };
   const match = computeMatch({ beds: '3' }, priorities);
   const summary = matchFactualSummary(match);
   assert.notEqual(match.pct, null);

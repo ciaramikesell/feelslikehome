@@ -364,7 +364,14 @@ const RETIRED_PURCHASE_BUILT_INS = new Set([
   'features:Dishwasher', 'features:In-Unit Laundry', 'features:Updated Interior',
   'features:Pets Allowed', 'features:Utilities Included',
   'features:Basement Bedroom',
+  // Travel is private and informational for Home to Buy; it never changes a
+  // Match. Saved choices and ratings stay as they are, and rental and investment
+  // searches still count it (docs/home-to-buy-commute.md).
+  'location:Commute',
 ]);
+// Never counted for Home to Buy, not even when typed as the buyer's own: this
+// key belongs to travel everywhere, so no screen can answer it Yes or No.
+const TRAVEL_KEY = 'location:Commute';
 
 // Read-only view for the scorer-parity contract: the sanitized co-buyer Match
 // projection in SQL (resolve_cobuyer_compare_perspectives) must skip exactly
@@ -373,7 +380,7 @@ export const RETIRED_PURCHASE_BUILT_IN_KEYS = Object.freeze([...RETIRED_PURCHASE
 
 export function isRetiredPurchaseBuiltIn(categoryKey, item, searchType) {
   return normalizeSearchIntent(searchType) === 'purchase'
-    && item?.source !== 'custom'
+    && (item?.source !== 'custom' || `${categoryKey}:${item?.label}` === TRAVEL_KEY)
     && RETIRED_PURCHASE_BUILT_INS.has(`${categoryKey}:${item?.label}`);
 }
 

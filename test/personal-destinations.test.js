@@ -34,7 +34,8 @@ const deepFreeze = (value) => { if (value && typeof value === 'object') { Object
 const USER = 'user-a';
 const SEARCH = 'search-1';
 const purchase = (extra = {}) => normalizePriorities({ searchType: 'purchase', ...extra });
-const withCommute = () => purchase({ location: { tiers: { Commute: 'important' } } });
+// Investment searches count Commute; Home to Buy never does (test/home-to-buy-commute.test.js).
+const withCommute = () => normalizePriorities({ searchType: 'investment', location: { tiers: { Commute: 'important' } } });
 
 const V9 = [
   { label: 'Work', address: '100 Market St, Columbus, OH 43215', maxDriveMinutes: 25 },
