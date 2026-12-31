@@ -64,9 +64,9 @@ test('foundation styles only :root tokens and the opt-in .flh-foundation root', 
 test('the root layout loads foundation.css after globals.css and sets only the font variables on <html>', () => {
   const layout = read('src/app/layout.js');
   assert.ok(layout.indexOf("import './globals.css'") < layout.indexOf("import '@/styles/foundation.css'"));
-  assert.match(layout, /className=\{`\$\{foundationDisplayFace\.variable\} \$\{foundationBodyFace\.variable\}`\}/);
-  // globals.css and the legacy tokens are untouched by this package.
-  assert.ok(!read('src/app/globals.css').includes('--flh-color-'));
+  assert.match(layout, /className=\{`\$\{foundationDisplayFace\.variable\} \$\{foundationBodyFace\.variable\} \$\{wordmarkFace\.variable\}`\}/);
+  // Visual identity alignment: the app tokens in globals.css are aliases of this palette.
+  assert.match(read('src/app/globals.css'), /--ink: var\(--flh-color-ink\);/);
 });
 
 /* ---------------------------- Aliases keep values (DF-2) ---------------------------- */
@@ -138,7 +138,7 @@ test('every documented text pair is at least 4.5:1 and every UI boundary 3:1 (DF
 test('fonts are self-hosted WOFF2 files with their OFL licences, loaded only through next/font', () => {
   const fonts = read('src/app/fonts.js');
   assert.match(fonts, /from 'next\/font\/local'/);
-  for (const file of ['BricolageGrotesque-latin-opsz-wght.woff2', 'Figtree-latin-wght.woff2']) {
+  for (const file of ['BricolageGrotesque-latin-opsz-wght.woff2', 'Figtree-latin-wght.woff2', 'Fraunces-latin-opsz-wght.woff2']) {
     const url = new URL(`src/fonts/${file}`, root);
     assert.ok(existsSync(url), file);
     const bytes = readFileSync(url);
@@ -146,17 +146,17 @@ test('fonts are self-hosted WOFF2 files with their OFL licences, loaded only thr
     assert.ok(bytes.length < 100 * 1024, `${file} is ${bytes.length} bytes`);
     assert.ok(fonts.includes(`../fonts/${file}`));
   }
-  for (const licence of ['BricolageGrotesque-OFL.txt', 'Figtree-OFL.txt']) assert.match(read(`src/fonts/${licence}`), /SIL Open Font License, Version 1\.1/);
+  for (const licence of ['BricolageGrotesque-OFL.txt', 'Figtree-OFL.txt', 'Fraunces-OFL.txt']) assert.match(read(`src/fonts/${licence}`), /SIL Open Font License, Version 1\.1/);
   // Same weight ranges V9 and Touring requested from Google; no preload on legacy pages.
   assert.match(fonts, /weight: '500 700'/);
   assert.match(fonts, /weight: '400 700'/);
-  assert.equal((fonts.match(/preload: false/g) || []).length, 2);
+  assert.equal((fonts.match(/preload: false/g) || []).length, 3);
   // Family names come from the export names; they must never be a real family name.
   assert.doesNotMatch(fonts, /export const (?:figtree|bricolage|bricolageGrotesque)\b/i);
 });
 
-test('V9 and Touring no longer request Google Fonts', () => {
-  for (const file of ['src/components/neighborhood-desk/NeighborhoodDesk.jsx', 'src/components/touring/BeforeYourVisit.jsx', 'src/components/foundation/Foundation.jsx', 'src/components/foundation/FoundationGallery.jsx']) {
+test('nothing requests Google Fonts', () => {
+  for (const file of ['src/app/globals.css', 'src/styles/look.css', 'src/components/neighborhood-desk/NeighborhoodDesk.jsx', 'src/components/touring/BeforeYourVisit.jsx', 'src/components/foundation/Foundation.jsx', 'src/components/foundation/FoundationGallery.jsx']) {
     assert.doesNotMatch(read(file), /fonts\.(?:googleapis|gstatic)\.com/, file);
   }
 });
@@ -199,7 +199,6 @@ test('the gallery is development only (F6)', () => {
   assert.match(page, /robots: \{ index: false, follow: false \}/);
 });
 
-test('the logo and wordmark are unchanged by this package', () => {
-  assert.match(read('src/components/neighborhood-desk/NeighborhoodDesk.jsx'), /<Tag className="nd-wordmark">Feels Like Home<span className="nd-wordmark-dot" aria-hidden="true">\.<\/span><\/Tag>/);
-  assert.match(read('src/components/neighborhood-desk/neighborhood-desk.css'), /\.nd-wordmark \{ margin: 0; font-family: var\(--nd-font-display\); font-weight: 700; font-size: 19px;/);
+test('Home Discovery uses the shared official logo, not a text wordmark of its own', () => {
+  assert.match(read('src/components/neighborhood-desk/NeighborhoodDesk.jsx'), /<Tag className="nd-wordmark"><BrandLogo markSize=\{30\} wordSize=\{21\} \/><\/Tag>/);
 });

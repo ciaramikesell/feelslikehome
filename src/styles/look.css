@@ -1,0 +1,54 @@
+/* The approved FLH look, on every screen. It was built for Home Discovery VNext
+ * and accepted there first; the public pages, sign-in, rentals, investments and
+ * older onboarding now share it.
+ *
+ * globals.css reads its usual names (--brick, --ink…) and, where one old colour did
+ * several jobs, var(--look-*, the old value). This file is the only place that sets a
+ * --look-* name, so those old values are never what shows. :root:root outranks the
+ * names globals.css sets further down its file.
+ */
+
+:root:root {
+  /* The logo and Match keep their own colours. */
+  --look-logo-red: #B95332; --look-logo-check: #68795F; --look-logo-ink: #2E2621; --look-logo-knockout: #FFFFFF; --look-logo-ring: #FAF6EF;
+  --look-match-high: #68795F; --look-match-low: #B95332;
+
+  /* What one old colour stood for, by job. */
+  --look-rgb-forest: 24, 63, 51; --look-rgb-green: 31, 90, 68; --look-rgb-line: 126, 119, 102; --look-rgb-line-soft: 221, 214, 198;
+  --look-rgb-negative: 163, 53, 42; --look-rgb-honey: 240, 198, 129; --look-rgb-paper: 255, 253, 248; --look-rgb-cream: 250, 245, 234; --look-rgb-surface: 241, 236, 224;
+  --look-forest: var(--flh-color-forest); --look-ink: var(--flh-color-ink); --look-ink-muted: var(--flh-color-ink-muted);
+  --look-powder: var(--flh-color-powder); --look-sage: var(--flh-color-sage); --look-honey: var(--flh-color-honey); --look-tomato: var(--flh-color-tomato);
+  --look-paper: var(--flh-color-paper); --look-surface: var(--flh-color-surface); --look-surface-strong: var(--flh-color-surface-strong);
+  --look-line: var(--flh-color-line); --look-line-strong: var(--flh-color-line-strong);
+  --look-positive: var(--flh-color-positive); --look-warning: var(--flh-color-warning);
+  --look-negative: var(--flh-color-negative); --look-negative-soft: var(--flh-color-negative-soft);
+  --look-font-heading: var(--flh-font-display); --look-font-body: var(--flh-font-body); --look-font-address: var(--flh-font-body);
+
+  /* Shared names globals.css sets once, further down its file. */
+  --flh-card: var(--flh-color-paper); --flh-card-line: var(--flh-color-line); --flh-control-line: var(--flh-color-control-border);
+  --flh-warm: var(--flh-color-honey-soft); --flh-warm-line: rgba(126, 119, 102, .2); --flh-quiet: var(--flh-color-sage); --flh-accent-bg: var(--flh-color-powder);
+  --flh-sage-bg: var(--flh-color-sage); --flh-sage-line: rgba(31, 90, 68, .24); --flh-sage-ink: var(--flh-color-positive); --flh-sage-strong: var(--flh-color-positive);
+  --flh-level-must: var(--flh-color-forest); --flh-level-important: #3C6785; --flh-level-nice: var(--flh-color-warning);
+  --flh-level-must-bg: var(--flh-color-level-must); --flh-level-important-bg: var(--flh-color-level-important); --flh-level-nice-bg: var(--flh-color-level-nice);
+  --flh-negative-bg: var(--flh-color-negative-soft); --flh-unknown-bg: var(--flh-color-unknown-soft);
+  --flh-radius-card: 12px;
+}
+
+/* The logo's own lettering. */
+:root:root .flh-wordmark { font-family: var(--font-wordmark); }
+
+/* The shared pieces: one button, field, card and selected state. */
+:root:root :is(.hh-btn, .flh-button, .flh-people-action, .hh-homes-add.hh-btn) { border-radius: 7px; }
+:root:root :is(.hh-input, .hh-select, .hh-textarea, .hh-homes-search, .hh-homes-sort, .hh-homes-sort select) { border-radius: 7px; }
+:root:root :is(.flh-people-person, .flh-people-invitation, .flh-people-empty, .flh-people-add, .hh-realtor-person, .hh-realtor-summary-card, .hh-realtor-home-card) { border-radius: 12px; }
+:root:root :is(.hh-chip, .hh-refine-chip).on { background: var(--flh-color-powder); border-color: var(--flh-color-forest); color: var(--flh-color-ink); }
+:root:root .hh-app-header .hh-shell-action.active { background: var(--flh-color-powder); }
+:root:root .hh-mobile-nav-item.active .hh-mobile-nav-icon { background: var(--flh-color-powder); }
+:root:root .hh-compare-picker-chip { font-family: var(--flh-font-body); }
+:root:root .flh-workspace-nav nav button.is-active { background: var(--flh-color-powder); }
+@media (max-width: 900px) { :root:root .flh-workspace-nav nav button.is-active { background: transparent; } }
+:root:root a.hh-btn { text-decoration: none; white-space: nowrap; }
+/* Between phone and desktop the shared-search line takes its own row, not the filters'. */
+:root:root .hh-homes-toolbar-row.is-secondary { flex-wrap: wrap; }
+:root:root .hh-cobuyer-line { min-width: max-content; }
+@media (max-width: 760px) { :root:root .hh-cobuyer-line { min-width: 0; } }

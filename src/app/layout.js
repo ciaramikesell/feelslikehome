@@ -1,9 +1,9 @@
 import './globals.css';
 import '@/styles/foundation.css';
 import '@/styles/shared-search.css';
-import '@/styles/vnext-look.css';
+import '@/styles/look.css';
 import '@/styles/property-evidence.css';
-import { foundationBodyFace, foundationDisplayFace } from './fonts';
+import { foundationBodyFace, foundationDisplayFace, wordmarkFace } from './fonts';
 import InstallPrompt from '@/components/InstallPrompt';
 import DeepLinkBridge from '@/components/DeepLinkBridge';
 import NativeShellFlagCheck from '@/components/NativeShellFlagCheck';
@@ -25,7 +25,7 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: '#C1592F',
+  themeColor: '#183F33',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -36,7 +36,7 @@ export default function RootLayout({ children }) {
     // suppressHydrationWarning: the inline script below may add the native
     // flag attribute to <html> before React hydrates; that one attribute is
     // the only expected difference from the server HTML.
-    <html lang="en" className={`${foundationDisplayFace.variable} ${foundationBodyFace.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${foundationDisplayFace.variable} ${foundationBodyFace.variable} ${wordmarkFace.variable}`} suppressHydrationWarning>
       <head>
         {/* Runs before <body> is parsed so the first paint already knows it is
             inside the native shell. See NATIVE_SHELL_FLAG_SCRIPT in

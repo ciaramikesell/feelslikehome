@@ -31,10 +31,10 @@ check is `node scripts/visual/vnext-e2e.mjs`. Signed in, with saving:
   priorities, vision, places, and Search Team, which reuses My Search's people
   controls and the same permissions. Old `/search` links land on the matching
   section. Rentals and investments keep My Search.
-- **One look.** `src/styles/vnext-look.css` gives the existing signed-in screens
-  the Discovery colours and type while a page carries `data-flh-look="vnext"`:
-  these buyers, Realtors, and invitations, only with the flag on. The logo and
-  Match colours are pinned. Every other page falls back to its old values.
+- **One look.** `src/styles/look.css` gives every screen the Discovery colours and
+  type, with or without the flag. A page that carries `data-flh-look="vnext"` (these
+  buyers, Realtors, and invitations, only with the flag on) keeps the approved header:
+  the wordmark with no house mark. The logo and Match colours are pinned.
 - **What is shared** is worded once, in `src/lib/collaborationPrivacy.js`.
 - **Realtor views** score each buyer separately, from that buyer's own priorities
   and answers (`src/lib/realtorPerspectives.js`). This is not behind the flag.

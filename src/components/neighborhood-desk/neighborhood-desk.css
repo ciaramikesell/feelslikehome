@@ -68,12 +68,11 @@
 
 .nd-masthead { border-bottom: 1px solid var(--nd-line); padding-top: env(safe-area-inset-top, 0px); }
 .nd-masthead-inner { max-width: var(--nd-max); margin: 0 auto; padding: 0 var(--nd-gutter); min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.nd-wordmark { margin: 0; font-family: var(--nd-font-display); font-weight: 700; font-size: 19px; letter-spacing: -.01em; color: var(--nd-forest); line-height: 1; text-decoration: none; white-space: nowrap; }
-.nd-wordmark-dot { color: var(--nd-tomato); }
+.nd-wordmark { margin: 0; line-height: 1; white-space: nowrap; }
 .nd-masthead-context { font-size: 12px; font-weight: 500; color: var(--nd-ink-soft); }
 @media (min-width: 960px) {
   .nd-masthead-inner { min-height: 72px; }
-  .nd-wordmark { font-size: 22px; }
+  .nd-wordmark { --flh-brandmark-size: 34px; --flh-wordmark-size: 24px; }
 }
 
 .nd-main { flex: 1; width: 100%; max-width: var(--nd-max); margin: 0 auto; padding: 0 var(--nd-gutter) calc(24px + env(safe-area-inset-bottom, 0px)); }

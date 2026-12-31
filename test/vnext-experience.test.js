@@ -14,16 +14,16 @@ import { basicsView, createVNextDraft, normalizeVNextDraft, setSearchTeam } from
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((file) => /\.(?:jsx?|css)$/.test(file)).map((file) => `src/${file}`);
-const LOOK_FILE = 'src/styles/vnext-look.css';
+const LOOK_FILE = 'src/styles/look.css';
 const withFlag = async (value, run) => {
   const before = process.env.FLH_HOME_DISCOVERY_VNEXT;
   process.env.FLH_HOME_DISCOVERY_VNEXT = value;
   try { return await run(); } finally { if (before === undefined) delete process.env.FLH_HOME_DISCOVERY_VNEXT; else process.env.FLH_HOME_DISCOVERY_VNEXT = before; }
 };
 
-test('the look only gives values to names, on marked pages; elsewhere every use falls back to the old value', () => {
+test('the look only gives values to names, on every page', () => {
   const look = read(LOOK_FILE).replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const [, selector] of look.matchAll(/([^{}]+)\{/g)) assert.ok(/^@media \([^)]*\)$/.test(selector.trim()) || selector.trim().startsWith(":root:has([data-flh-look='vnext'])"), selector.trim());
+  for (const [, selector] of look.matchAll(/([^{}]+)\{/g)) assert.ok(/^@media \([^)]*\)$/.test(selector.trim()) || selector.trim().startsWith(':root:root'), selector.trim());
   const defined = new Set([...look.matchAll(/(--look-[a-z-]+):/g)].map((m) => m[1]));
   for (const file of files.filter((path) => path !== LOOK_FILE)) {
     const code = read(file);
@@ -35,7 +35,7 @@ test('the look only gives values to names, on marked pages; elsewhere every use 
   assert.equal(withoutLook('a { color: var(--look-x, var(--y, rgba(1,2,3,.4))); }'), 'a { color: var(--y, rgba(1,2,3,.4)); }');
 });
 
-test('the look is only for VNext pages, and the logo and Match keep their colours in it', async () => {
+test('only VNext pages take its header, and the logo and Match keep their colours', async () => {
   assert.equal(vnextLook(true), null, 'off with the flag off');
   await withFlag('on', () => { assert.equal(vnextLook(true), 'vnext'); assert.equal(vnextLook(false), null, 'rentals and investment keep theirs'); });
   const look = read(LOOK_FILE);

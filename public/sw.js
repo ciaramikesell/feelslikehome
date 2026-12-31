@@ -3,7 +3,7 @@
 // It does NOT cache your app's JS/CSS bundles — those always come straight from the
 // network, so a deploy is never masked by a stale cached version.
 
-const CACHE_NAME = 'flh-shell-v1';
+const CACHE_NAME = 'flh-shell-v2';
 const PRECACHE_URLS = ['/offline.html', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

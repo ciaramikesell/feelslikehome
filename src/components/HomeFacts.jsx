@@ -397,7 +397,7 @@ export default function HomeFacts({ home, priorities, vocabulary, readOnly = fal
           <span>{isReadOnly ? 'From the listing and the buyers' : 'Add or update key details to keep your Match accurate.'}</span>
         </header>
         {/* Phase 6: what the warm Unknown fields mean, said once. */}
-        {!isReadOnly && <p className="flh-hf2-legend">Unknown isn’t No. Terracotta outlines mark unanswered priorities. All details are optional.</p>}
+        {!isReadOnly && <p className="flh-hf2-legend">Unknown isn’t No. Amber outlines mark unanswered priorities. All details are optional.</p>}
         {/* Package 5c: one ordered queue for this member (facts offered from pasted text included). */}
         <PropertyEvidenceReview home={home} rental={showsRentalFacts} editable={!isReadOnly} onChoose={editor?.chooseShared || null} {...queueProps(!isReadOnly)} />
         {factGroups}
