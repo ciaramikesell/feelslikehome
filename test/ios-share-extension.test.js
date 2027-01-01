@@ -46,3 +46,8 @@ test('share extension has no app group, credentials, or private app-opening brid
   assert.doesNotMatch(project, /com\.apple\.security\.application-groups/);
   assert.doesNotMatch(sources, /Supabase|access[_ ]?token|refresh[_ ]?token|UserDefaults|performSelector|responder/i);
 });
+
+test('the extension appears when an app shares a link together with something else', () => {
+  // Apple's default (1) needs every shared type to be handled, so one photo beside the link hides FLH.
+  assert.match(read('ios/App/ShareExtension/Info.plist'), /<key>NSExtensionActivationRule<\/key>\s*<dict>[\s\S]*<key>NSExtensionActivationDictionaryVersion<\/key>\s*<integer>2<\/integer>/);
+});

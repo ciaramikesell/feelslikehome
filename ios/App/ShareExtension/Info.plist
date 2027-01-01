@@ -22,6 +22,10 @@
 		<dict>
 			<key>NSExtensionActivationRule</key>
 			<dict>
+				<!-- 2: appear when at least one shared type is handled. The default, 1,
+				     hides the extension if an app adds anything else, such as a photo. -->
+				<key>NSExtensionActivationDictionaryVersion</key>
+				<integer>2</integer>
 				<key>NSExtensionActivationSupportsText</key>
 				<true/>
 				<key>NSExtensionActivationSupportsWebPageWithMaxCount</key>
