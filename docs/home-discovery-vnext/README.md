@@ -10,6 +10,8 @@
 
 Where they differ, the approved decisions in the technical plan come first.
 
-**30 December 2026:** the founder has approved the Discovery experience, Home Profile, My Homes and collaboration on the Preview. #239, #240 and #241 are merged, and VNext is off in Production. [Home Discovery V9](../home-discovery-v9/spec-v9.0.md) still describes what customers see. Package 7 is paused.
+**30 December 2026:** the founder has approved the Discovery experience, Home Profile, My Homes and collaboration on the Preview. #239, #240 and #241 are merged.
+
+**31 December 2026:** VNext is on in Production for everyone buying a home. The founder's Production acceptance review is in progress, so it is not yet officially released. [Home Discovery V9](../home-discovery-v9/spec-v9.0.md) stays available as the way back. Package 7 is paused until the review is complete.
 
 The specification is kept as supplied, so its status line and open questions are historical. What was approved since is in the technical plan under "What changed while building".

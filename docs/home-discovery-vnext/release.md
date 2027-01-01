@@ -1,6 +1,20 @@
 # Home Discovery VNext: release
 
-30 December 2026. **Steps 1 to 4 are done:** all four PRs are merged and live, and VNext is off. Each remaining step needs the founder's approval. Stop at any result other than the one shown.
+31 December 2026. **Steps 1 to 6 are done and VNext is on in Production.** The founder's acceptance review is in progress; VNext is officially released only when it passes. See [Activation](#activation).
+
+## Activation
+
+Approved by the founder and done on 31 December 2026 (1 January 2027, 03:09 UTC).
+
+| Check | Result |
+| --- | --- |
+| Production database | None, private storage, places privacy, draft guard and Commute checks all pass, run by the founder. The migrations were not repeated |
+| Flag | `FLH_HOME_DISCOVERY_VNEXT=on` added for Production only. `FLH_HOME_DISCOVERY_V9` stays on |
+| Deployment | `dpl_9BYsgu2xv2MDpjuam2Bmd1Uh2Kou`, a fresh build of `d703e15` ([#242](https://github.com/ciaramikesell/feelslikehome/pull/242) and [#243](https://github.com/ciaramikesell/feelslikehome/pull/243) included), serving `feelslikehome.app` |
+| Database address | The live site uses the Production project, `kglzvorpbgbgzqyrfxcn` |
+| Signed out | Sign-in and For Realtors open. My Homes, Discovery and Home Profile ask for sign-in |
+| Errors | None recorded just after activation |
+| Signed in, maps, drive times, listing lookup, collaboration, installed iPhone app | Founder acceptance, in progress |
 
 ## Before starting: Production's real state
 
@@ -60,7 +74,7 @@ It is a quick status. The full checks named in step 5 decide whether a migration
 
 Use **merge commits**, not squash. #241 contains #239's commits, so squashing #239 would make them appear twice. Each merge deploys Production by itself; wait for it and check sign-in and My Homes before the next.
 
-Steps 1 to 4 were done on 30 December 2026, in this order, each checked in Production before the next.
+Steps 1 to 4 and 7 were done on 30 December 2026, and 5 to 6 on 31 December, each checked in Production before the next.
 
 | Step | What | What customers notice |
 | --- | --- | --- |
