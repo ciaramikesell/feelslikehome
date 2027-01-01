@@ -1,6 +1,6 @@
 # Home Discovery VNext: release
 
-31 December 2026. **Steps 1 to 6 are done and VNext is on in Production.** The founder's acceptance review is in progress; VNext is officially released only when it passes. See [Activation](#activation).
+31 December 2026. **VNext is officially released on the web.** Every step is done, and the founder's Production acceptance review passed on desktop and iPhone. See [Activation](#activation).
 
 ## Activation
 
@@ -14,7 +14,8 @@ Approved by the founder and done on 31 December 2026 (1 January 2027, 03:09 UTC)
 | Database address | The live site uses the Production project, `kglzvorpbgbgzqyrfxcn` |
 | Signed out | Sign-in and For Realtors open. My Homes, Discovery and Home Profile ask for sign-in |
 | Errors | None recorded just after activation |
-| Signed in, maps, drive times, listing lookup, collaboration, installed iPhone app | Founder acceptance, in progress |
+| Signed in, maps, drive times, listing lookup, collaboration, installed iPhone app | Passed in the founder's acceptance review |
+| Sharing from the Zillow iPhone app | Feels Like Home is not offered. This is in the native app, not VNext, and is tracked separately |
 
 ## Before starting: Production's real state
 

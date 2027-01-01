@@ -2,7 +2,7 @@
 
 24 December 2026. Companion to the [specification](specification.md). Where the two differ, the decisions in Part 1 apply. Based on main `7c68faf`, [PR #232](https://github.com/ciaramikesell/feelslikehome/pull/232) at `5c92f98` and [PR #233](https://github.com/ciaramikesell/feelslikehome/pull/233) at `a06bde3`.
 
-**Status, 31 December 2026.** VNext is on in Production; the founder's acceptance review is in progress.
+**Status, 31 December 2026.** VNext is officially released on the web; the founder's Production acceptance review passed.
 
 | Stage | State |
 | --- | --- |
@@ -11,7 +11,7 @@
 | 1. Preview database | In use ([preview-database.md](preview-database.md)) |
 | 2 and 4. Criteria, photos, private storage, None scoring ([#236](https://github.com/ciaramikesell/feelslikehome/pull/236)) | Live. Both migrations applied and verified in Production |
 | 5. Engine ([#239](https://github.com/ciaramikesell/feelslikehome/pull/239)) | Live |
-| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Live. Accepted by the founder on the Preview; Production review in progress |
+| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Live. Accepted by the founder on the Preview and in Production |
 | 3 (older Commute rating) | Live ([#242](https://github.com/ciaramikesell/feelslikehome/pull/242), [home-to-buy-commute.md](../home-to-buy-commute.md)). Migration applied and verified |
 | 8. Explore First | Built in #239 and #241 |
 | 8. Starting suggestions from the organizer | Not built. Needs a migration and its own approval |
