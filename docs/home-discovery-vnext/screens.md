@@ -3,7 +3,7 @@
 The Basics, Your Life, Selections, Rank Priorities, the Home Personality reveal
 and Home Profile, built from the approved Figma frames on the VNext engine
 (`engine.md`). They are at `/discovery` and `/profile` while
-`FLH_HOME_DISCOVERY_VNEXT` is on, which it is not in Production. If the private
+`FLH_HOME_DISCOVERY_VNEXT` is on, as it is in Production since 31 December 2026. If the private
 storage is missing, those pages stay as they are without the flag.
 
 ## Looking at them
@@ -60,8 +60,3 @@ The illustrated icons are approved as they are.
 - One Home Profile frame says "Personal destinations" on phones and "Places
   Important to Me" on desktop. The screens always say "Places Important to Me".
 - The Full Discovery rank frame lists four steps. The screens list the approved five.
-
-## Before customers can use them
-
-1. The founder's approval of the drawn cottage. The rest of the Preview is approved.
-2. The None and private-storage migrations in Production (`foundations.md`).

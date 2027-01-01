@@ -2,17 +2,17 @@
 
 24 December 2026. Companion to the [specification](specification.md). Where the two differ, the decisions in Part 1 apply. Based on main `7c68faf`, [PR #232](https://github.com/ciaramikesell/feelslikehome/pull/232) at `5c92f98` and [PR #233](https://github.com/ciaramikesell/feelslikehome/pull/233) at `a06bde3`.
 
-**Status, 30 December 2026**
+**Status, 31 December 2026.** VNext is officially released on the web; the founder's Production acceptance review passed.
 
 | Stage | State |
 | --- | --- |
 | 0. Places privacy ([#234](https://github.com/ciaramikesell/feelslikehome/pull/234)) | Live. Migration applied and verified; do not run it again |
 | Draft version guard ([#237](https://github.com/ciaramikesell/feelslikehome/pull/237)) | Live. Migration applied and verified; do not run it again |
 | 1. Preview database | In use ([preview-database.md](preview-database.md)) |
-| 2 and 4. Criteria, photos, private storage, None scoring ([#236](https://github.com/ciaramikesell/feelslikehome/pull/236)) | Code live. Its two migrations are reported applied in Production; their full checks are still to be run |
-| 5. Engine ([#239](https://github.com/ciaramikesell/feelslikehome/pull/239)) | Live. Used only with VNext on |
-| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Live, with VNext off. Accepted by the founder on the Preview |
-| 3 (older Commute rating) | Built, for review ([home-to-buy-commute.md](../home-to-buy-commute.md)). Its migration is not applied |
+| 2 and 4. Criteria, photos, private storage, None scoring ([#236](https://github.com/ciaramikesell/feelslikehome/pull/236)) | Live. Both migrations applied and verified in Production |
+| 5. Engine ([#239](https://github.com/ciaramikesell/feelslikehome/pull/239)) | Live |
+| 3 (places only), 6 and 7. Screens, board, Home Profile ([#241](https://github.com/ciaramikesell/feelslikehome/pull/241)) | Live. Accepted by the founder on the Preview and in Production |
+| 3 (older Commute rating) | Live ([#242](https://github.com/ciaramikesell/feelslikehome/pull/242), [home-to-buy-commute.md](../home-to-buy-commute.md)). Migration applied and verified |
 | 8. Explore First | Built in #239 and #241 |
 | 8. Starting suggestions from the organizer | Not built. Needs a migration and its own approval |
 | 9. Release | [release.md](release.md) |
@@ -247,7 +247,7 @@ Done. The options, configuration and current state are in [preview-database.md](
 
 Each has a read-only check to run before and after, can be run twice safely, and is tested locally, then on the Preview database, then approved for Production.
 
-- `FLH_HOME_DISCOVERY_VNEXT` takes precedence over `FLH_HOME_DISCOVERY_V9`, which is **on in Production today**. With VNext off, V9 behaves as now.
+- `FLH_HOME_DISCOVERY_VNEXT` takes precedence over `FLH_HOME_DISCOVERY_V9`, which stays **on in Production** as the way back. With VNext off, V9 behaves as before.
 - VNext on without its migrations shows V9, not an error.
 - Touring flags are independent. Rentals ignore the VNext flag.
 
