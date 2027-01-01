@@ -85,3 +85,17 @@ test('privacy: no tracking or analytics vendor, so no ATT prompt or tracking dom
   const pkg = JSON.parse(read('package.json'));
   assert.deepEqual(Object.keys(pkg.dependencies).filter((name) => /analytics|segment|mixpanel|posthog|amplitude|firebase|sentry/i.test(name)), []);
 });
+
+test('Xcode Cloud can build a fresh clone (#238)', () => {
+  const script = 'ios/App/ci_scripts/ci_post_clone.sh';
+  assert.ok(fs.statSync(script).mode & 0o100, 'executable');
+  assert.match(read(script), /npm ci[\s\S]*npx cap sync ios/);
+  // Xcode Cloud uses only the versions in Package.resolved: they must match what the app asks for.
+  const { pins } = JSON.parse(read('ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'));
+  const wanted = read('ios/App/CapApp-SPM/Package.swift').match(/capacitor-swift-pm\.git", exact: "([^"]+)"/)[1];
+  assert.deepEqual(pins.map((pin) => [pin.identity, pin.state.version]), [['capacitor-swift-pm', wanted]]);
+  assert.equal(JSON.parse(read('package-lock.json')).packages['node_modules/@capacitor/ios'].version, wanted);
+  // The shared scheme builds the app target, which embeds the Share Extension.
+  const target = read('ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme').match(/BlueprintIdentifier = "([^"]+)"/)[1];
+  assert.match(pbx, new RegExp(`${target} /\\* App \\*/ = \\{\\s*isa = PBXNativeTarget;`));
+});
